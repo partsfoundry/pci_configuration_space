@@ -1181,6 +1181,11 @@ fn every_bus_number_is_its_own_bit_in_the_seen_set() {
     let mut out = std::vec::Vec::new();
     while let Some(b) = q.next_bus() {
         out.push(b);
+        // Bounded, so a queue that stops advancing fails here instead of hanging the suite.
+        assert!(
+            out.len() <= 256,
+            "the queue handed out more buses than exist"
+        );
     }
     let mut expect: std::vec::Vec<u8> = vec![0];
     expect.extend((1..=255u8).rev());
