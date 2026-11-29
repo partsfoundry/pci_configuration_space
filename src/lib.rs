@@ -337,7 +337,13 @@ pub fn walk(
     }
     let mut buses = BusQueue::from_the_root();
 
-    while let Some(bus) = buses.next_bus() {
+    // At most 256 buses can ever be queued, so the queue runs dry within 256 turns. The bound
+    // states that rather than trusting it: a queue that stopped advancing would scan the same bus
+    // again and again, and this makes such a fault a wrong answer instead of a hang.
+    for _ in 0..256 {
+        let Some(bus) = buses.next_bus() else {
+            break;
+        };
         for device in 0..32 {
             let bus_device_function_zero = BusDeviceFunction {
                 bus,
