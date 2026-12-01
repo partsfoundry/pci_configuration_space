@@ -34,9 +34,9 @@ rustdoc fixes it calls for.
 | Proofs | passed: `Complete - 10 successfully verified harnesses, 0 failures, 10 total.`, 59 seconds at `cargo kani -j 3 --output-format=terse`; the slowest harness took 56.5 seconds |
 | A falsification patch | `ecam_offset_stays_inside_the_window`, applied with `git apply`, failed its harness at `bus_device_function.ecam_offset() + 0xfff < 0x1000_0000`; reverted |
 | Minimum Rust version | 1.88 builds and passes the tests; 1.87 refuses with `requires rustc 1.88`, and with `--ignore-rust-version` fails on the unstable `slice_as_chunks` |
-| Its own program | compiled and ran against a simulated configuration space: a walk over two buses through a bridge, a bridge naming a bus past the ceiling and one naming its own bus, every `BarRefusal` variant, 32-bit and 64-bit BAR sizing with the registers restored, MSI, MSI-X and virtio capabilities, a self-pointing capability list, ECAM offsets at the edges and the `ranges` parse |
+| Its own program | compiled and ran against a simulated configuration space: a walk over two buses through a bridge, a bridge naming a bus past the ceiling and one naming its own bus, every `BarRefusal` variant, 32-bit and 64-bit base address register (BAR) sizing with the registers restored, the message-signaled interrupt (MSI), MSI-X and virtio capabilities, a self-pointing capability list, Enhanced Configuration Access Mechanism (ECAM) offsets at the edges and the `ranges` parse |
 | Files read beyond README and rustdoc | one falsification patch, read to find its harness's name |
-| Installed by the stranger | nothing: Kani 0.68.0 with CBMC 6.11.0 and the bare-metal targets were already present, so the run did not test the Kani install path |
+| Installed by the stranger | nothing: Kani 0.68.0 with its model checker, the C Bounded Model Checker (CBMC) 6.11.0, and the bare-metal targets were already present, so the run did not test the Kani install path |
 
 ## Verdict
 
@@ -100,7 +100,7 @@ Open, for the maintainers, since each changes the interface:
 
 ## What the stranger said the crate is
 
-A small `no_std` library with no dependencies and no `unsafe` that holds the decoding logic for PCI
+A small `no_std` library with no dependencies and no `unsafe` that holds the decoding logic for Peripheral Component Interconnect (PCI)
 and PCI Express configuration space and never touches hardware itself: every access goes through
 caller-supplied `read32` and `write32` closures. It computes ECAM offsets and requester ids, walks
 the buses from bus 0 through PCI-to-PCI bridges, sizes memory base address registers and refuses malformed ones,
@@ -108,4 +108,4 @@ finds the MSI, MSI-X and virtio capabilities, computes QEMU `virt`'s interrupt-p
 reads the 32-bit memory window from a host bridge's `ranges`. It treats a device as untrusted
 input, and ten Kani proofs, each paired with a patch that breaks it, back the main claims. It is
 for someone writing a kernel, a hypervisor or firmware who needs to find and set up PCI devices,
-especially virtio, NVMe and xHCI on QEMU's `virt` boards, and wants that logic testable on a host.
+especially virtio, Non-Volatile Memory Express (NVMe) and xHCI on QEMU's `virt` boards, and wants that logic testable on a host.
