@@ -49,7 +49,7 @@ says. It found no false claim in the README.
 README omissions, each fixed in the new "Building, testing and proving" section:
 
 1. No command applies a falsification patch, runs one harness or reverts the patch.
-2. No proof time, and no word that `cargo kani -j N` is refused without
+2. No proof time, and no word that Kani refuses `cargo kani -j N` without
    `--output-format=terse`.
 3. The bare-metal build line does not say `rustup target add` comes first.
 4. `fuzz/` exists and the README never mentions it.
@@ -63,7 +63,7 @@ Rustdoc gaps, each fixed in `src/lib.rs`:
 
 7. `intx_interrupt_number` documented the formula only for pins 1 to 4. Its doc now states what
    pin 0, a pin above 4 and a `base` near `u32::MAX` return.
-8. `requester_id` is documented as 16 bits and returns `u32`. The doc now says the value always
+8. The doc of `requester_id` describes 16 bits, and it returns `u32`. The doc now says the value always
    fits in 16 bits.
 9. `MsiTarget` is public, and no function takes or returns it. Its doc now says so and how a
    caller uses it.
@@ -103,7 +103,7 @@ Open, for the maintainers, since each changes the interface:
 A small `no_std` library with no dependencies and no `unsafe` that holds the decoding logic for PCI
 and PCI Express configuration space and never touches hardware itself: every access goes through
 caller-supplied `read32` and `write32` closures. It computes ECAM offsets and requester ids, walks
-the buses from bus 0 through PCI-to-PCI bridges, sizes memory BARs and refuses malformed ones,
+the buses from bus 0 through PCI-to-PCI bridges, sizes memory base address registers and refuses malformed ones,
 finds the MSI, MSI-X and virtio capabilities, computes QEMU `virt`'s interrupt-pin swizzle and
 reads the 32-bit memory window from a host bridge's `ranges`. It treats a device as untrusted
 input, and ten Kani proofs, each paired with a patch that breaks it, back the main claims. It is
