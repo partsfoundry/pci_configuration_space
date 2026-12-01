@@ -18,4 +18,14 @@ What a run is:
    not against the stranger.
 4. Record the date on the line below.
 
-Last run: none
+Last run: 2026-12-01
+
+Result of that run, the first, on version 0.1.0 at `2eb2a64` before any tag: the stranger reached a
+passing build, 41 unit tests and 2 documentation tests, the three bare-metal builds, all 10 Kani
+proofs in about a minute at `-j 3`, one falsification patch failing its harness as it should, the
+minimum Rust version, and a program of its own against the crate, without opening a source file.
+It found no false claim in the README. It found six gaps there (no Kani install, no proof time, no
+falsification or single-harness command, no `rustup target add`, no word on `fuzz/`, and
+`bridge_buses` missing from what the crate decodes) and eight in the rustdoc, which the same pull
+request fills. Four questions about the interface stay open. The test passes. The full record is in
+[the run appendix](stranger-test-run-2026-12-01.md).
