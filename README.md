@@ -110,9 +110,13 @@ cargo kani
 
 `cargo kani` runs the ten harnesses one after another in under two minutes; the slowest takes about
 one of them. To run harnesses in parallel, Kani wants both flags,
-`cargo kani -j 3 --output-format=terse`, and refuses `-j` alone. A passing run ends with
-`Complete - 10 successfully verified harnesses, 0 failures, 10 total.` Above that line it also
-prints two warnings, `use of an unstable feature` and `Found the following unsupported
+`cargo kani -j 3 --output-format=terse`, and refuses `-j` alone. A passing run ends:
+
+```text
+Complete - 10 successfully verified harnesses, 0 failures, 10 total.
+```
+
+Above that line it also prints two warnings, `use of an unstable feature` and `Found the following unsupported
 constructs`, and a few checks counted as unreachable. None of those is a failure; each harness's
 own verdict is its `VERIFICATION:- SUCCESSFUL` line.
 
