@@ -64,6 +64,8 @@ impl BusDeviceFunction {
     /// the key an input and output memory management unit looks a device up by: the Arm System Memory Management Unit version 3 (SMMUv3)
     /// `StreamID` and the RISC-V input and output memory management unit (IOMMU) `device_id` are both this number when the machine's
     /// `iommu-map` is the identity.
+    ///
+    /// The value always fits in 16 bits, although the return type is `u32`.
     pub fn requester_id(self) -> u32 {
         ((self.bus as u32) << 8)
             | (((self.device & 0x1f) as u32) << 3)
@@ -187,7 +189,7 @@ pub const VIRTUAL_IO_ENTROPY_TRANSITIONAL: u16 = 0x1005;
 /// a PCI function in a virtio transport carries the type so a driver's `DeviceID` read answers
 /// truthfully on either bus.
 ///
-/// Network device.
+/// This one is the virtio network device type (virtio 1.2, section 5.1).
 #[doc(alias = "virtio")]
 pub const VIRTUAL_IO_TYPE_NETWORK: u32 = 1;
 /// The virtio block device type (virtio 1.2, section 5.2).
@@ -326,6 +328,10 @@ impl BusQueue {
 /// at most once**, a cycle terminates, and nothing recurses or allocates (the queue is a 256-byte
 /// array). Walking the bridges, rather than assuming bus 0 is the whole machine, is what finds a
 /// device behind a PCI Express root port.
+///
+/// A `ceiling` of 0 reads nothing and never calls `f`. A `ceiling` above 256 is treated as 256,
+/// since a bus number is eight bits. A `ceiling` of 1 scans bus 0 alone and reports each bridge on
+/// it without entering it, which is what [`enumerate`] does.
 pub fn walk(
     ceiling: u16,
     read32: &mut dyn FnMut(BusDeviceFunction, u64) -> u32,
@@ -470,7 +476,9 @@ pub struct Bar {
 /// function came up without one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BarRefusal {
-    /// The register answered the probe, but no address bit is writable, so there is no size.
+    /// The register answered the probe, but no address bit read back as one after the all-ones
+    /// write, so there is no size. A register that reads zero both before and after the write is
+    /// not refused: it is an unimplemented slot, and [`read_bars`] returns `None` for it silently.
     NoWritableBits,
     /// The writable address bits are not every bit from the lowest one up to the top of the
     /// BAR's width. A 64-bit BAR whose upper half reads back zero is this shape too.
@@ -514,6 +522,12 @@ fn size_from_mask(mask: u64, decode_bits: u64) -> Result<u64, BarRefusal> {
 /// entry per **slot** (six), `None` for the upper half of a 64-bit BAR, for I/O-space BAR registers (the
 /// crate decodes memory BAR registers only), for an unimplemented BAR, for a slot past the header's last, and
 /// for a BAR it refused. A refusal also calls `refused` with the slot and the reason.
+///
+/// An unimplemented BAR is one that reads zero before the probe and zero after the all-ones write,
+/// type bits included: the hardware wires it to zero. Any other register that keeps no address
+/// bit set after the write is refused as [`BarRefusal::NoWritableBits`]. One that ignores the
+/// write and keeps a nonzero address is sized from what it reads back, so it is usually refused as
+/// [`BarRefusal::MaskNotContiguous`].
 ///
 /// Sizing is the dance PCI Local Bus Specification 3.0, section 6.2.5.1 prescribes: write all-ones,
 /// read back the mask of writable bits (the low bits that stay zero encode the alignment and size),
@@ -735,9 +749,10 @@ pub fn virtual_io_capabilities(
 ///
 /// **Why this and not MSI.** MSI (capability 0x05) puts its address and data in config space and
 /// gives a function one contiguous block of vectors; MSI-X puts them in a table in a BAR, one
-/// independently maskable entry per vector. The deciding property for a host with no board-specific
-/// interrupt routing table is not the count: neither of them consults one, because the *function*
-/// is told where to deliver.
+/// independently maskable entry per vector. Neither consults a board-specific interrupt routing
+/// table, because the *function* is told where to deliver, so a host without such a table can use
+/// either. What sets MSI-X apart is the table: each vector has its own address, data and mask bit,
+/// in memory a caller maps rather than in configuration space.
 #[doc(alias = "message signaled interrupt extended")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MsixCapability {
@@ -865,6 +880,10 @@ pub const VIRTUAL_IO_MSIX_NO_VECTOR: u16 = 0xffff;
 /// vector in `data` at an address encoding the destination processor, and an Arm Generic Interrupt Controller version 3 (GICv3) interrupt
 /// translation service takes an event id at its doorbell register. A caller writes whatever pair
 /// the machine hands it and understands neither.
+///
+/// No function of this crate takes or returns one. It names the payload a caller writes into an
+/// entry of the table [`msix_capability`] located: `message_address` into the entry's first two
+/// dwords and `data` into the third.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MsiTarget {
     /// (`message_address`, PCI Local Bus Specification 3.0, section 6.8.1.4) The address the
@@ -919,6 +938,11 @@ pub fn msix_capability(
 /// Precondition: the function sits on bus 0, directly under the host bridge. A function behind a
 /// bridge has its pin rotated by every bridge between it and the host first; this function does not
 /// do that rotation.
+///
+/// The function is total, so it also answers inputs outside that contract. A `pin` of 0 (the
+/// interrupt pin register's "no interrupt") is computed as pin A, so a caller checks for 0 before
+/// calling. A pin above 4 wraps modulo 4: pin 5 is computed as pin A. The sum saturates at
+/// `u32::MAX` rather than wrapping, so a `base` within 3 of the top can return `u32::MAX`.
 ///
 /// # Examples
 ///
