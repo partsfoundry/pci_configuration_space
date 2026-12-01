@@ -69,6 +69,7 @@ ran over twelve CPU-minutes without finishing, so the crate does not keep it.
 - `walk` and `enumerate`: every function reachable from bus 0, with its ids, class code, header
   type, and for a bridge the bus numbers behind it. A caller states the bus number it can read, and
   `walk` reports a bridge naming a bus at or above it without entering it.
+- `bridge_buses`: the primary, secondary and subordinate bus numbers of one bridge's header.
 - `read_bars`: the memory base address registers of a header, sized by the write-all-ones probe and
   restored afterwards. A register whose writable bits are not contiguous, whose base plus size
   overflows, or whose 64-bit upper half would fall outside the header yields a
@@ -78,12 +79,65 @@ ran over twelve CPU-minutes without finishing, so the crate does not keep it.
 - `memory_window_32_bit`: the 32-bit non-prefetchable window from a PCI host bridge's `ranges`
   property.
 
-## Building and testing
+## Building, testing and proving
+
+From the crate's directory, with a Rust toolchain from `rustup`:
 
 ```sh
+cargo build
 cargo test
-cargo build --lib --target x86_64-unknown-none   # also aarch64-unknown-none-softfloat, riscv64imac-unknown-none-elf
-cargo kani                                       # the proofs
+```
+
+`cargo test` runs the unit tests and the documentation tests, this README's example among them.
+
+The crate builds for bare-metal targets, which `rustup` installs once:
+
+```sh
+rustup target add x86_64-unknown-none aarch64-unknown-none-softfloat riscv64imac-unknown-none-elf
+cargo build --lib --target x86_64-unknown-none
+cargo build --lib --target aarch64-unknown-none-softfloat
+cargo build --lib --target riscv64imac-unknown-none-elf
+```
+
+The proofs need Kani, which `rustup` does not install. CI uses version 0.68.0, and another version
+may verify differently. The setup step downloads a model checker, so it needs network access.
+
+```sh
+cargo install --locked kani-verifier --version 0.68.0
+cargo kani setup
+cargo kani
+```
+
+`cargo kani` runs the ten harnesses one after another in under two minutes; the slowest takes about
+one of them. To run harnesses in parallel, Kani wants both flags,
+`cargo kani -j 3 --output-format=terse`, and refuses `-j` alone. A passing run ends with
+`Complete - 10 successfully verified harnesses, 0 failures, 10 total.` Above that line it also
+prints two warnings, `use of an unstable feature` and `Found the following unsupported
+constructs`, and a few checks counted as unreachable. None of those is a failure; each harness's
+own verdict is its `VERIFICATION:- SUCCESSFUL` line.
+
+To watch a proof fail, apply its falsification patch, run that harness alone, then undo the patch:
+
+```sh
+git apply falsifications/verification.ecam_offset_stays_inside_the_window.patch
+cargo kani --harness verification::ecam_offset_stays_inside_the_window --exact
+git checkout -- src
+```
+
+The middle command ends with `0 successfully verified harnesses, 1 failures, 1 total.`, and the
+lines above it name the assertion that failed. Each patch's file name is its harness's name. CI
+replays every patch this way on each pull request.
+
+The minimum Rust version is held by the weekly `msrv` job, which builds and tests at it; locally,
+`rustup toolchain install 1.88` and then `cargo +1.88 test` do the same.
+
+Two fuzz targets live in `fuzz/`, a workspace of its own run with `cargo-fuzz` on a nightly
+toolchain: `pci_configuration_space_walks` drives the walks and the BAR probe with arbitrary
+device answers, and `pci_configuration_space_memory_window` parses arbitrary `ranges` bytes.
+
+```sh
+cargo install cargo-fuzz
+cd fuzz && cargo +nightly fuzz run pci_configuration_space_walks -- -max_total_time=60
 ```
 
 ## BUGS
