@@ -13,12 +13,12 @@ entries against hardware that has at most 2048.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -891,7 +891,7 @@
+@@ -1389,7 +1389,7 @@
                  // maximum 2048-entry table reads as 0x7ff. Reading it as the count itself gives a
                  // table one short of the truth on every function, and zero entries on a function that
                  // has one, which is the shape of failure that looks like "no MSI-X here".
 -                table_entries: (control & 0x7ff) + 1,
 +                table_entries: (control & 0xfff) + 1,
-                 table_bar: (table & 0x7) as u8,
+                 table_bar,
                  table_offset: table & !0x7,
-                 pending_bit_array_bar: (pending & 0x7) as u8,
+                 pending_bit_array_bar,

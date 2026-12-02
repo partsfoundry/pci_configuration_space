@@ -13,7 +13,7 @@ defect firmware that names one bus from several bridges walks `tail` past the en
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -298,9 +298,6 @@
+@@ -532,9 +532,6 @@
      /// the whole walk.
      fn enqueue(&mut self, bus: u8) {
          let (word, bit) = (bus as usize >> 6, 1u64 << (bus & 63));

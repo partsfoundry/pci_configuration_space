@@ -1,0 +1,22 @@
+Falsifies `pci_configuration_space::verification::the_constructor_admits_exactly_the_numbers_that_fit`.
+
+The defect: the function bound is one too loose, `function > 8` in place of `function > 7`. A
+function number is three bits, and a reader counting "eight functions" can write the bound as the
+count. Every function the fixtures name is below 8, so nothing else notices, but function 8 then
+builds a value whose ECAM offset is device + 1, function 0: a second name for another function.
+
+Expected to fail: the harness's `assert!(device < 32 && function < 8)` in the `Ok` arm, at
+function 8.
+
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -105,7 +105,7 @@
+         if device > 31 {
+             return Err(BusDeviceFunctionError::DeviceOutOfRange { device });
+         }
+-        if function > 7 {
++        if function > 8 {
+             return Err(BusDeviceFunctionError::FunctionOutOfRange { function });
+         }
+         Ok(BusDeviceFunction {

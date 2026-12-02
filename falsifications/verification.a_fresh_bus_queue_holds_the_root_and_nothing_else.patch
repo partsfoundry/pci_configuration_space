@@ -13,7 +13,7 @@ state, so preserving it proves nothing.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -290,7 +290,6 @@
+@@ -524,7 +524,6 @@
              head: 0,
              tail: 1,
          };

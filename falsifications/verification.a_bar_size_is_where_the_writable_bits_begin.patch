@@ -11,12 +11,12 @@ set one.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -497,9 +497,6 @@
-         return Err(BarRefusal::NoWritableBits);
+@@ -838,9 +838,6 @@
+         return Err(MaskCause::NoWritableBits);
      }
      let size = 1 << mask.trailing_zeros();
 -    if mask != decode_bits & !(size - 1) {
--        return Err(BarRefusal::MaskNotContiguous);
+-        return Err(MaskCause::NotContiguous);
 -    }
      Ok(size)
  }
