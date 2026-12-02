@@ -1,6 +1,6 @@
 Falsifies `pci_configuration_space::verification::read_bars_is_total_for_any_device`.
 
-The defect: `read_bars` keeps every BAR it can size and drops the refusal of one whose base plus
+The defect: `probe_bar`, under `read_bars`, keeps every BAR it can size and drops the refusal of one whose base plus
 size overflows. Every fixture's BAR sits far below the top of the address space, so nothing else
 notices, but the kernel adds the two when it places, adopts and bounds a BAR.
 
@@ -11,15 +11,15 @@ regime this harness quantifies over and nothing a fixture supplies.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -933,10 +933,7 @@
-         // That is an empty slot, not a malformed one.
-         if !(original == 0 && mask_lo == 0) {
-             let sized = match size_from_mask(mask, decode_bits) {
--                Ok(size) => base
--                    .checked_add(size)
--                    .map(|_| size)
--                    .ok_or(BarError::EndOverflows { offset }),
-+                Ok(size) => Ok(size),
-                 Err(MaskCause::NoWritableBits) => Err(BarError::NoWritableBits { offset }),
-                 Err(MaskCause::NotContiguous) => Err(BarError::MaskNotContiguous { offset }),
-             };
+@@ -1162,10 +1162,7 @@ fn probe_bar<A: ConfigurationAccess + ?Sized>(
+         return (Ok(BarSlot::Unimplemented), is_64_bit);
+     }
+     let sized = match size_from_mask(mask, decode_bits) {
+-        Ok(size) => base
+-            .checked_add(size)
+-            .map(|_| size)
+-            .ok_or(BarError::EndOverflows { offset }),
++        Ok(size) => Ok(size),
+         Err(MaskCause::NoWritableBits) => Err(BarError::NoWritableBits { offset }),
+         Err(MaskCause::NotContiguous) => Err(BarError::MaskNotContiguous { offset }),
+     };

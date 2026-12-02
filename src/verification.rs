@@ -1,0 +1,369 @@
+//! Machine-checked proofs, run with `cargo kani`.
+//!
+//! A hostile or broken PCI function can return any bytes through the configuration access, and
+//! the decode runs in the kernel, so the properties proved are the hostile-input ones: the walks
+//! are total and a cycle in a capability list terminates. [`BusQueue`], which [`walk`] indexes by
+//! what a device said, is proved for every sequence firmware could write, which no fixture can
+//! show. The scan loops are bounded by literals and not proved: a bounded model checker does not
+//! finish unrolling 256 buses of 32 devices, and the queue's bound settles the only part a device
+//! controls. A harness of [`walk`] itself on a two-bus machine was tried and stopped after more
+//! than twelve CPU-minutes without a result, so it is not kept.
+
+use super::*;
+
+/// A device that answers every read with arbitrary bytes and ignores every write.
+struct AnyDevice;
+
+impl ConfigurationAccess for AnyDevice {
+    fn read(&mut self, _: BusDeviceFunction, _: u32) -> u32 {
+        kani::any()
+    }
+    fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
+}
+
+/// Any function the type admits.
+fn any_function() -> BusDeviceFunction {
+    let made = BusDeviceFunction::new(kani::any(), kani::any(), kani::any());
+    kani::assume(made.is_ok());
+    made.unwrap()
+}
+
+/// Falsification: replayable `falsifications/verification.ecam_offset_stays_inside_the_window.patch`
+/// **ECAM addressing stays inside the window, and every value the constructor accepts names
+/// its own page.** Any bus, device and function the constructor accepts has its config page
+/// below the 256-bus window size (`0x1000_0000`), so `ecam_base + ecam_offset() + off` for
+/// off < 4096 cannot escape a correctly-sized mapping; and two different functions never share
+/// a page. This is the arithmetic the kernel's volatile accessors trust.
+#[kani::proof]
+fn ecam_offset_stays_inside_the_window() {
+    let (bus, device, function) = (kani::any(), kani::any(), kani::any());
+    match BusDeviceFunction::new(bus, device, function) {
+        Ok(made) => {
+            assert!(device < 32 && function < 8);
+            assert!(made.ecam_offset() + 0xfff < 0x1000_0000);
+            let other = any_function();
+            assert!((made.ecam_offset() == other.ecam_offset()) == (made == other));
+            assert!((made.requester_id() == other.requester_id()) == (made == other));
+        }
+        Err(_) => assert!(device >= 32 || function >= 8),
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.the_constructor_admits_exactly_the_numbers_that_fit.patch`
+/// **The constructor admits exactly the numbers that fit their fields**, and hands them back
+/// unchanged. A device number above 31 or a function number above 7 is refused with the
+/// variant that names it, so no value of the type is a second name for another function.
+#[kani::proof]
+fn the_constructor_admits_exactly_the_numbers_that_fit() {
+    let (bus, device, function) = (kani::any(), kani::any(), kani::any());
+    match BusDeviceFunction::new(bus, device, function) {
+        Ok(made) => {
+            assert!(device < 32 && function < 8);
+            assert!((made.bus(), made.device(), made.function()) == (bus, device, function));
+        }
+        Err(BusDeviceFunctionError::DeviceOutOfRange { device: refused }) => {
+            assert!(device >= 32 && refused == device);
+        }
+        Err(BusDeviceFunctionError::FunctionOutOfRange { function: refused }) => {
+            assert!(device < 32 && function >= 8 && refused == function);
+        }
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.the_interrupt_pin_register_is_read_as_a_pin_or_refused.patch`
+/// **The Interrupt Pin register reads as the pin it encodes, none, or a refusal**, for any
+/// value at all: 0 is no pin, 1 to 4 are the pin whose discriminant is that value, and every
+/// value above 4 is refused as reserved and carries the value read.
+#[kani::proof]
+fn the_interrupt_pin_register_is_read_as_a_pin_or_refused() {
+    let register: u32 = kani::any();
+    let value = (register >> 8) as u8;
+    match interrupt_pin(any_function(), &mut Reads(register)) {
+        Ok(None) => assert!(value == 0),
+        Ok(Some(pin)) => assert!(pin as u8 == value),
+        Err(InterruptPinError::Reserved { value: refused }) => {
+            assert!(value > 4 && refused == value);
+        }
+    }
+}
+
+/// A device that answers every read with the same dword.
+struct Reads(u32);
+
+impl ConfigurationAccess for Reads {
+    fn read(&mut self, _: BusDeviceFunction, _: u32) -> u32 {
+        self.0
+    }
+    fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
+}
+
+/// Falsification: replayable `falsifications/verification.the_swizzle_is_a_rotation_of_the_four_pins.patch`
+/// **The swizzle is a rotation of the four pins.** For any function, the four pins land on
+/// four different pins, so no two pins of one device share a line, and the rotation is by the
+/// device number modulo 4: pin A of device `d` lands `d % 4` pins on.
+#[kani::proof]
+#[doc(alias = "irq")]
+fn the_swizzle_is_a_rotation_of_the_four_pins() {
+    let function = any_function();
+    let pins = [
+        InterruptPin::A,
+        InterruptPin::B,
+        InterruptPin::C,
+        InterruptPin::D,
+    ];
+    let i: usize = kani::any();
+    let j: usize = kani::any();
+    kani::assume(i < 4 && j < 4 && i != j);
+    assert!(pins[i].swizzle(function) != pins[j].swizzle(function));
+    assert!(InterruptPin::A.swizzle(function) as u8 == function.device() % 4 + 1);
+}
+
+/// Falsification: replayable `falsifications/verification.read_bars_is_total_for_any_device.patch`
+/// **`read_bars` is total for any device responses, yields at most six slots, and every BAR
+/// it returns can be used.**
+/// The access returns arbitrary values on every call, standing in for a device that answers
+/// the size probe with garbage; the decode must never panic, and each BAR it keeps has a
+/// power-of-two size and an end that does not overflow, which is what the kernel's placement
+/// and bounds arithmetic rely on.
+#[kani::proof]
+#[kani::unwind(8)]
+fn read_bars_is_total_for_any_device() {
+    let mut slots = 0;
+    for answer in read_bars(any_function(), &mut AnyDevice) {
+        slots += 1;
+        assert!(slots <= 6);
+        let Ok(BarSlot::Bar(bar)) = answer else {
+            continue;
+        };
+        let least = match bar.space {
+            BarSpace::Memory => 16,
+            BarSpace::InputOutput => 4,
+        };
+        assert!(bar.size_bytes.is_power_of_two() && bar.size_bytes >= least);
+        assert!(
+            bar.base_physical_address
+                .checked_add(bar.size_bytes)
+                .is_some()
+        );
+    }
+}
+
+/// A function's first 64 bytes as sixteen registers of any value, each with any mask the
+/// all-ones probe reads back. Unlike [`AnyDevice`] it answers the same read the same way every
+/// time, so two readers of it can be compared.
+#[derive(Clone)]
+struct AnyHeader {
+    values: [u32; 16],
+    masks: [u32; 16],
+    probing: [bool; 16],
+}
+
+impl ConfigurationAccess for AnyHeader {
+    fn read(&mut self, _: BusDeviceFunction, offset: u32) -> u32 {
+        let i = (offset / 4) as usize;
+        if i >= 16 {
+            0
+        } else if self.probing[i] {
+            self.masks[i]
+        } else {
+            self.values[i]
+        }
+    }
+    fn write(&mut self, _: BusDeviceFunction, offset: u32, value: u32) {
+        let i = (offset / 4) as usize;
+        if i < 16 {
+            self.probing[i] = value == u32::MAX;
+        }
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.one_slot_reads_as_the_iterator_reads_it.patch`
+/// **[`read_bar`] answers each slot as [`read_bars`] answers it**, for any header. The
+/// iterator learns that a slot is an upper half from the slot it just probed; the one-slot
+/// read learns it from the registers before the slot, and a register that is itself an upper
+/// half can hold any bits, a 64-bit type included. A slot the header lacks is refused by the
+/// one and never reached by the other.
+#[kani::proof]
+#[kani::unwind(8)]
+fn one_slot_reads_as_the_iterator_reads_it() {
+    let header = AnyHeader {
+        values: kani::any(),
+        masks: kani::any(),
+        probing: [false; 16],
+    };
+    let function = any_function();
+    let slot: usize = kani::any();
+    kani::assume(slot <= 6);
+    let one = read_bar(function, &mut header.clone(), slot);
+    let all = read_bars(function, &mut header.clone()).nth(slot);
+    match one {
+        Err(BarError::SlotOutOfRange { slot: refused }) => {
+            assert!(refused == slot && all.is_none());
+        }
+        answer => assert!(all == Some(answer)),
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.a_bar_size_is_where_the_writable_bits_begin.patch`
+/// **A BAR size is the boundary between the bits a device ignores and the bits it decodes.**
+/// For any mask of any width: when a size comes back, every address bit at or above it is
+/// writable and every one below it is not, so the size is exactly the region the mask
+/// describes. And every mask that does describe a region, the width's address bits from some
+/// power of two up, gets that size back rather than a refusal.
+#[kani::proof]
+fn a_bar_size_is_where_the_writable_bits_begin() {
+    let decode_bits = match kani::any::<u8>() % 4 {
+        0 => BAR_DECODE_BITS_64,
+        1 => BAR_DECODE_BITS_32,
+        2 => BAR_DECODE_BITS_INPUT_OUTPUT,
+        _ => BAR_DECODE_BITS_INPUT_OUTPUT_16,
+    };
+    let mask = kani::any::<u64>() & decode_bits;
+    if let Ok(size) = size_from_mask(mask, decode_bits) {
+        let bit: u32 = kani::any();
+        kani::assume(bit < 64 && decode_bits & (1 << bit) != 0);
+        assert_eq!(mask & (1 << bit) != 0, (1u64 << bit) >= size);
+    }
+
+    let shift: u32 = kani::any();
+    kani::assume((2..64).contains(&shift) && decode_bits & (1 << shift) != 0);
+    let region = 1u64 << shift;
+    assert_eq!(
+        size_from_mask(decode_bits & !(region - 1), decode_bits),
+        Ok(region)
+    );
+}
+
+/// Falsification: replayable `falsifications/verification.the_capability_walk_terminates_on_any_device.patch`
+/// **The capability walk terminates and never panics, even on a cyclic list.** The
+/// access returns arbitrary values, standing in for a device whose capability pointers
+/// form any graph at all; the walk visits at most 64 entries and the callback fires at
+/// most that often. This is the bounded-walk discipline (the virtqueue chain walk's twin)
+/// proved rather than argued.
+#[kani::proof]
+#[kani::unwind(66)]
+fn the_capability_walk_terminates_on_any_device() {
+    let mut calls = 0u32;
+    virtual_io_capabilities(any_function(), &mut AnyDevice, &mut |_| {
+        calls += 1;
+    });
+    assert!(calls <= 64);
+}
+
+/// Falsification: replayable `falsifications/verification.the_msix_walk_terminates_and_bounds_its_table_size.patch`
+/// **The MSI-X capability walk terminates and its decoded capability is in range**, on any
+/// device response at all. The size field is eleven bits plus one, so the result is
+/// `1..=2048` and the `+ 1` cannot overflow a `u16`. A device that answers every config read with garbage must still leave the
+/// kernel with a bounded, non-panicking answer, because this walk runs during enumeration of
+/// hardware nobody has vetted.
+#[kani::proof]
+#[kani::unwind(66)]
+fn the_msix_walk_terminates_and_bounds_its_table_size() {
+    if let Ok(Some(capability)) = msix_capability(any_function(), &mut AnyDevice) {
+        assert!(capability.table_entries >= 1 && capability.table_entries <= 2048);
+        assert!(capability.table_offset % 8 == 0);
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.a_decoded_msix_capability_names_one_of_the_six_bars.patch`
+/// **An MSI-X capability the walk returns names two of the six base address registers.** The
+/// BAR index fields are three bits wide, so a function can state 6 or 7; a caller indexes its
+/// six BAR slots with what comes back, and an index past them panics or maps the wrong register.
+/// Every capability that comes back has both indexes below 6, and a refusal names the index
+/// that was out of range.
+#[kani::proof]
+#[kani::unwind(66)]
+fn a_decoded_msix_capability_names_one_of_the_six_bars() {
+    match msix_capability(any_function(), &mut AnyDevice) {
+        Ok(Some(capability)) => {
+            assert!(capability.table_bar < 6 && capability.pending_bit_array_bar < 6);
+        }
+        Ok(None) => {}
+        Err(MsixCapabilityError::TableBarOutOfRange { bar, .. }) => assert!(bar >= 6),
+        Err(MsixCapabilityError::PendingBitArrayBarOutOfRange { bar, .. }) => {
+            assert!(bar >= 6);
+        }
+    }
+}
+
+/// A device that answers every read with arbitrary bytes and counts the reads.
+struct CountingDevice {
+    reads: u32,
+}
+
+impl ConfigurationAccess for CountingDevice {
+    fn read(&mut self, _: BusDeviceFunction, _: u32) -> u32 {
+        self.reads += 1;
+        kani::any()
+    }
+    fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
+}
+
+/// Falsification: replayable `falsifications/verification.the_message_signaled_interrupt_walk_terminates_on_any_device.patch`
+/// **The MSI capability walk terminates and never panics**, on any device response at all,
+/// like the virtio capability walk and the MSI-X walk. It reads the
+/// status and the list pointer once and one head per hop, at most 64 hops, so 66 reads; and a
+/// capability it finds sits at a nonzero offset that is a multiple of four.
+#[kani::proof]
+#[kani::unwind(66)]
+fn the_message_signaled_interrupt_walk_terminates_on_any_device() {
+    let mut device = CountingDevice { reads: 0 };
+    let found = msi_capability(any_function(), &mut device);
+    assert!(device.reads <= 66);
+    if let Some(capability) = found {
+        assert!(capability.capability_offset != 0 && capability.capability_offset % 4 == 0);
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.the_bus_queue_stays_inside_its_array_on_any_firmware.patch`
+/// **The bus queue never runs off the end of its array, whatever firmware wrote in the
+/// bridges.** The bound is not local: `enqueue` writes `queue[tail]` and nothing there checks
+/// `tail` against 256.
+///
+/// Proved as the invariant `tail == the number of set bits in seen`, which bounds `tail` at
+/// 256: [`BusQueue::starting_at`] and [`BusQueue::empty`] establish it and this proves `enqueue` preserves it from
+/// any reachable state. A harness pushing 256 times needed an unwind past three hundred and
+/// did not finish in twenty minutes.
+#[kani::proof]
+fn the_bus_queue_stays_inside_its_array_on_any_firmware() {
+    fn queued(seen: &[u64; 4]) -> usize {
+        seen.iter().map(|w| w.count_ones() as usize).sum()
+    }
+
+    // Any state the invariant admits, not merely the ones a walk happens to reach.
+    let mut q = BusQueue::empty();
+    q.seen = kani::any();
+    q.head = kani::any();
+    q.tail = queued(&q.seen);
+    kani::assume(q.head <= q.tail);
+
+    let before = q.tail;
+    q.enqueue(kani::any());
+
+    assert!(
+        q.tail == queued(&q.seen),
+        "the count and the bitmap disagree, so nothing bounds the index"
+    );
+    assert!(q.tail <= 256, "the queue pushed past the last bus number");
+    assert!(q.tail <= before + 1, "one enqueue queued more than one bus");
+}
+
+/// Falsification: replayable `falsifications/verification.a_fresh_bus_queue_holds_the_root_and_nothing_else.patch`
+/// **And the initial state satisfies the invariant the proof above preserves.** Written
+/// separately because an induction with no base case proves nothing, and the base case here is
+/// exactly the kind of one-line fact that gets changed by someone adjusting
+/// [`BusQueue::starting_at`] without reading the harness next to it. Any root bus, since a
+/// walk may start at any, and the empty queue of a walk whose root is above its ceiling.
+#[kani::proof]
+fn a_fresh_bus_queue_holds_the_root_and_nothing_else() {
+    fn queued(seen: &[u64; 4]) -> usize {
+        seen.iter().map(|w| w.count_ones() as usize).sum()
+    }
+    let root: u8 = kani::any();
+    let q = BusQueue::starting_at(root);
+    assert!(q.tail == queued(&q.seen) && q.tail == 1);
+    assert!(q.head == 0 && q.queue[0] == root);
+    assert!(q.seen[root as usize >> 6] & (1 << (root & 63)) != 0);
+    let e = BusQueue::empty();
+    assert!(e.tail == queued(&e.seen) && e.tail == 0 && e.head == 0);
+}
