@@ -622,7 +622,8 @@ pub fn walk<A: ConfigurationAccess + ?Sized>(
         buses_scanned: 0,
         bus: None,
         device: 0,
-        function: 0,
+        later_devices: 1..32,
+        functions_left: 0..0,
         functions: 0,
         multifunction: false,
     }
@@ -641,8 +642,11 @@ pub struct Walk<'a, A: ConfigurationAccess + ?Sized> {
     bus: Option<u8>,
     /// The device being scanned on `bus`, 0 to 32; 32 means the bus is finished.
     device: u8,
-    /// The next function of `device` to read.
-    function: u8,
+    /// The devices of `bus` after `device`. Advancing takes the next from this range rather than
+    /// adding to `device`, so no arithmetic can leave the walk on one slot forever.
+    later_devices: core::ops::Range<u8>,
+    /// The functions of `device` not yet read, taken from the front like `later_devices`.
+    functions_left: core::ops::Range<u8>,
     /// How many functions `device` has, 1 or 8; 0 until its function 0 has been read.
     functions: u8,
     /// Whether `device` sets the multifunction bit.
@@ -668,6 +672,7 @@ impl<A: ConfigurationAccess + ?Sized> Iterator for Walk<'_, A> {
                     self.buses_scanned += 1;
                     self.bus = Some(bus);
                     self.device = 0;
+                    self.later_devices = 1..32;
                     self.functions = 0;
                     bus
                 }
@@ -688,24 +693,24 @@ impl<A: ConfigurationAccess + ?Sized> Iterator for Walk<'_, A> {
                     & 0xffff
                     == 0xffff
                 {
-                    self.device += 1; // empty slot: one config read, which is the whole point
+                    // An empty slot: one config read, which is the whole point.
+                    self.device = self.later_devices.next().unwrap_or(32);
                     continue;
                 }
                 self.multifunction = is_multifunction(bus_device_function_zero, self.access);
                 self.functions = if self.multifunction { 8 } else { 1 };
-                self.function = 0;
+                self.functions_left = 0..self.functions;
             }
-            if self.function == self.functions {
-                self.device += 1;
+            let Some(function) = self.functions_left.next() else {
+                self.device = self.later_devices.next().unwrap_or(32);
                 self.functions = 0;
                 continue;
-            }
+            };
             let bus_device_function = BusDeviceFunction {
                 bus,
                 device: self.device,
-                function: self.function,
+                function,
             };
-            self.function += 1;
             let id = self.access.read(bus_device_function, VENDOR_ID_REGISTER);
             if id & 0xffff == 0xffff {
                 continue;
@@ -747,7 +752,7 @@ impl<A: ConfigurationAccess + ?Sized> fmt::Debug for Walk<'_, A> {
             .field("ceiling", &self.ceiling)
             .field("bus", &self.bus)
             .field("device", &self.device)
-            .field("function", &self.function)
+            .field("functions_left", &self.functions_left)
             .finish_non_exhaustive()
     }
 }
