@@ -335,7 +335,7 @@ impl InterruptPin {
     #[doc(alias = "irq")]
     #[must_use]
     pub const fn swizzle(self, function: BusDeviceFunction) -> InterruptPin {
-        match (self as u8 - 1 + function.device() % 4) % 4 {
+        match (self as u8 - 1 + function.device()) % 4 {
             0 => InterruptPin::A,
             1 => InterruptPin::B,
             2 => InterruptPin::C,

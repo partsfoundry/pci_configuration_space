@@ -1,6 +1,6 @@
 Falsifies `pci_configuration_space::verification::the_swizzle_is_a_rotation_of_the_four_pins`.
 
-The defect: the rotation takes the device number modulo 3, `% 3` in place of `% 4`, the slip of
+The defect: the rotation takes the device number modulo 3 before it rotates, `% 3`, the slip of
 a reader who counts the three steps between four pins. Devices 0 to 2 still rotate correctly,
 which covers the first slots of both QEMU `virt` boards, so a fixture with few devices agrees.
 
@@ -14,7 +14,7 @@ diff --git a/src/lib.rs b/src/lib.rs
      #[doc(alias = "irq")]
      #[must_use]
      pub const fn swizzle(self, function: BusDeviceFunction) -> InterruptPin {
--        match (self as u8 - 1 + function.device() % 4) % 4 {
+-        match (self as u8 - 1 + function.device()) % 4 {
 +        match (self as u8 - 1 + function.device() % 3) % 4 {
              0 => InterruptPin::A,
              1 => InterruptPin::B,

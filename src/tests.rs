@@ -1262,3 +1262,44 @@ fn the_message_signaled_interrupt_walk_ends_on_a_cyclic_list() {
     assert_eq!(msi_capability(at(0, 1, 0), &mut cyclic), None);
     assert_eq!(cyclic.reads, 2 + 64);
 }
+
+/// **Each accessor answers its own field.** The other tests read fields whose values happen to
+/// equal a constant (a bridge on bus 0, a table in BAR 1, a 64-bit MSI), so these values are
+/// chosen to differ from every constant an accessor could be replaced by.
+#[test]
+fn each_accessor_answers_its_own_field() {
+    let buses = BridgeBuses {
+        primary: 3,
+        secondary: 4,
+        subordinate: 9,
+    };
+    assert_eq!(
+        (buses.primary(), buses.secondary(), buses.subordinate()),
+        (3, 4, 9)
+    );
+
+    let mut found = Vec::new();
+    walk(256, &mut FakeCfg::new(), &mut |f| found.push(f));
+    let multifunction = found
+        .iter()
+        .find(|f| f.bus_device_function() == at(0, 2, 0))
+        .expect("the fixture's multifunction device is found");
+    assert_eq!(multifunction.header_type(), 0);
+    assert!(multifunction.is_multifunction());
+
+    let msix = MsixCapability {
+        capability_offset: 0x70,
+        table_entries: 3,
+        table_bar: 4,
+        table_offset: 0x2000,
+        pending_bit_array_bar: 5,
+        pending_bit_array_offset: 0x2800,
+    };
+    assert_eq!((msix.table_bar(), msix.pending_bit_array_bar()), (4, 5));
+
+    let narrow = MsiCapability {
+        capability_offset: 0x50,
+        is_64_bit: false,
+    };
+    assert!(!narrow.is_64_bit());
+}
