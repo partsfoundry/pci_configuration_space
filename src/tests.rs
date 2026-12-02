@@ -1256,6 +1256,59 @@ fn every_bus_number_is_its_own_bit_in_the_seen_set() {
     assert_eq!(out, expect);
 }
 
+/// **A root other than bus 0 is marked seen as well**, so a bridge naming it cannot queue it a
+/// second time.
+#[test]
+fn a_root_bus_is_queued_once() {
+    for root in [5u8, 70, 200] {
+        let mut q = BusQueue::starting_at(root);
+        q.enqueue(root);
+        assert_eq!(q.next_bus(), Some(root));
+        assert_eq!(q.next_bus(), None, "root {root} was queued twice");
+    }
+}
+
+/// One function at 00:05.0 and nothing else, counting reads; past a bound it panics, so a walk
+/// that stopped advancing over empty slots fails at once instead of hanging the suite.
+struct FifthSlotOnly {
+    reads: usize,
+}
+
+impl ConfigurationAccess for FifthSlotOnly {
+    fn read(&mut self, function: BusDeviceFunction, offset: u32) -> u32 {
+        self.reads += 1;
+        assert!(self.reads < 1000, "the walk is reading the same slots again");
+        match (function == at(0, 5, 0), offset) {
+            (true, VENDOR_ID_REGISTER) => 0x1042_1af4,
+            (false, VENDOR_ID_REGISTER) => 0xffff_ffff,
+            _ => 0,
+        }
+    }
+    fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
+}
+
+/// **An empty slot costs one read and the walk moves past it**: five empty devices before the
+/// one present, and the walk finds that one.
+#[test]
+fn the_walk_moves_past_empty_slots() {
+    let mut access = FifthSlotOnly { reads: 0 };
+    let found: Vec<_> = walk(&mut access, 0, 1).collect();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].bus_device_function(), at(0, 5, 0));
+}
+
+/// **Both iterators describe their position in `Debug`**, which is what a caller sees when it
+/// prints one mid-walk.
+#[test]
+fn the_iterators_describe_themselves() {
+    let mut access = FifthSlotOnly { reads: 0 };
+    let walking = format!("{:?}", walk(&mut access, 0, 1));
+    assert!(walking.starts_with("Walk {") && walking.contains("ceiling: 1"), "{walking}");
+    let mut access = FifthSlotOnly { reads: 0 };
+    let bars = format!("{:?}", read_bars(at(0, 5, 0), &mut access));
+    assert!(bars.starts_with("Bars {") && bars.contains("slot: 0"), "{bars}");
+}
+
 /// **A vendor capability shorter than its type needs is skipped, not decoded.** The virtio
 /// specification fixes 16 bytes as the least for any vendor capability and 20 for the notify one;
 /// a function that states less would have its fields read from the next entry's header. Here the
