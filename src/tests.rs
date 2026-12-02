@@ -1277,7 +1277,10 @@ struct FifthSlotOnly {
 impl ConfigurationAccess for FifthSlotOnly {
     fn read(&mut self, function: BusDeviceFunction, offset: u32) -> u32 {
         self.reads += 1;
-        assert!(self.reads < 1000, "the walk is reading the same slots again");
+        assert!(
+            self.reads < 1000,
+            "the walk is reading the same slots again"
+        );
         match (function == at(0, 5, 0), offset) {
             (true, VENDOR_ID_REGISTER) => 0x1042_1af4,
             (false, VENDOR_ID_REGISTER) => 0xffff_ffff,
@@ -1303,10 +1306,16 @@ fn the_walk_moves_past_empty_slots() {
 fn the_iterators_describe_themselves() {
     let mut access = FifthSlotOnly { reads: 0 };
     let walking = format!("{:?}", walk(&mut access, 0, 1));
-    assert!(walking.starts_with("Walk {") && walking.contains("ceiling: 1"), "{walking}");
+    assert!(
+        walking.starts_with("Walk {") && walking.contains("ceiling: 1"),
+        "{walking}"
+    );
     let mut access = FifthSlotOnly { reads: 0 };
     let bars = format!("{:?}", read_bars(at(0, 5, 0), &mut access));
-    assert!(bars.starts_with("Bars {") && bars.contains("slot: 0"), "{bars}");
+    assert!(
+        bars.starts_with("Bars {") && bars.contains("slot: 0"),
+        "{bars}"
+    );
 }
 
 /// **A vendor capability shorter than its type needs is skipped, not decoded.** The virtio
