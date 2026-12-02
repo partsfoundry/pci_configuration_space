@@ -1,0 +1,21 @@
+Falsifies `pci_configuration_space::verification::the_interrupt_pin_register_is_read_as_a_pin_or_refused`.
+
+The defect: the reserved values are folded onto pin D, the refusing arm answering `Ok(Some(D))`. A reader
+who treats the register as "at least four means the last pin" gets the same answer on every
+function that obeys the specification, so every fixture passes; a function reading 5 or above is
+then routed to interrupt D and its interrupt lands on whatever shares that line.
+
+Expected to fail: the harness's `assert!(pin as u8 == value)`, on any register value above 4.
+
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -357,7 +357,7 @@
+         2 => Ok(Some(InterruptPin::B)),
+         3 => Ok(Some(InterruptPin::C)),
+         4 => Ok(Some(InterruptPin::D)),
+-        value => Err(InterruptPinError::Reserved { value }),
++        _ => Ok(Some(InterruptPin::D)),
+     }
+ }
+ 

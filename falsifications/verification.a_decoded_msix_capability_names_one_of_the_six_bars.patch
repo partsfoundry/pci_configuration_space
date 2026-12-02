@@ -1,0 +1,25 @@
+Falsifies `pci_configuration_space::verification::a_decoded_msix_capability_names_one_of_the_six_bars`.
+
+The defect: the table BAR index is not checked, so the walk returns a capability naming BAR 6 or
+7. Every device that follows the specification states an index below 6, so every fixture passes;
+a caller that indexes its six BAR slots with the value then panics or reads past them.
+
+Expected to fail: the harness's `assert!(capability.table_bar < 6 && capability.pending_bit_array_bar < 6)`,
+on a capability whose table offset dword has 6 or 7 in its low three bits.
+
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1371,12 +1371,6 @@
+             let table = access.read(bus_device_function, at + 4);
+             let pending = access.read(bus_device_function, at + 8);
+             let (table_bar, pending_bit_array_bar) = ((table & 0x7) as u8, (pending & 0x7) as u8);
+-            if table_bar >= BAR_SLOTS {
+-                return Err(MsixCapabilityError::TableBarOutOfRange {
+-                    offset: at,
+-                    bar: table_bar,
+-                });
+-            }
+             if pending_bit_array_bar >= BAR_SLOTS {
+                 return Err(MsixCapabilityError::PendingBitArrayBarOutOfRange {
+                     offset: at,

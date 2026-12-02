@@ -5,19 +5,19 @@ devices of 8 functions of 4 KiB, which is 20 bits, and a reader who counts the f
 than the bits can land on 21. Every device on bus 0 addresses correctly under this defect, which
 is every device on both QEMU `virt` boards, so nothing in this tree's fixtures would notice.
 
-Expected to fail: the harness's `assert!(bus_device_function.ecam_offset() + 0xfff < 0x1000_0000)`, at any bus
+Expected to fail: the harness's `assert!(made.ecam_offset() + 0xfff < 0x1000_0000)`, at any bus
 above 127, where a config read leaves the 256-bus window the kernel mapped and the volatile
 accessor touches whatever is next in the address space.
 
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -54,7 +54,7 @@
-     /// land on the next bus's or the next device's page.
+@@ -138,7 +138,7 @@
+     /// result is below `0x1000_0000`, the size of a 256-bus window.
      #[doc(alias = "enhanced configuration access mechanism")]
-     pub fn ecam_offset(self) -> u64 {
--        ((self.bus as u64) << 20)
-+        ((self.bus as u64) << 21)
-             | (((self.device & 0x1f) as u64) << 15)
-             | (((self.function & 0x7) as u64) << 12)
+     pub const fn ecam_offset(self) -> u32 {
+-        ((self.bus as u32) << 20) | ((self.device as u32) << 15) | ((self.function as u32) << 12)
++        ((self.bus as u32) << 21) | ((self.device as u32) << 15) | ((self.function as u32) << 12)
      }
+ 
+     /// The **PCI Express (PCIe) requester id**: the 16-bit `bus:8 | device:5 | function:3` a function stamps on
