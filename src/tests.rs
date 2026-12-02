@@ -1347,8 +1347,8 @@ fn the_walk_reads_nothing_past_where_the_caller_stops() {
     assert_eq!(cfg.reads, 1 + 2 + 3);
 }
 
-/// **A walk starts at the root bus it is given**, and reaches only what is behind that bus: from
-/// bus 1 of the bridged fixture it finds the controller there and never reads bus 0.
+/// **A walk starts at the root bus it is given**, and descends only to buses above it: from bus 1
+/// of the bridged fixture it finds the controller there and never reads bus 0.
 #[test]
 fn a_walk_from_another_root_bus_reads_only_behind_it() {
     let mut cfg = Watched::new(BridgedCfg::new());
@@ -1357,6 +1357,57 @@ fn a_walk_from_another_root_bus_reads_only_behind_it() {
         .collect();
     assert_eq!(found, vec![at(1, 0, 0)]);
     assert!(cfg.read_bus_0.is_none(), "the walk read bus 0");
+}
+
+/// **A bridge naming a bus below its own is reported but not entered**: bus numbers grow away
+/// from the root, so a walk from bus 5 never reaches bus 3, even when a bridge on bus 5 names it
+/// and the ceiling would let the walk read it.
+#[test]
+fn a_bridge_naming_a_lower_bus_is_not_entered() {
+    let mut cfg = BridgedCfg::new();
+    cfg.function((3, 0, 0), 0x1234_8086, 0x01_08_02, 0x00);
+    cfg.function((5, 0, 0), 0xa334_8086, 0x06_04_00, 0x01);
+    // primary 5, secondary 3, subordinate 3.
+    cfg.space
+        .insert((5, 0, 0, BUS_NUMBERS_REGISTER), 0x00_03_03_05);
+    let found: Vec<_> = walk(&mut cfg, 5, 6).collect();
+    assert_eq!(found.len(), 1, "only the bridge on bus 5: {found:?}");
+    assert_eq!(found[0].bridge().unwrap().secondary(), 3);
+}
+
+/// **Both iterators keep the standard contract**: `Bars` gives a bound before its first step and
+/// an exact count after it, and each iterator answers `None` again once it has ended.
+#[test]
+fn the_iterators_keep_the_standard_contract() {
+    let mut cfg = ProbeTable::new([(0x4000_0000, 0xffff_f000); 6]);
+    let mut bars = read_bars(at(0, 0, 0), &mut cfg);
+    assert_eq!(bars.size_hint(), (0, Some(6)));
+    bars.next();
+    assert_eq!(bars.size_hint(), (5, Some(5)));
+    assert_eq!(bars.by_ref().count(), 5);
+    assert!(bars.next().is_none() && bars.next().is_none());
+
+    let mut cfg = BridgedCfg::new();
+    let mut functions = walk(&mut cfg, 0, 256);
+    assert_eq!(functions.by_ref().count(), 3);
+    assert!(functions.next().is_none() && functions.next().is_none());
+}
+
+/// **A caller that stops at a 64-bit BAR has had its two registers probed and no more.**
+#[test]
+fn a_caller_stopping_at_a_64_bit_bar_probes_its_pair_alone() {
+    let mut slots = [(0, 0); 6];
+    // A 64-bit memory BAR of 8 KiB at 0x1_c000_0000 in slots 0 and 1, then a 32-bit one.
+    slots[0] = (0xc000_0004, 0xffff_e004);
+    slots[1] = (0x1, 0xffff_ffff);
+    slots[2] = (0x5000_0000, 0xffff_f000);
+    let mut device = ProbeTable::new(slots);
+    let first = read_bars(at(0, 0, 0), &mut device).next();
+    assert_eq!(
+        first,
+        Some(Ok(BarSlot::Bar(memory_bar(0x1_c000_0000, 0x2000, true))))
+    );
+    assert_eq!(device.highest, bar_offset(1));
 }
 
 /// **A root bus at or above the ceiling is not mapped, so the walk reads nothing at all.**

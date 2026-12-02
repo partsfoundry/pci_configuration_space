@@ -11,6 +11,8 @@ sentence beside it.
   one more walk. `enumerate` is gone: `walk(...).map(...)` answers the ids. OpenBSD's
   `pci_enumerate_bus` (`sys/dev/pci/pci.c`) stops a scan through a callback's return value; Rust
   has iterators, so the caller stops by not asking for the next function.
+- `walk` enters a bridge only when its secondary bus is above the bridge's own, so a misnumbered
+  bridge cannot lead a walk from one root bus into another part of the tree.
 - `read_bar` reads and sizes one base address register (BAR) slot, and `read_bars` returns an iterator
   over a header's slots. Each answers a `Result<BarSlot, BarError>`, so a refusal sits in its own
   slot instead of going to a closure, and a slot says whether it is a sized `Bar`, the upper half

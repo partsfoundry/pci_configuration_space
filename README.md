@@ -77,8 +77,8 @@ ran over twelve CPU-minutes without finishing, so the crate does not keep it.
   function number wider than its field, so a value never names another page.
 - `walk`: an iterator over every function reachable from a root bus, with its ids, class code,
   header type, and for a bridge the bus numbers behind it. A caller states the root bus and the
-  first bus number it cannot read, and the walk reports a bridge naming a bus at or above that
-  ceiling without entering it. It reads configuration space only as it is iterated, so a caller
+  first bus number it cannot read. The walk reports without entering a bridge naming a bus at or
+  above that ceiling, or one not above the bridge's own bus. It reads configuration space only as it is iterated, so a caller
   that stops at the function it wants reads nothing past it.
 - `bridge_buses`: the primary, secondary and subordinate bus numbers of one bridge's header.
 - `header_type`, `is_multifunction`, `command`, `write_command` and `interrupt_pin`: the header

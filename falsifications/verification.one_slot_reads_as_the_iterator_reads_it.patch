@@ -2,8 +2,8 @@ Falsifies `pci_configuration_space::verification::one_slot_reads_as_the_iterator
 
 The defect: `read_bar` takes a slot for an upper half whenever the register before it states a
 64-bit memory BAR, without asking whether that register is itself an upper half. An upper half
-holds the high address bits, so any of them can read as a 64-bit type, and every fixture's upper
-half is zero, so no test of a real device sees it.
+holds the high address bits, so any of them can read as a 64-bit type. One unit test's fixture
+has such an upper half; the harness covers every header.
 
 Expected to fail: the harness's `assert!(all == Some(answer))`, on a header whose slot 0 states a
 64-bit BAR and whose slot 1, the upper half, reads with bit 2 set and bit 0 clear: the iterator

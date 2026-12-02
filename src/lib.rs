@@ -568,26 +568,41 @@ impl BusQueue {
 /// function found and holds `access` while it lives. `ceiling` is the exclusive bus-number bound
 /// the caller can actually *read*: a bridge naming a secondary bus at or above it is reported (its
 /// [`Function`] carries the bus numbers) but not descended into, because reading an unmapped bus
-/// is a fault rather than a finding.
-///
-/// It reads configuration space only when asked for its next function, so a caller that stops at
-/// the controller it wants reads nothing past it.
+/// is a fault rather than a finding. A `root_bus` at or above `ceiling` reads nothing, a `ceiling`
+/// above 256 is treated as 256, and one of `root_bus + 1` scans the root bus alone.
 ///
 /// Bridge bus numbers come from firmware and can name anything, so the walk is a breadth-first
 /// queue over a 256-bit visited set: **each bus is scanned at most once**, a cycle terminates, and
-/// nothing recurses or allocates. Walking the bridges is what finds a device behind a PCI Express
-/// root port. A bridge naming bus 0 as its secondary was never configured, and is reported without
-/// being entered. The walk covers one root bus of one ECAM window; a machine with several host
-/// bridges needs one walk per root bus.
+/// nothing recurses or allocates. Bus numbers grow away from the root, so a bridge whose secondary
+/// bus is not above its own is reported without being entered: secondary 0 is a bridge never
+/// configured, and a lower bus belongs to another part of the tree. The walk covers one root bus
+/// of one ECAM window; a machine with several host bridges needs one walk per root bus.
 ///
-/// A `root_bus` at or above `ceiling` reads nothing. A `ceiling` above 256 is treated as 256, and
-/// one of `root_bus + 1` scans the root bus alone.
+/// Prior art: OpenBSD's `pci_enumerate_bus` (`sys/dev/pci/pci.c`, revision 1.132) calls a `match`
+/// callback per function and stops when it returns nonzero. Rust has [`Iterator`], so here the
+/// caller stops by not asking for the next item, and nothing past it is read.
 ///
-/// Prior art: OpenBSD's `pci_enumerate_bus` (`sys/dev/pci/pci.c`, revision 1.132) scans one bus
-/// and calls a `match` callback once per function, stopping when the callback returns nonzero,
-/// and `pci_find_device` repeats that over every bus. C has no iterator, so the stop travels back
-/// through the callback's return value. Rust has [`Iterator`], so here the caller stops by not
-/// asking for the next item. The crate's README walks a one-function machine this way.
+/// # Examples
+///
+/// ```
+/// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, VENDOR_ID_REGISTER, walk};
+///
+/// // A block device at 00:01.0; every other function reads all-ones, as an empty slot does.
+/// struct OneDevice;
+/// impl ConfigurationAccess for OneDevice {
+///     fn read(&mut self, function: BusDeviceFunction, offset: u32) -> u32 {
+///         match (function == BusDeviceFunction::new(0, 1, 0).unwrap(), offset) {
+///             (true, VENDOR_ID_REGISTER) => 0x1042_1af4,
+///             (false, VENDOR_ID_REGISTER) => 0xffff_ffff,
+///             _ => 0,
+///         }
+///     }
+///     fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
+/// }
+///
+/// let first = walk(&mut OneDevice, 0, 1).next().unwrap();
+/// assert_eq!((first.vendor_id(), first.device_id()), (0x1af4, 0x1042));
+/// ```
 #[must_use = "the walk reads nothing until it is iterated"]
 pub fn walk<A: ConfigurationAccess + ?Sized>(
     access: &mut A,
@@ -698,9 +713,12 @@ impl<A: ConfigurationAccess + ?Sized> Iterator for Walk<'_, A> {
             let header_type = header_type(bus_device_function, self.access);
             let bridge = (header_type == HEADER_TYPE_BRIDGE).then(|| {
                 let behind = bridge_buses(bus_device_function, self.access);
-                // A bridge reporting secondary 0 is one firmware never configured rather than a
-                // second route to bus 0, and reporting it as a subtree would be wrong.
-                if behind.secondary != 0 && u16::from(behind.secondary) < self.ceiling {
+                // Bus numbers grow away from the root, so a secondary bus at or below the bridge's
+                // own is a firmware error, not a subtree: secondary 0 is a bridge never
+                // configured, and a lower bus belongs to another part of the tree.
+                if behind.secondary > bus_device_function.bus()
+                    && u16::from(behind.secondary) < self.ceiling
+                {
                     self.buses.enqueue(behind.secondary);
                 }
                 behind
@@ -994,10 +1012,8 @@ pub fn read_bar<A: ConfigurationAccess + ?Sized>(
 /// item per slot of the header, six for an endpoint (type 0), two for a bridge (type 1) and none
 /// for any other layout. Item `i` is what [`read_bar`] answers for slot `i`, so
 /// [`Iterator::enumerate`] gives each item its slot. A refused slot is an `Err` in its place, and
-/// the slots after it are still read.
-///
-/// It reads the header type on its first step and probes one register per step, so a caller that
-/// stops at the first memory BAR probes nothing past it.
+/// the slots after it are still read. It reads the header type on its first step and probes one
+/// slot per step, both registers of a 64-bit BAR, so a caller that stops early probes no further.
 ///
 /// # Examples
 ///
@@ -1006,7 +1022,6 @@ pub fn read_bar<A: ConfigurationAccess + ?Sized>(
 ///
 /// // BAR 0 is 4 KiB of memory at 0x4000_0000; the other slots are wired to zero.
 /// struct OneRegion { probing: bool }
-///
 /// impl ConfigurationAccess for OneRegion {
 ///     fn read(&mut self, _: BusDeviceFunction, offset: u32) -> u32 {
 ///         match (offset, self.probing) {
@@ -1024,11 +1039,15 @@ pub fn read_bar<A: ConfigurationAccess + ?Sized>(
 ///
 /// let function = BusDeviceFunction::new(0, 1, 0).unwrap();
 /// let slots: Vec<_> = read_bars(function, &mut OneRegion { probing: false }).collect();
-/// assert_eq!(slots.len(), 6);
 /// let Ok(BarSlot::Bar(bar)) = slots[0] else { panic!("BAR 0 was not sized") };
 /// assert_eq!((bar.base_physical_address(), bar.size_bytes()), (0x4000_0000, 0x1000));
 /// assert!(slots[1..].iter().all(|slot| *slot == Ok(BarSlot::Unimplemented)));
 /// ```
+///
+/// # Errors
+///
+/// An item is an `Err` for any [`BarError`] that [`read_bar`] answers for its slot, except
+/// [`BarError::SlotOutOfRange`]: the iterator stops at the header's last slot.
 #[must_use = "the iterator reads nothing until it is iterated"]
 pub fn read_bars<A: ConfigurationAccess + ?Sized>(
     bus_device_function: BusDeviceFunction,
