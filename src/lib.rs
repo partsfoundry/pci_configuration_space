@@ -27,6 +27,11 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+// Compile the README's example as a documentation test, so it cannot drift from the code.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
+
 use core::fmt;
 
 /// **How the crate reaches a function's configuration space**: one dword read and one dword

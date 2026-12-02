@@ -9,51 +9,62 @@ Decoding for Peripheral Component Interconnect (PCI) and PCI Express configurati
 access mechanism (ECAM) window. It does no memory-mapped input or output. It walks a machine's buses for functions (following PCI-to-PCI
 bridges), sizes a function's base address registers (BAR), and decodes its capability lists. Those
 lists hold Message Signaled Interrupts (MSI), MSI-X and the virtio PCI vendor capabilities. The
-crate reads and writes through closures on `(BusDeviceFunction, offset)`, so a kernel passes
-volatile accessors into the mapped window and a test passes an array. `no_std`, no dependencies,
+crate reads and writes through the `ConfigurationAccess` trait, one dword at a time at
+`(BusDeviceFunction, offset)`, so a kernel implements it over volatile accessors into the mapped
+window and a test over an array. `no_std`, no dependencies,
 `forbid(unsafe_code)`.
 
 Treat a device as untrusted input. Every function here is total: a device that answers every read with
-arbitrary bytes leaves the caller with a bounded, well-formed answer or `None`. A capability list
+arbitrary bytes leaves the caller with a bounded, well-formed answer, `None` or an error that names
+the cause. A capability list
 is a linked list the device supplies, so each walk stops after 64 entries; the bus walk visits
 each bus at most once, so a bridge that names its own bus or a loop terminates.
 
 ## EXAMPLES
 
 ```rust
-use pci_configuration_space::{BusDeviceFunction, VENDOR_ID_REGISTER, VIRTUAL_IO_VENDOR, enumerate};
-
-// A configuration space with exactly one function: a modern virtio block device at 00:01.0.
-// Every other slot reads 0xffff, the bus's way of saying nobody is home.
-let mut read32 = |bus_device_function: BusDeviceFunction, offset: u64| -> u32 {
-    if bus_device_function == (BusDeviceFunction { bus: 0, device: 1, function: 0 }) && offset == VENDOR_ID_REGISTER {
-        (0x1042 << 16) | VIRTUAL_IO_VENDOR as u32
-    } else if offset == VENDOR_ID_REGISTER {
-        0xffff_ffff
-    } else {
-        0
-    }
+use pci_configuration_space::{
+    enumerate, BusDeviceFunction, ConfigurationAccess, VENDOR_ID_REGISTER,
 };
 
+/// A configuration space with exactly one function: a modern virtio block device at 00:01.0.
+/// Every other slot reads 0xffff, the bus's way of saying nobody is home.
+struct OneDevice;
+
+impl ConfigurationAccess for OneDevice {
+    fn read(&mut self, function: BusDeviceFunction, offset: u32) -> u32 {
+        let present = function == BusDeviceFunction::new(0, 1, 0).unwrap();
+        match offset {
+            VENDOR_ID_REGISTER if present => (0x1042 << 16) | 0x1af4,
+            VENDOR_ID_REGISTER => 0xffff_ffff,
+            _ => 0,
+        }
+    }
+    fn write(&mut self, _function: BusDeviceFunction, _offset: u32, _value: u32) {}
+}
+
 let mut found = Vec::new();
-enumerate(1, &mut read32, &mut |bus_device_function, vendor, device| found.push((bus_device_function, vendor, device)));
+enumerate(1, &mut OneDevice, &mut |function, vendor, device| found.push((function, vendor, device)));
 assert_eq!(found.len(), 1);
+assert_eq!((found[0].1, found[0].2), (0x1af4, 0x1042));
 assert_eq!(found[0].0.ecam_offset(), 1 << 15);
 ```
 
 ## What is proven
 
-Ten Kani harnesses (`cargo kani`) cover every input.
+Twelve Kani harnesses (`cargo kani`) cover every input.
 
-- The ECAM offset stays inside the 256-bus window.
-- `intx_interrupt_number` is total.
+- The ECAM offset stays inside the 256-bus window, and `BusDeviceFunction::new` admits exactly the
+  device and function numbers that fit their fields.
+- The interrupt pin register reads as a pin, as no pin, or as a refusal, and the swizzle is a
+  rotation of the four pins.
 - `read_bars` is total, and every register it returns has a power-of-two size and an end that does
   not overflow.
 - A size is exactly the boundary between the bits a device ignores and the bits it decodes.
 - The three capability walks terminate on any device, and the shared walk visits at most 64
-  entries. An MSI-X table size is in `1..=2048`.
+  entries. An MSI-X table size is in `1..=2048`, and a decoded MSI-X capability names one of the
+  six BAR slots for its table and its pending bit array.
 - The bus queue never runs past its array on any sequence of bridges.
-- The ranges parse is total.
 
 Each harness has a patch under `falsifications/` that makes it fail. Literals bound the scan loops
 of `walk` over 256 buses, and the proofs do not cover them. A harness of `walk` on a two-bus machine
@@ -64,20 +75,21 @@ ran over twelve CPU-minutes without finishing, so the crate does not keep it.
 - `BusDeviceFunction`: bus, device and function, with `ecam_offset` (4 KiB per function, `bus:8 | device:5 |
   function:3 | offset:12`) and `requester_id`. The requester
   identifier is 16 bits wide, a function stamps it on its memory transactions, and an input and
-  output memory management unit keys a device by it. The
-  crate masks a device or function number wider than its field, so it never names another page.
+  output memory management unit keys a device by it. `BusDeviceFunction::new` refuses a device or
+  function number wider than its field, so a value never names another page.
 - `walk` and `enumerate`: every function reachable from bus 0, with its ids, class code, header
   type, and for a bridge the bus numbers behind it. A caller states the bus number it can read, and
   `walk` reports a bridge naming a bus at or above it without entering it.
 - `bridge_buses`: the primary, secondary and subordinate bus numbers of one bridge's header.
-- `read_bars`: the memory base address registers of a header, sized by the write-all-ones probe and
-  restored afterwards. A register whose writable bits are not contiguous, whose base plus size
-  overflows, or whose 64-bit upper half would fall outside the header yields a
-  `BarRefusal` rather than a size.
+- `header_type`, `is_multifunction`, `command`, `write_command` and `interrupt_pin`: the header
+  registers a driver reads or sets before it uses a function.
+- `InterruptPin::swizzle`: the rotation each bridge applies to a pin, so a caller maps a function's
+  pin to its slot's pin on the bus above.
+- `read_bars`: the memory and I/O base address registers of a header, sized by the write-all-ones
+  probe and restored afterwards. A register whose writable bits are not contiguous, whose base plus
+  size overflows, or whose 64-bit upper half would fall outside the header yields a `BarError`
+  rather than a size.
 - `virtual_io_capabilities`, `msi_capability`, `msix_capability`: the capability list, decoded.
-- `intx_interrupt_number`: the legacy interrupt swizzle of QEMU's `virt` boards.
-- `memory_window_32_bit`: the 32-bit non-prefetchable window from a PCI host bridge's `ranges`
-  property.
 
 ## Building, testing and proving
 
@@ -108,12 +120,27 @@ cargo kani setup
 cargo kani
 ```
 
-`cargo kani` runs the ten harnesses one after another in under two minutes; the slowest takes about
-one of them. To run harnesses in parallel, Kani wants both flags,
+`cargo kani` runs the twelve harnesses one after another in about two minutes; the slowest takes about
+one of them. The harnesses are all in the `verification` module, and `cargo kani list` shows them:
+
+- `ecam_offset_stays_inside_the_window`
+- `the_constructor_admits_exactly_the_numbers_that_fit`
+- `the_interrupt_pin_register_is_read_as_a_pin_or_refused`
+- `the_swizzle_is_a_rotation_of_the_four_pins`
+- `read_bars_is_total_for_any_device`
+- `a_bar_size_is_where_the_writable_bits_begin`
+- `the_capability_walk_terminates_on_any_device`
+- `the_msix_walk_terminates_and_bounds_its_table_size`
+- `a_decoded_msix_capability_names_one_of_the_six_bars`
+- `the_message_signaled_interrupt_walk_terminates_on_any_device`
+- `the_bus_queue_stays_inside_its_array_on_any_firmware`
+- `a_fresh_bus_queue_holds_the_root_and_nothing_else`
+
+Name one as `verification::<name>` with `--harness`. To run harnesses in parallel, Kani wants both flags,
 `cargo kani -j 3 --output-format=terse`, and refuses `-j` alone. A passing run ends:
 
 ```text
-Complete - 10 successfully verified harnesses, 0 failures, 10 total.
+Complete - 12 successfully verified harnesses, 0 failures, 12 total.
 ```
 
 Above that line it also prints two warnings, `use of an unstable feature` and `Found the following unsupported
@@ -135,9 +162,10 @@ replays every patch this way on each pull request.
 The minimum Rust version is held by the weekly `msrv` job, which builds and tests at it; locally,
 `rustup toolchain install 1.88` and then `cargo +1.88 test` do the same.
 
-Two fuzz targets live in `fuzz/`, a workspace of its own run with `cargo-fuzz` on a nightly
-toolchain: `pci_configuration_space_walks` drives the walks and the BAR probe with arbitrary
-device answers, and `pci_configuration_space_memory_window` parses arbitrary `ranges` bytes.
+One fuzz target lives in `fuzz/`, a workspace of its own run with `cargo-fuzz` on the `nightly`
+toolchain. The crate pins no date: CI installs the latest `nightly` with
+`rustup toolchain install nightly --profile minimal`, and so should you. `pci_configuration_space_walks` drives the walks and the BAR probe with arbitrary
+device answers.
 
 ```sh
 cargo install cargo-fuzz
@@ -146,11 +174,8 @@ cd fuzz && cargo +nightly fuzz run pci_configuration_space_walks -- -max_total_t
 
 ## BUGS
 
-- The crate decodes only memory base address registers. It skips an input and output BAR, which
-  x86 legacy devices carry.
-- `intx_interrupt_number` is the swizzle of a function directly on bus 0. A function behind a
-  bridge has its pin rotated by each bridge first, which this crate does not do; a board with
-  its own routing needs the device tree's `interrupt-map`.
+- `InterruptPin::swizzle` is the standard rotation across one bridge. A board with its own routing
+  needs the device tree's `interrupt-map`, which this crate does not read.
 - The crate does not size or assign a bridge's own windows.
 
 ## Minimum Rust version
