@@ -27,6 +27,34 @@ fn memory_bar(base_physical_address: u64, size_bytes: u64, is_64_bit: bool) -> B
     }
 }
 
+/// Run [`read_bars`] over a function, returning each slot's sized BAR (`None` for an upper half,
+/// an unimplemented slot, a refused slot or a slot the header lacks) and every refusal by slot.
+fn sized<A: ConfigurationAccess + ?Sized>(
+    function: BusDeviceFunction,
+    access: &mut A,
+) -> ([Option<Bar>; 6], Vec<(usize, BarError)>) {
+    let mut bars = [None; 6];
+    let mut refusals = Vec::new();
+    for (slot, answer) in read_bars(function, access).enumerate() {
+        match answer {
+            Ok(BarSlot::Bar(bar)) => bars[slot] = Some(bar),
+            Ok(_) => {}
+            Err(reason) => refusals.push((slot, reason)),
+        }
+    }
+    (bars, refusals)
+}
+
+/// [`sized`], for a function none of whose slots may be refused.
+fn sized_without_refusal<A: ConfigurationAccess + ?Sized>(
+    function: BusDeviceFunction,
+    access: &mut A,
+) -> [Option<Bar>; 6] {
+    let (bars, refusals) = sized(function, access);
+    assert!(refusals.is_empty(), "refused: {refusals:?}");
+    bars
+}
+
 /// The byte offset of BAR slot `slot`.
 const fn bar_offset(slot: u32) -> u32 {
     BAR0_REGISTER + 4 * slot
@@ -51,6 +79,7 @@ struct Watched<A> {
     reads: usize,
     highest: u32,
     read_past_bus_0: bool,
+    read_bus_0: Option<u32>,
 }
 
 impl<A> Watched<A> {
@@ -60,6 +89,7 @@ impl<A> Watched<A> {
             reads: 0,
             highest: 0,
             read_past_bus_0: false,
+            read_bus_0: None,
         }
     }
 }
@@ -69,6 +99,9 @@ impl<A: ConfigurationAccess> ConfigurationAccess for Watched<A> {
         self.reads += 1;
         self.highest = self.highest.max(offset);
         self.read_past_bus_0 |= function.bus() != 0;
+        if function.bus() == 0 {
+            self.read_bus_0.get_or_insert(offset);
+        }
         self.inner.read(function, offset)
     }
     fn write(&mut self, function: BusDeviceFunction, offset: u32, value: u32) {
@@ -257,12 +290,9 @@ fn a_device_or_function_past_its_field_is_refused() {
 #[test]
 fn enumeration_follows_the_multifunction_bit_and_skips_what_does_not_answer() {
     let mut found = Vec::new();
-    enumerate(
-        256,
-        &mut FakeCfg::new(),
-        &mut |bus_device_function, vendor, device| {
-            found.push((bus_device_function, vendor, device));
-        },
+    found.extend(
+        walk(&mut FakeCfg::new(), 0, 256)
+            .map(|f| (f.bus_device_function(), f.vendor_id(), f.device_id())),
     );
     assert_eq!(
         found,
@@ -353,7 +383,7 @@ impl ConfigurationAccess for BridgedCfg {
 #[test]
 fn the_walk_follows_a_root_port_onto_the_bus_behind_it() {
     let mut found = Vec::new();
-    walk(256, &mut BridgedCfg::new(), &mut |f| found.push(f));
+    found.extend(walk(&mut BridgedCfg::new(), 0, 256));
 
     let buses: Vec<u8> = found
         .iter()
@@ -377,8 +407,8 @@ fn the_walk_follows_a_root_port_onto_the_bus_behind_it() {
     );
     assert_eq!(
         (
-            non_volatile_memory_express.vendor(),
-            non_volatile_memory_express.device()
+            non_volatile_memory_express.vendor_id(),
+            non_volatile_memory_express.device_id()
         ),
         (0x1344, 0x51b2)
     );
@@ -402,7 +432,7 @@ fn the_walk_follows_a_root_port_onto_the_bus_behind_it() {
 fn a_bus_above_the_ceiling_is_reported_but_never_read() {
     let mut cfg = Watched::new(BridgedCfg::new());
     let mut found = Vec::new();
-    walk(1, &mut cfg, &mut |f| found.push(f));
+    found.extend(walk(&mut cfg, 0, 1));
 
     assert!(
         !cfg.read_past_bus_0,
@@ -433,7 +463,7 @@ fn a_cycle_in_the_bus_numbering_terminates() {
         .insert((1, 2, 0, BUS_NUMBERS_REGISTER), 0x00_02_00_01);
 
     let mut n = 0usize;
-    walk(256, &mut cfg, &mut |_| n += 1);
+    n += walk(&mut cfg, 0, 256).count();
     assert_eq!(n, 5, "each bus scanned once: 2 on bus 0, 3 on bus 1");
 }
 
@@ -447,7 +477,7 @@ fn an_unconfigured_bridge_states_no_subtree() {
     let mut cfg = BridgedCfg::new();
     cfg.space.insert((0, 0x1d, 0, BUS_NUMBERS_REGISTER), 0);
     let mut found = Vec::new();
-    walk(256, &mut cfg, &mut |f| found.push(f));
+    found.extend(walk(&mut cfg, 0, 256));
     assert_eq!(found.len(), 2, "nothing behind an unconfigured bridge");
     assert_eq!(found[1].bridge().unwrap().secondary(), 0);
 }
@@ -459,7 +489,7 @@ fn an_unconfigured_bridge_states_no_subtree() {
 #[test]
 fn an_empty_slot_costs_one_configuration_read() {
     let mut cfg = Watched::new(FakeCfg::new());
-    enumerate(1, &mut cfg, &mut |_, _, _| {});
+    walk(&mut cfg, 0, 1).for_each(drop);
     // 29 empty slots at one read each, and then the three devices that answer. A device costs
     // two reads before its functions (the function-0 vendor id, then the header type that says
     // whether functions 1..8 exist), and a function that answers costs three (vendor id, header
@@ -477,9 +507,7 @@ fn an_empty_slot_costs_one_configuration_read() {
 fn bars_are_sized_and_restored() {
     let mut cfg = FakeCfg::new();
     let function = at(0, 1, 0);
-    let bars = read_bars(function, &mut cfg, &mut |i, reason| {
-        panic!("BAR{i} refused: {reason:?}")
-    });
+    let bars = sized_without_refusal(function, &mut cfg);
 
     assert_eq!(bars[0], Some(memory_bar(0x4000_0000, 0x1000, false)));
     assert_eq!(bars[4], Some(memory_bar(0, 0x4000, true)));
@@ -512,9 +540,7 @@ fn bars_are_sized_and_restored() {
 #[test]
 fn a_64_bit_bar_in_the_first_slot_keeps_its_high_half() {
     let mut cfg = Watched::new(FakeCfg::new());
-    let bars = read_bars(at(0, 3, 0), &mut cfg, &mut |i, reason| {
-        panic!("BAR{i} refused: {reason:?}")
-    });
+    let bars = sized_without_refusal(at(0, 3, 0), &mut cfg);
 
     assert_eq!(bars[0], Some(memory_bar(0x1_c000_0000, 0x2000, true)));
     assert_eq!(
@@ -539,6 +565,7 @@ struct ProbeTable {
     slots: [(u32, u32); 6],
     probing: [bool; 6],
     highest: u32,
+    writes: usize,
 }
 
 impl ProbeTable {
@@ -548,6 +575,7 @@ impl ProbeTable {
             slots,
             probing: [false; 6],
             highest: 0,
+            writes: 0,
         }
     }
 
@@ -559,11 +587,7 @@ impl ProbeTable {
 
     /// Run `read_bars` over this table, returning the BAR registers and every refusal it reported.
     fn read_all(&mut self) -> ([Option<Bar>; 6], Vec<(usize, BarError)>) {
-        let mut refusals = Vec::new();
-        let bars = read_bars(at(0, 0, 0), self, &mut |i, reason| {
-            refusals.push((i, reason));
-        });
-        (bars, refusals)
+        sized(at(0, 0, 0), self)
     }
 }
 
@@ -582,6 +606,7 @@ impl ConfigurationAccess for ProbeTable {
 
     fn write(&mut self, _: BusDeviceFunction, offset: u32, v: u32) {
         self.highest = self.highest.max(offset);
+        self.writes += 1;
         if let Some(i) = Self::slot(offset) {
             self.probing[i] = v == u32::MAX;
         }
@@ -1098,13 +1123,16 @@ fn an_msi_only_function_decodes_and_places_its_data_by_width() {
         }
     );
     assert_eq!((msi.capability_offset(), msi.is_64_bit()), (0x80, true));
-    assert_eq!((msi.message_address_low(), msi.data()), (0x84, 0x8c));
+    assert_eq!(
+        (msi.message_address_low(), msi.message_data_register()),
+        (0x84, 0x8c)
+    );
     assert_eq!(msix_capability(function, &mut read), Ok(None));
     let narrow = MsiCapability {
         capability_offset: 0x50,
         is_64_bit: false,
     };
-    assert_eq!(narrow.data(), 0x58);
+    assert_eq!(narrow.message_data_register(), 0x58);
     // A 32-bit MSI capability says so, and a function whose status has no capability list
     // is not walked even when its pointer byte happens to lead to one.
     let mut read32 = Reads(|_: BusDeviceFunction, o: u32| match o {
@@ -1209,7 +1237,7 @@ fn the_msix_control_bits_are_the_specifications() {
 /// range of 64.
 #[test]
 fn every_bus_number_is_its_own_bit_in_the_seen_set() {
-    let mut q = BusQueue::from_the_root();
+    let mut q = BusQueue::starting_at(0);
     for bus in (0..=255u8).rev() {
         q.enqueue(bus);
         q.enqueue(bus);
@@ -1226,6 +1254,68 @@ fn every_bus_number_is_its_own_bit_in_the_seen_set() {
     let mut expect: std::vec::Vec<u8> = vec![0];
     expect.extend((1..=255u8).rev());
     assert_eq!(out, expect);
+}
+
+/// **A root other than bus 0 is marked seen as well**, so a bridge naming it cannot queue it a
+/// second time.
+#[test]
+fn a_root_bus_is_queued_once() {
+    for root in [5u8, 70, 200] {
+        let mut q = BusQueue::starting_at(root);
+        q.enqueue(root);
+        assert_eq!(q.next_bus(), Some(root));
+        assert_eq!(q.next_bus(), None, "root {root} was queued twice");
+    }
+}
+
+/// One function at 00:05.0 and nothing else, counting reads; past a bound it panics, so a walk
+/// that stopped advancing over empty slots fails at once instead of hanging the suite.
+struct FifthSlotOnly {
+    reads: usize,
+}
+
+impl ConfigurationAccess for FifthSlotOnly {
+    fn read(&mut self, function: BusDeviceFunction, offset: u32) -> u32 {
+        self.reads += 1;
+        assert!(
+            self.reads < 1000,
+            "the walk is reading the same slots again"
+        );
+        match (function == at(0, 5, 0), offset) {
+            (true, VENDOR_ID_REGISTER) => 0x1042_1af4,
+            (false, VENDOR_ID_REGISTER) => 0xffff_ffff,
+            _ => 0,
+        }
+    }
+    fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
+}
+
+/// **An empty slot costs one read and the walk moves past it**: five empty devices before the
+/// one present, and the walk finds that one.
+#[test]
+fn the_walk_moves_past_empty_slots() {
+    let mut access = FifthSlotOnly { reads: 0 };
+    let found: Vec<_> = walk(&mut access, 0, 1).collect();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].bus_device_function(), at(0, 5, 0));
+}
+
+/// **Both iterators describe their position in `Debug`**, which is what a caller sees when it
+/// prints one mid-walk.
+#[test]
+fn the_iterators_describe_themselves() {
+    let mut access = FifthSlotOnly { reads: 0 };
+    let walking = format!("{:?}", walk(&mut access, 0, 1));
+    assert!(
+        walking.starts_with("Walk {") && walking.contains("ceiling: 1"),
+        "{walking}"
+    );
+    let mut access = FifthSlotOnly { reads: 0 };
+    let bars = format!("{:?}", read_bars(at(0, 5, 0), &mut access));
+    assert!(
+        bars.starts_with("Bars {") && bars.contains("slot: 0"),
+        "{bars}"
+    );
 }
 
 /// **A vendor capability shorter than its type needs is skipped, not decoded.** The virtio
@@ -1279,7 +1369,7 @@ fn each_accessor_answers_its_own_field() {
     );
 
     let mut found = Vec::new();
-    walk(256, &mut FakeCfg::new(), &mut |f| found.push(f));
+    found.extend(walk(&mut FakeCfg::new(), 0, 256));
     let multifunction = found
         .iter()
         .find(|f| f.bus_device_function() == at(0, 2, 0))
@@ -1302,4 +1392,216 @@ fn each_accessor_answers_its_own_field() {
         is_64_bit: false,
     };
     assert!(!narrow.is_64_bit());
+}
+
+/// **A caller that stops the walk stops the reads.** Taking the first function reads the empty
+/// slot before it and that one function, and not the rest of bus 0, which the callback the walk
+/// used to take could not do.
+#[test]
+fn the_walk_reads_nothing_past_where_the_caller_stops() {
+    let mut cfg = Watched::new(FakeCfg::new());
+    let first = walk(&mut cfg, 0, 256)
+        .next()
+        .map(|f| f.bus_device_function());
+    assert_eq!(first, Some(at(0, 1, 0)));
+    // The empty slot 0 costs one read, and device 1 costs the two reads before its functions and
+    // the three of function 0, as `an_empty_slot_costs_one_configuration_read` counts them.
+    assert_eq!(cfg.reads, 1 + 2 + 3);
+}
+
+/// **A walk starts at the root bus it is given**, and descends only to buses above it: from bus 1
+/// of the bridged fixture it finds the controller there and never reads bus 0.
+#[test]
+fn a_walk_from_another_root_bus_reads_only_behind_it() {
+    let mut cfg = Watched::new(BridgedCfg::new());
+    let found: Vec<_> = walk(&mut cfg, 1, 256)
+        .map(|f| f.bus_device_function())
+        .collect();
+    assert_eq!(found, vec![at(1, 0, 0)]);
+    assert!(cfg.read_bus_0.is_none(), "the walk read bus 0");
+}
+
+/// **A bridge naming a bus below its own is reported but not entered**: bus numbers grow away
+/// from the root, so a walk from bus 5 never reaches bus 3, even when a bridge on bus 5 names it
+/// and the ceiling would let the walk read it.
+#[test]
+fn a_bridge_naming_a_lower_bus_is_not_entered() {
+    let mut cfg = BridgedCfg::new();
+    cfg.function((3, 0, 0), 0x1234_8086, 0x01_08_02, 0x00);
+    cfg.function((5, 0, 0), 0xa334_8086, 0x06_04_00, 0x01);
+    // primary 5, secondary 3, subordinate 3.
+    cfg.space
+        .insert((5, 0, 0, BUS_NUMBERS_REGISTER), 0x00_03_03_05);
+    let found: Vec<_> = walk(&mut cfg, 5, 6).collect();
+    assert_eq!(found.len(), 1, "only the bridge on bus 5: {found:?}");
+    assert_eq!(found[0].bridge().unwrap().secondary(), 3);
+}
+
+/// **Both iterators keep the standard contract**: `Bars` gives a bound before its first step and
+/// an exact count after it, and each iterator answers `None` again once it has ended.
+#[test]
+fn the_iterators_keep_the_standard_contract() {
+    let mut cfg = ProbeTable::new([(0x4000_0000, 0xffff_f000); 6]);
+    let mut bars = read_bars(at(0, 0, 0), &mut cfg);
+    assert_eq!(bars.size_hint(), (0, Some(6)));
+    bars.next();
+    assert_eq!(bars.size_hint(), (5, Some(5)));
+    assert_eq!(bars.by_ref().count(), 5);
+    assert!(bars.next().is_none() && bars.next().is_none());
+
+    let mut cfg = BridgedCfg::new();
+    let mut functions = walk(&mut cfg, 0, 256);
+    assert_eq!(functions.by_ref().count(), 3);
+    assert!(functions.next().is_none() && functions.next().is_none());
+}
+
+/// **A caller that stops at a 64-bit BAR has had its two registers probed and no more.**
+#[test]
+fn a_caller_stopping_at_a_64_bit_bar_probes_its_pair_alone() {
+    let mut slots = [(0, 0); 6];
+    // A 64-bit memory BAR of 8 KiB at 0x1_c000_0000 in slots 0 and 1, then a 32-bit one.
+    slots[0] = (0xc000_0004, 0xffff_e004);
+    slots[1] = (0x1, 0xffff_ffff);
+    slots[2] = (0x5000_0000, 0xffff_f000);
+    let mut device = ProbeTable::new(slots);
+    let first = read_bars(at(0, 0, 0), &mut device).next();
+    assert_eq!(
+        first,
+        Some(Ok(BarSlot::Bar(memory_bar(0x1_c000_0000, 0x2000, true))))
+    );
+    assert_eq!(device.highest, bar_offset(1));
+}
+
+/// **A root bus at or above the ceiling is not mapped, so the walk reads nothing at all.**
+#[test]
+fn a_root_bus_at_the_ceiling_reads_nothing() {
+    let mut cfg = Watched::new(BridgedCfg::new());
+    assert_eq!(walk(&mut cfg, 1, 1).count(), 0);
+    assert_eq!(walk(&mut cfg, 0, 0).count(), 0);
+    assert_eq!(cfg.reads, 0);
+}
+
+/// **The one-slot read answers every slot as the iterator does**, on the fixtures with a 64-bit
+/// BAR in the first slot and in the last pair, on a bridge, and on a header layout this crate
+/// does not know; and refuses the slot past the header's last.
+#[test]
+fn read_bar_agrees_with_read_bars_on_every_slot() {
+    let bridge = {
+        let mut slots = [(0, 0); 6];
+        slots[0] = (0x4000_0000, 0xffff_f000);
+        slots[1] = (0b100, 0xffff_f004);
+        let mut device = ProbeTable::new(slots);
+        device.header_type = HEADER_TYPE_BRIDGE;
+        device
+    };
+    let unknown = {
+        let mut device = ProbeTable::new([(0x4000_0000, 0xffff_f000); 6]);
+        device.header_type = 2;
+        device
+    };
+    let mut fake = FakeCfg::new();
+    for (function, slots) in [(at(0, 1, 0), 6), (at(0, 3, 0), 6)] {
+        let all: Vec<_> = read_bars(function, &mut fake).collect();
+        assert_eq!(all.len(), slots);
+        for (slot, answer) in all.into_iter().enumerate() {
+            assert_eq!(read_bar(function, &mut fake, slot), answer, "slot {slot}");
+        }
+        assert_eq!(
+            read_bar(function, &mut fake, slots),
+            Err(BarError::SlotOutOfRange { slot: slots })
+        );
+    }
+    for (mut device, slots) in [(bridge, 2), (unknown, 0)] {
+        let all: Vec<_> = read_bars(at(0, 0, 0), &mut device).collect();
+        assert_eq!(all.len(), slots);
+        for (slot, answer) in all.into_iter().enumerate() {
+            assert_eq!(read_bar(at(0, 0, 0), &mut device, slot), answer);
+        }
+        assert_eq!(
+            read_bar(at(0, 0, 0), &mut device, slots),
+            Err(BarError::SlotOutOfRange { slot: slots })
+        );
+    }
+}
+
+/// **Each slot answers what it is**: a sized BAR, the upper half of the BAR before it, or an
+/// unimplemented register. An upper half whose own bits read as a 64-bit type is still an upper
+/// half, and the slot after it is a BAR of its own.
+#[test]
+fn each_slot_says_what_it_holds() {
+    let mut slots = [(0, 0); 6];
+    slots[0] = (0x4000_0004, 0xffff_f004);
+    slots[1] = (0b100, 0xffff_ffff); // an upper half whose bits read as a 64-bit type
+    slots[2] = (0x5000_0000, 0xffff_f000);
+    let mut device = ProbeTable::new(slots);
+    let all: Vec<_> = read_bars(at(0, 0, 0), &mut device).collect();
+    assert_eq!(
+        all,
+        vec![
+            Ok(BarSlot::Bar(memory_bar(0x4_4000_0000, 0x1000, true))),
+            Ok(BarSlot::UpperHalf),
+            Ok(BarSlot::Bar(memory_bar(0x5000_0000, 0x1000, false))),
+            Ok(BarSlot::Unimplemented),
+            Ok(BarSlot::Unimplemented),
+            Ok(BarSlot::Unimplemented),
+        ]
+    );
+    assert_eq!(
+        read_bar(at(0, 0, 0), &mut device, 2),
+        Ok(BarSlot::Bar(memory_bar(0x5000_0000, 0x1000, false)))
+    );
+}
+
+/// **A refused 64-bit BAR still owns its upper half**, so the register after it is not sized as a
+/// BAR of its own: the refusal is in the BAR's slot and the next slot is its upper half.
+#[test]
+fn a_refused_64_bit_bar_keeps_its_upper_half() {
+    let mut slots = [(0, 0); 6];
+    slots[0] = (0b100, 0xefff_0004); // a hole in the writable bits
+    slots[1] = (0, 0xffff_ffff);
+    let mut device = ProbeTable::new(slots);
+    let all: Vec<_> = read_bars(at(0, 0, 0), &mut device).take(2).collect();
+    assert_eq!(
+        all,
+        vec![
+            Err(BarError::MaskNotContiguous {
+                offset: bar_offset(0)
+            }),
+            Ok(BarSlot::UpperHalf),
+        ]
+    );
+    assert_eq!(
+        read_bar(at(0, 0, 0), &mut device, 1),
+        Ok(BarSlot::UpperHalf)
+    );
+}
+
+/// **Finding an upper half costs reads and no probe**: the one-slot read of slot 1 reads the
+/// header type and slot 0, and writes nothing.
+#[test]
+fn an_upper_half_is_found_without_a_probe() {
+    let mut slots = [(0, 0); 6];
+    slots[0] = (0x4000_0004, 0xffff_f004);
+    let mut device = ProbeTable::new(slots);
+    assert_eq!(
+        read_bar(at(0, 0, 0), &mut device, 1),
+        Ok(BarSlot::UpperHalf)
+    );
+    assert_eq!(device.highest, bar_offset(0));
+    assert_eq!(device.writes, 0);
+}
+
+/// **A caller that stops the iterator stops the probes**: the first slot probes slot 0 and no
+/// register after it.
+#[test]
+fn the_bar_iterator_probes_nothing_past_where_the_caller_stops() {
+    let mut slots = [(0x4000_0000, 0xffff_f000); 6];
+    slots[1] = (0x5000_0000, 0xffff_f000);
+    let mut device = ProbeTable::new(slots);
+    let first = read_bars(at(0, 0, 0), &mut device).next();
+    assert_eq!(
+        first,
+        Some(Ok(BarSlot::Bar(memory_bar(0x4000_0000, 0x1000, false))))
+    );
+    assert_eq!(device.highest, bar_offset(0));
 }

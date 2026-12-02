@@ -1,4 +1,4 @@
-//! Fuzz the walks over an arbitrary configuration space: `walk`, `read_bars`,
+//! Fuzz the walks over an arbitrary configuration space: `walk`, `read_bars`, `read_bar`,
 //! `virtual_io_capabilities`, `msi_capability` and `msix_capability`.
 //!
 //! The input is a small machine. Its first byte picks the bus ceiling (1 to 4); the rest fills the
@@ -10,8 +10,9 @@
 //!
 //! The walks must not panic, and each answer must keep the rules the crate states: the walk reports
 //! each function once and never reads a bus at or above the ceiling; `read_bars` writes nothing but
-//! the BAR slots of the header it sizes, restores every one, and returns only power-of-two sizes of
-//! at least 16 for memory and 4 for I/O whose end does not overflow; the capability walks stop within their bound and return
+//! the BAR slots of the header it sizes, restores every one, yields at most six slots, and returns
+//! only power-of-two sizes of at least 16 for memory and 4 for I/O whose end does not overflow;
+//! `read_bar` answers each slot as `read_bars` does and refuses the slot past the last; the capability walks stop within their bound and return
 //! offsets inside the header that are multiples of four.
 
 #![no_main]
@@ -20,8 +21,8 @@ use std::collections::HashSet;
 
 use libfuzzer_sys::fuzz_target;
 use pci_configuration_space::{
-    BAR0_REGISTER, BarSpace, BusDeviceFunction, ConfigurationAccess, msi_capability,
-    msix_capability, read_bars, virtual_io_capabilities, walk,
+    BAR0_REGISTER, BarError, BarSlot, BarSpace, BusDeviceFunction, ConfigurationAccess,
+    msi_capability, msix_capability, read_bar, read_bars, virtual_io_capabilities, walk,
 };
 
 const BUSES: usize = 4;
@@ -98,8 +99,7 @@ fuzz_target!(|data: &[u8]| {
         writes: Vec::new(),
     };
 
-    let mut found = Vec::new();
-    walk(ceiling, &mut space, &mut |function| found.push(function));
+    let found: Vec<_> = walk(&mut space, 0, ceiling).collect();
     let mut seen = HashSet::new();
     for function in &found {
         let bus_device_function = function.bus_device_function();
@@ -118,13 +118,27 @@ fuzz_target!(|data: &[u8]| {
         let bus_device_function = function.bus_device_function();
         let before = space.bytes.clone();
         space.writes.clear();
-        let bars = read_bars(bus_device_function, &mut space, &mut |_, _| {});
+        let slots: Vec<_> = read_bars(bus_device_function, &mut space).collect();
+        assert!(slots.len() <= 6);
+        for (slot, answer) in slots.iter().enumerate() {
+            assert_eq!(read_bar(bus_device_function, &mut space, slot), *answer);
+        }
+        assert!(matches!(
+            read_bar(bus_device_function, &mut space, slots.len()),
+            Err(BarError::SlotOutOfRange { slot, .. }) if slot == slots.len()
+        ));
         for (b, o) in &space.writes {
             assert_eq!(*b, bus_device_function);
             assert!((BAR0_REGISTER..BAR0_REGISTER + 24).contains(o));
         }
-        assert!(space.bytes == before, "read_bars left a BAR changed");
-        for bar in bars.iter().flatten() {
+        assert!(
+            space.bytes == before,
+            "read_bars or read_bar left a BAR changed"
+        );
+        for answer in &slots {
+            let Ok(BarSlot::Bar(bar)) = answer else {
+                continue;
+            };
             let least = match bar.space() {
                 BarSpace::InputOutput => 4,
                 _ => 16,

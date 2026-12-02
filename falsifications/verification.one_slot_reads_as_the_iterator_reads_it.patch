@@ -1,0 +1,24 @@
+Falsifies `pci_configuration_space::verification::one_slot_reads_as_the_iterator_reads_it`.
+
+The defect: `read_bar` takes a slot for an upper half whenever the register before it states a
+64-bit memory BAR, without asking whether that register is itself an upper half. An upper half
+holds the high address bits, so any of them can read as a 64-bit type. One unit test's fixture
+has such an upper half; the harness covers every header.
+
+Expected to fail: the harness's `assert!(all == Some(answer))`, on a header whose slot 0 states a
+64-bit BAR and whose slot 1, the upper half, reads with bit 2 set and bit 0 clear: the iterator
+probes slot 2 as a BAR, and the one-slot read answers it as an upper half.
+
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -979,8 +979,7 @@ pub fn read_bar<A: ConfigurationAccess + ?Sized>(
+     // read from slot 0. At most five reads, and no writes.
+     let mut upper_half = false;
+     for before in 0..slot {
+-        upper_half = !upper_half
+-            && states_64_bit_memory(
++        upper_half = states_64_bit_memory(
+                 access.read(bus_device_function, BAR0_REGISTER + before as u32 * 4),
+             );
+     }

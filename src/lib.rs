@@ -21,8 +21,8 @@
 //!
 //! # Examples
 //!
-//! See [`enumerate`] for finding a function, and [`InterruptPin::swizzle`] for the legacy
-//! interrupt swizzle.
+//! See [`walk`] for finding a function, [`read_bars`] for sizing its base address registers, and
+//! [`InterruptPin::swizzle`] for the legacy interrupt swizzle.
 
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
@@ -444,8 +444,8 @@ pub fn bridge_buses<A: ConfigurationAccess + ?Sized>(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Function {
     bus_device_function: BusDeviceFunction,
-    vendor: u16,
-    device: u16,
+    vendor_id: u16,
+    device_id: u16,
     class: u32,
     header_type: u8,
     multifunction: bool,
@@ -461,14 +461,14 @@ impl Function {
 
     /// The Vendor ID half of the first header dword (PCI Local Bus Specification 3.0, section 6.2.1).
     #[must_use]
-    pub const fn vendor(&self) -> u16 {
-        self.vendor
+    pub const fn vendor_id(&self) -> u16 {
+        self.vendor_id
     }
 
     /// The Device ID half of the first header dword.
     #[must_use]
-    pub const fn device(&self) -> u16 {
-        self.device
+    pub const fn device_id(&self) -> u16 {
+        self.device_id
     }
 
     /// Class over subclass over programming interface, 24 bits: the dword at
@@ -519,18 +519,28 @@ struct BusQueue {
 }
 
 impl BusQueue {
-    /// A queue holding bus 0 alone. Bus 0 is the root complex and is where every PCI topology
-    /// starts; it is marked seen so a bridge that names it (a firmware bug, or an unconfigured
-    /// header) cannot put it in twice.
-    fn from_the_root() -> Self {
+    /// A queue holding `root` alone, marked seen so a bridge that names it (a firmware bug, or a
+    /// cycle back to the top of the tree) cannot put it in twice.
+    fn starting_at(root: u8) -> Self {
         let mut q = BusQueue {
             queue: [0; 256],
             seen: [0; 4],
             head: 0,
             tail: 1,
         };
-        q.seen[0] = 1;
+        q.queue[0] = root;
+        q.seen[root as usize >> 6] = 1 << (root & 63);
         q
+    }
+
+    /// A queue holding nothing, for a walk whose root bus is at or above its ceiling.
+    fn empty() -> Self {
+        BusQueue {
+            queue: [0; 256],
+            seen: [0; 4],
+            head: 0,
+            tail: 0,
+        }
     }
 
     /// Add `bus` unless it has been queued before. Idempotent per bus number, which is what bounds
@@ -554,137 +564,197 @@ impl BusQueue {
     }
 }
 
-/// **Walk the machine's PCI topology from bus 0, following bridges**, and call `f` once per
-/// function found. `ceiling` is the exclusive bus-number bound the caller can actually *read*:
-/// a bridge naming a secondary bus at or above it is reported (its [`Function`] carries the bus
-/// numbers) but not descended into, because reading an unmapped bus is a fault rather than a
-/// finding.
+/// **Walk a PCI topology from `root_bus`, following bridges**: an iterator that yields each
+/// function found and holds `access` while it lives. `ceiling` is the exclusive bus-number bound
+/// the caller can actually *read*: a bridge naming a secondary bus at or above it is reported (its
+/// [`Function`] carries the bus numbers) but not descended into, because reading an unmapped bus
+/// is a fault rather than a finding. A `root_bus` at or above `ceiling` reads nothing, a `ceiling`
+/// above 256 is treated as 256, and one of `root_bus + 1` scans the root bus alone.
 ///
-/// A bridge's bus numbers come from firmware and can name anything, a visited bus or its own
-/// included, so the walk is a breadth-first queue over a 256-bit visited set: **each bus is scanned
-/// at most once**, a cycle terminates, and nothing recurses or allocates (the queue is a 256-byte
-/// array). Walking the bridges, rather than assuming bus 0 is the whole machine, is what finds a
-/// device behind a PCI Express root port.
+/// Bridge bus numbers come from firmware and can name anything, so the walk is a breadth-first
+/// queue over a 256-bit visited set: **each bus is scanned at most once**, a cycle terminates, and
+/// nothing recurses or allocates. Bus numbers grow away from the root, so a bridge whose secondary
+/// bus is not above its own is reported without being entered: secondary 0 is a bridge never
+/// configured, and a lower bus belongs to another part of the tree. The walk covers one root bus
+/// of one ECAM window; a machine with several host bridges needs one walk per root bus.
 ///
-/// A `ceiling` of 0 reads nothing and never calls `f`. A `ceiling` above 256 is treated as 256,
-/// since a bus number is eight bits. A `ceiling` of 1 scans bus 0 alone and reports each bridge on
-/// it without entering it, which is what [`enumerate`] does.
-pub fn walk<A: ConfigurationAccess + ?Sized>(
-    ceiling: u16,
-    access: &mut A,
-    f: &mut dyn FnMut(Function),
-) {
-    let ceiling = ceiling.min(256);
-    if ceiling == 0 {
-        return;
-    }
-    let mut buses = BusQueue::from_the_root();
-
-    // At most 256 buses can ever be queued, so the queue runs dry within 256 turns. The bound
-    // states that rather than trusting it: a queue that stopped advancing would scan the same bus
-    // again and again, and this makes such a fault a wrong answer instead of a hang.
-    for _ in 0..256 {
-        let Some(bus) = buses.next_bus() else {
-            break;
-        };
-        for device in 0..32 {
-            let bus_device_function_zero = BusDeviceFunction {
-                bus,
-                device,
-                function: 0,
-            };
-            if access.read(bus_device_function_zero, VENDOR_ID_REGISTER) & 0xffff == 0xffff {
-                continue; // empty slot: one config read, which is the whole point of this guard
-            }
-            let multifunction = is_multifunction(bus_device_function_zero, access);
-            let functions = if multifunction { 8 } else { 1 };
-            for function in 0..functions {
-                let bus_device_function = BusDeviceFunction {
-                    bus,
-                    device,
-                    function,
-                };
-                let id = access.read(bus_device_function, VENDOR_ID_REGISTER);
-                if id & 0xffff == 0xffff {
-                    continue;
-                }
-                let header_type = header_type(bus_device_function, access);
-                let bridge = (header_type == HEADER_TYPE_BRIDGE).then(|| {
-                    let behind = bridge_buses(bus_device_function, access);
-                    // Bus 0 is the root complex and is already the walk's starting point, so a
-                    // bridge reporting secondary 0 is one firmware never configured rather than a
-                    // second route to the top of the tree. Descending on it would be harmless
-                    // (bus 0 is in `seen`) and reporting it as a subtree would not be.
-                    if behind.secondary != 0 && (behind.secondary as u16) < ceiling {
-                        buses.enqueue(behind.secondary);
-                    }
-                    behind
-                });
-                f(Function {
-                    bus_device_function,
-                    vendor: (id & 0xffff) as u16,
-                    device: (id >> 16) as u16,
-                    class: access.read(bus_device_function, CLASS_REVISION_REGISTER) >> 8,
-                    header_type,
-                    multifunction,
-                    bridge,
-                });
-            }
-        }
-    }
-}
-
-/// Every function the machine has, as (`BusDeviceFunction`, vendor, device): [`walk`] with the topology detail
-/// dropped, which is all most callers want. `ceiling` is the exclusive bus bound the caller can
-/// read; see [`walk`] for what happens at it.
+/// Prior art: OpenBSD's `pci_enumerate_bus` (`sys/dev/pci/pci.c`, revision 1.132) calls a `match`
+/// callback per function and stops when it returns nonzero. Rust has [`Iterator`], so here the
+/// caller stops by not asking for the next item, and nothing past it is read.
 ///
 /// # Examples
 ///
-/// Enumerating a bus with no bus: a test's array stands in for the ECAM window.
-///
 /// ```
-/// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, VENDOR_ID_REGISTER, enumerate};
+/// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, VENDOR_ID_REGISTER, walk};
 ///
-/// // A config space with exactly one function, a virtio block device at 00:01.0. Everything
-/// // else reads 0xffff, which is the bus's way of saying nobody is home.
-/// struct OneDisk;
-///
-/// impl ConfigurationAccess for OneDisk {
+/// // A block device at 00:01.0; every other function reads all-ones, as an empty slot does.
+/// struct OneDevice;
+/// impl ConfigurationAccess for OneDevice {
 ///     fn read(&mut self, function: BusDeviceFunction, offset: u32) -> u32 {
-///         let disk = BusDeviceFunction::new(0, 1, 0).unwrap();
-///         match (function == disk, offset) {
-///             (true, VENDOR_ID_REGISTER) => 0x1042_1af4, // device 0x1042 in the high half
+///         match (function == BusDeviceFunction::new(0, 1, 0).unwrap(), offset) {
+///             (true, VENDOR_ID_REGISTER) => 0x1042_1af4,
 ///             (false, VENDOR_ID_REGISTER) => 0xffff_ffff,
-///             _ => 0, // header type 0: single function, so functions 1 to 7 are skipped
+///             _ => 0,
 ///         }
 ///     }
 ///     fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
 /// }
 ///
-/// let mut found = Vec::new();
-/// enumerate(1, &mut OneDisk, &mut |bus_device_function, vendor, device| {
-///     found.push((bus_device_function, vendor, device));
-/// });
-///
-/// assert_eq!(found.len(), 1);
-/// let (bus_device_function, vendor, device) = found[0];
-/// assert_eq!((vendor, device), (0x1af4, 0x1042));
-///
-/// // ECAM addressing: 4 KiB per function, `bus:8 | device:5 | function:3 | offset:12`.
-/// assert_eq!(bus_device_function.ecam_offset(), 1 << 15);
+/// let first = walk(&mut OneDevice, 0, 1).next().unwrap();
+/// assert_eq!((first.vendor_id(), first.device_id()), (0x1af4, 0x1042));
 /// ```
-pub fn enumerate<A: ConfigurationAccess + ?Sized>(
-    ceiling: u16,
+#[must_use = "the walk reads nothing until it is iterated"]
+pub fn walk<A: ConfigurationAccess + ?Sized>(
     access: &mut A,
-    f: &mut dyn FnMut(BusDeviceFunction, u16, u16),
-) {
-    walk(ceiling, access, &mut |function| {
-        f(
-            function.bus_device_function,
-            function.vendor,
-            function.device,
-        );
-    });
+    root_bus: u8,
+    ceiling: u16,
+) -> Walk<'_, A> {
+    let ceiling = ceiling.min(256);
+    let buses = if u16::from(root_bus) < ceiling {
+        BusQueue::starting_at(root_bus)
+    } else {
+        BusQueue::empty()
+    };
+    Walk {
+        access,
+        ceiling,
+        buses,
+        buses_scanned: 0,
+        bus: None,
+        device: 0,
+        later_devices: 1..32,
+        functions_left: 0..0,
+        functions: 0,
+        multifunction: false,
+    }
+}
+
+/// **The iterator [`walk`] returns**: each function of a PCI topology, bus by bus in the order
+/// the bridges name them. It holds the access for as long as it lives.
+pub struct Walk<'a, A: ConfigurationAccess + ?Sized> {
+    access: &'a mut A,
+    /// The exclusive bus bound, already clamped to 256.
+    ceiling: u16,
+    buses: BusQueue,
+    /// How many buses the walk has taken from the queue, at most 256.
+    buses_scanned: u16,
+    /// The bus being scanned, or `None` between buses.
+    bus: Option<u8>,
+    /// The device being scanned on `bus`, 0 to 32; 32 means the bus is finished.
+    device: u8,
+    /// The devices of `bus` after `device`. Advancing takes the next from this range rather than
+    /// adding to `device`, so no arithmetic can leave the walk on one slot forever.
+    later_devices: core::ops::Range<u8>,
+    /// The functions of `device` not yet read, taken from the front like `later_devices`.
+    functions_left: core::ops::Range<u8>,
+    /// How many functions `device` has, 1 or 8; 0 until its function 0 has been read.
+    functions: u8,
+    /// Whether `device` sets the multifunction bit.
+    multifunction: bool,
+}
+
+impl<A: ConfigurationAccess + ?Sized> Iterator for Walk<'_, A> {
+    type Item = Function;
+
+    fn next(&mut self) -> Option<Function> {
+        loop {
+            let bus = match self.bus {
+                Some(bus) => bus,
+                None => {
+                    // At most 256 buses can ever be queued, so the queue runs dry within 256
+                    // turns. The bound states that rather than trusting it: a queue that stopped
+                    // advancing would scan the same bus again and again, and this makes such a
+                    // fault a wrong answer instead of a hang.
+                    if self.buses_scanned == 256 {
+                        return None;
+                    }
+                    let bus = self.buses.next_bus()?;
+                    self.buses_scanned += 1;
+                    self.bus = Some(bus);
+                    self.device = 0;
+                    self.later_devices = 1..32;
+                    self.functions = 0;
+                    bus
+                }
+            };
+            if self.device == 32 {
+                self.bus = None;
+                continue;
+            }
+            if self.functions == 0 {
+                let bus_device_function_zero = BusDeviceFunction {
+                    bus,
+                    device: self.device,
+                    function: 0,
+                };
+                if self
+                    .access
+                    .read(bus_device_function_zero, VENDOR_ID_REGISTER)
+                    & 0xffff
+                    == 0xffff
+                {
+                    // An empty slot: one config read, which is the whole point.
+                    self.device = self.later_devices.next().unwrap_or(32);
+                    continue;
+                }
+                self.multifunction = is_multifunction(bus_device_function_zero, self.access);
+                self.functions = if self.multifunction { 8 } else { 1 };
+                self.functions_left = 0..self.functions;
+            }
+            let Some(function) = self.functions_left.next() else {
+                self.device = self.later_devices.next().unwrap_or(32);
+                self.functions = 0;
+                continue;
+            };
+            let bus_device_function = BusDeviceFunction {
+                bus,
+                device: self.device,
+                function,
+            };
+            let id = self.access.read(bus_device_function, VENDOR_ID_REGISTER);
+            if id & 0xffff == 0xffff {
+                continue;
+            }
+            let header_type = header_type(bus_device_function, self.access);
+            let bridge = (header_type == HEADER_TYPE_BRIDGE).then(|| {
+                let behind = bridge_buses(bus_device_function, self.access);
+                // Bus numbers grow away from the root, so a secondary bus at or below the bridge's
+                // own is a firmware error, not a subtree: secondary 0 is a bridge never
+                // configured, and a lower bus belongs to another part of the tree.
+                if behind.secondary > bus_device_function.bus()
+                    && u16::from(behind.secondary) < self.ceiling
+                {
+                    self.buses.enqueue(behind.secondary);
+                }
+                behind
+            });
+            return Some(Function {
+                bus_device_function,
+                vendor_id: (id & 0xffff) as u16,
+                device_id: (id >> 16) as u16,
+                class: self
+                    .access
+                    .read(bus_device_function, CLASS_REVISION_REGISTER)
+                    >> 8,
+                header_type,
+                multifunction: self.multifunction,
+                bridge,
+            });
+        }
+    }
+}
+
+impl<A: ConfigurationAccess + ?Sized> core::iter::FusedIterator for Walk<'_, A> {}
+
+impl<A: ConfigurationAccess + ?Sized> fmt::Debug for Walk<'_, A> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Walk")
+            .field("ceiling", &self.ceiling)
+            .field("bus", &self.bus)
+            .field("device", &self.device)
+            .field("functions_left", &self.functions_left)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Which address space a base address register decodes (PCI Local Bus Specification 3.0,
@@ -748,15 +818,15 @@ impl Bar {
     }
 }
 
-/// **Why [`read_bars`] refused a BAR.** A refused BAR is left out of the result, as if the slot
-/// were empty, and the reason goes to the caller's `refused` closure so it can say why a function
-/// came up without one. `offset` is the refused register's place in configuration space.
+/// **Why [`read_bar`] or [`read_bars`] refused a BAR slot.** `offset` is the refused register's
+/// place in configuration space, and `slot` the slot a caller asked for that the header does not
+/// have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum BarError {
     /// The register answered the probe, but no address bit read back as one after the all-ones
     /// write, so there is no size. A register that reads zero both before and after the write is
-    /// not refused: it is an unimplemented slot, and [`read_bars`] returns `None` for it silently.
+    /// not refused: it is an unimplemented slot, [`BarSlot::Unimplemented`].
     #[non_exhaustive]
     NoWritableBits {
         /// The register's byte offset in configuration space.
@@ -782,6 +852,13 @@ pub enum BarError {
         /// The register's byte offset in configuration space.
         offset: u32,
     },
+    /// The header has no such slot: six for an endpoint, two for a bridge, and none for a header
+    /// layout this crate does not know.
+    #[non_exhaustive]
+    SlotOutOfRange {
+        /// The slot the caller asked for.
+        slot: usize,
+    },
 }
 
 impl fmt::Display for BarError {
@@ -803,13 +880,16 @@ impl fmt::Display for BarError {
                 f,
                 "base address register at {offset:#x} is 64-bit in the header's last slot"
             ),
+            BarError::SlotOutOfRange { slot } => {
+                write!(f, "the header has no base address register slot {slot}")
+            }
         }
     }
 }
 
 impl core::error::Error for BarError {}
 
-/// A probe's mask was not one [`size_from_mask`] can size; [`read_bars`] adds the register's
+/// A probe's mask was not one [`size_from_mask`] can size; [`probe_bar`] adds the register's
 /// offset to make it a [`BarError`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MaskCause {
@@ -849,118 +929,280 @@ fn size_from_mask(mask: u64, decode_bits: u64) -> Result<u64, MaskCause> {
     Ok(size)
 }
 
-/// Read and size the BAR registers of a header: six slots for an endpoint (type 0), two for a bridge
-/// (type 1), and none for any other layout, whose BAR slots this crate does not know. Returns one
-/// entry per **slot** (six), `None` for the upper half of a 64-bit BAR, for an unimplemented BAR,
-/// for a slot past the header's last, and for a BAR it refused. A refusal also calls `refused`
-/// with the slot and the reason.
-///
-/// An unimplemented BAR is one that reads zero before the probe and zero after the all-ones write,
-/// type bits included: the hardware wires it to zero. Any other register that keeps no address
-/// bit set after the write is refused as [`BarError::NoWritableBits`]. One that ignores the
-/// write and keeps a nonzero address is sized from what it reads back, so it is usually refused as
-/// [`BarError::MaskNotContiguous`]. An I/O BAR whose upper half reads back zero decodes 16 bits
-/// of port address, as the specification lets it, and is sized over those.
+/// **What one BAR slot holds**, as [`read_bar`] and [`read_bars`] answer it when the slot is not
+/// refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum BarSlot {
+    /// A register that decodes a region, sized.
+    Bar(Bar),
+    /// The upper half of the 64-bit BAR in the slot before, which [`Bar`] already covers.
+    UpperHalf,
+    /// A register wired to zero: it reads zero before the size probe and after it, type bits
+    /// included, so the function has no region here.
+    Unimplemented,
+}
+
+/// How many BAR slots a header layout has: six for an endpoint (type 0), two for a bridge (type
+/// 1), and none for any other layout, whose BAR slots this crate does not know.
+const fn bar_slots(header_type: u8) -> u8 {
+    match header_type {
+        0 => 6,
+        HEADER_TYPE_BRIDGE => 2,
+        _ => 0,
+    }
+}
+
+/// Whether a BAR register's value states a 64-bit memory BAR: bit 0 clear, type bits `0b10`.
+const fn states_64_bit_memory(register: u32) -> bool {
+    register & 1 == 0 && register & 0b110 == 0b100
+}
+
+/// **Read and size the BAR in `slot`** of a function: slot 0 is [`BAR0_REGISTER`], and the slots
+/// a header has are six for an endpoint (type 0) and two for a bridge (type 1). A slot that is the
+/// upper half of a 64-bit BAR is found by reading the registers before it, without a probe, and
+/// answers [`BarSlot::UpperHalf`].
 ///
 /// Sizing is the dance PCI Local Bus Specification 3.0, section 6.2.5.1 prescribes: write all-ones,
 /// read back the mask of writable bits (the low bits that stay zero encode the alignment and size),
 /// restore the original. The function must be quiescent during this (memory decoding is off until
 /// the command register enables it), which is why a caller sizes BAR registers before it enables the
 /// function.
+///
+/// An unimplemented BAR reads zero before the probe and zero after the all-ones write, type bits
+/// included: the hardware wires it to zero, and it answers [`BarSlot::Unimplemented`]. Any other
+/// register that keeps no address bit set after the write is refused. One that ignores the write
+/// and keeps a nonzero address is sized from what it reads back, so it is usually refused as
+/// [`BarError::MaskNotContiguous`]. An I/O BAR whose upper half reads back zero decodes 16 bits
+/// of port address, as the specification lets it, and is sized over those.
+///
+/// Prior art: OpenBSD's `pci_mapreg_info` (`sys/dev/pci/pci_map.c`, revision 1.33) sizes the one
+/// register a caller names, and `pci_probe_device` and `pci_reserve_resources`
+/// (`sys/dev/pci/pci.c`, revision 1.132) loop over a header's registers four bytes at a time. This
+/// function is the first shape and [`read_bars`] the second.
+///
+/// # Errors
+///
+/// - [`BarError::SlotOutOfRange`]: the header has no such slot, which is every slot of a header
+///   layout this crate does not know.
+/// - [`BarError::SixtyFourBitInLastSlot`], [`BarError::NoWritableBits`],
+///   [`BarError::MaskNotContiguous`] and [`BarError::EndOverflows`]: the register cannot be
+///   sized, as each variant says.
+pub fn read_bar<A: ConfigurationAccess + ?Sized>(
+    bus_device_function: BusDeviceFunction,
+    access: &mut A,
+    slot: usize,
+) -> Result<BarSlot, BarError> {
+    let slots = bar_slots(header_type(bus_device_function, access));
+    if slot >= usize::from(slots) {
+        return Err(BarError::SlotOutOfRange { slot });
+    }
+    // The slot is an upper half when the slot before is the lower half of a 64-bit BAR, and the
+    // slot before is a lower half only when it is not itself an upper half, so the registers are
+    // read from slot 0. At most five reads, and no writes.
+    let mut upper_half = false;
+    for before in 0..slot {
+        upper_half = !upper_half
+            && states_64_bit_memory(
+                access.read(bus_device_function, BAR0_REGISTER + before as u32 * 4),
+            );
+    }
+    if upper_half {
+        return Ok(BarSlot::UpperHalf);
+    }
+    probe_bar(bus_device_function, access, slot as u8, slots).0
+}
+
+/// **Every BAR slot of a function, in slot order**: an iterator that holds `access` and yields one
+/// item per slot of the header, six for an endpoint (type 0), two for a bridge (type 1) and none
+/// for any other layout. Item `i` is what [`read_bar`] answers for slot `i`, so
+/// [`Iterator::enumerate`] gives each item its slot. A refused slot is an `Err` in its place, and
+/// the slots after it are still read. It reads the header type on its first step and probes one
+/// slot per step, both registers of a 64-bit BAR, so a caller that stops early probes no further.
+///
+/// # Examples
+///
+/// ```
+/// use pci_configuration_space::{BAR0_REGISTER, BarSlot, BusDeviceFunction, ConfigurationAccess, read_bars};
+///
+/// // BAR 0 is 4 KiB of memory at 0x4000_0000; the other slots are wired to zero.
+/// struct OneRegion { probing: bool }
+/// impl ConfigurationAccess for OneRegion {
+///     fn read(&mut self, _: BusDeviceFunction, offset: u32) -> u32 {
+///         match (offset, self.probing) {
+///             (BAR0_REGISTER, false) => 0x4000_0000,
+///             (BAR0_REGISTER, true) => 0xffff_f000,
+///             _ => 0,
+///         }
+///     }
+///     fn write(&mut self, _: BusDeviceFunction, offset: u32, value: u32) {
+///         if offset == BAR0_REGISTER {
+///             self.probing = value == u32::MAX;
+///         }
+///     }
+/// }
+///
+/// let function = BusDeviceFunction::new(0, 1, 0).unwrap();
+/// let slots: Vec<_> = read_bars(function, &mut OneRegion { probing: false }).collect();
+/// let Ok(BarSlot::Bar(bar)) = slots[0] else { panic!("BAR 0 was not sized") };
+/// assert_eq!((bar.base_physical_address(), bar.size_bytes()), (0x4000_0000, 0x1000));
+/// assert!(slots[1..].iter().all(|slot| *slot == Ok(BarSlot::Unimplemented)));
+/// ```
+///
+/// # Errors
+///
+/// An item is an `Err` for any [`BarError`] that [`read_bar`] answers for its slot, except
+/// [`BarError::SlotOutOfRange`]: the iterator stops at the header's last slot.
+#[must_use = "the iterator reads nothing until it is iterated"]
 pub fn read_bars<A: ConfigurationAccess + ?Sized>(
     bus_device_function: BusDeviceFunction,
     access: &mut A,
-    refused: &mut dyn FnMut(usize, BarError),
-) -> [Option<Bar>; 6] {
-    let mut out = [None; 6];
-    let slots = match header_type(bus_device_function, access) {
-        0 => 6,
-        HEADER_TYPE_BRIDGE => 2,
-        _ => 0,
-    };
-    // Set when the slot before was the lower half of a 64-bit BAR, whose upper half this slot is.
-    // A flag rather than a two-slot step, so the loop is bounded by the six slots alone.
-    let mut upper_half = false;
-    for (i, slot) in out.iter_mut().enumerate().take(slots) {
-        if core::mem::take(&mut upper_half) {
-            continue;
-        }
-        let offset = BAR0_REGISTER + i as u32 * 4;
-        let original = access.read(bus_device_function, offset);
-        let space = if original & 1 != 0 {
-            BarSpace::InputOutput
-        } else {
-            BarSpace::Memory
-        };
-        let is_64_bit = space == BarSpace::Memory && original & 0b110 == 0b100;
-        let is_prefetchable = space == BarSpace::Memory && original & 0b1000 != 0;
-        if is_64_bit && i + 1 == slots {
-            // Refused before the probe, so the register after the last slot is never written.
-            refused(i, BarError::SixtyFourBitInLastSlot { offset });
-            continue;
-        }
-
-        access.write(bus_device_function, offset, u32::MAX);
-        let mask_lo = access.read(bus_device_function, offset);
-        access.write(bus_device_function, offset, original);
-
-        let (base, mask, decode_bits) = if is_64_bit {
-            let offset_high = offset + 4;
-            let original_high = access.read(bus_device_function, offset_high);
-            access.write(bus_device_function, offset_high, u32::MAX);
-            let mask_hi = access.read(bus_device_function, offset_high);
-            access.write(bus_device_function, offset_high, original_high);
-            (
-                ((original_high as u64) << 32) | (original as u64 & BAR_DECODE_BITS_32),
-                (((mask_hi as u64) << 32) | mask_lo as u64) & BAR_DECODE_BITS_64,
-                BAR_DECODE_BITS_64,
-            )
-        } else if space == BarSpace::InputOutput {
-            let decode_bits = if mask_lo & 0xffff_0000 == 0 {
-                BAR_DECODE_BITS_INPUT_OUTPUT_16
-            } else {
-                BAR_DECODE_BITS_INPUT_OUTPUT
-            };
-            (
-                original as u64 & decode_bits,
-                mask_lo as u64 & decode_bits,
-                decode_bits,
-            )
-        } else {
-            (
-                original as u64 & BAR_DECODE_BITS_32,
-                mask_lo as u64 & BAR_DECODE_BITS_32,
-                BAR_DECODE_BITS_32,
-            )
-        };
-
-        // An unimplemented BAR is hardwired to zero and reads back zero, type bits included.
-        // That is an empty slot, not a malformed one.
-        if !(original == 0 && mask_lo == 0) {
-            let sized = match size_from_mask(mask, decode_bits) {
-                Ok(size) => base
-                    .checked_add(size)
-                    .map(|_| size)
-                    .ok_or(BarError::EndOverflows { offset }),
-                Err(MaskCause::NoWritableBits) => Err(BarError::NoWritableBits { offset }),
-                Err(MaskCause::NotContiguous) => Err(BarError::MaskNotContiguous { offset }),
-            };
-            match sized {
-                Ok(size) => {
-                    *slot = Some(Bar {
-                        base_physical_address: base,
-                        size_bytes: size,
-                        space,
-                        is_64_bit,
-                        is_prefetchable,
-                    });
-                }
-                Err(reason) => refused(i, reason),
-            }
-        }
-        upper_half = is_64_bit;
+) -> Bars<'_, A> {
+    Bars {
+        access,
+        bus_device_function,
+        slots: None,
+        slot: 0,
+        upper_half: false,
     }
-    out
+}
+
+/// **The iterator [`read_bars`] returns**: one `Result<BarSlot, BarError>` per BAR slot of the
+/// header. It holds the access for as long as it lives.
+pub struct Bars<'a, A: ConfigurationAccess + ?Sized> {
+    access: &'a mut A,
+    bus_device_function: BusDeviceFunction,
+    /// How many slots the header has; `None` until the first step reads the header type.
+    slots: Option<u8>,
+    /// The next slot to answer.
+    slot: u8,
+    /// Whether `slot` is the upper half of the 64-bit BAR before it.
+    upper_half: bool,
+}
+
+impl<A: ConfigurationAccess + ?Sized> Iterator for Bars<'_, A> {
+    type Item = Result<BarSlot, BarError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let slots = *self
+            .slots
+            .get_or_insert_with(|| bar_slots(header_type(self.bus_device_function, self.access)));
+        if self.slot >= slots {
+            return None;
+        }
+        let slot = self.slot;
+        self.slot += 1;
+        if core::mem::take(&mut self.upper_half) {
+            return Some(Ok(BarSlot::UpperHalf));
+        }
+        let (answer, is_64_bit) = probe_bar(self.bus_device_function, self.access, slot, slots);
+        self.upper_half = is_64_bit;
+        Some(answer)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        match self.slots {
+            Some(slots) => {
+                let left = usize::from(slots.saturating_sub(self.slot));
+                (left, Some(left))
+            }
+            None => (0, Some(6)),
+        }
+    }
+}
+
+impl<A: ConfigurationAccess + ?Sized> core::iter::FusedIterator for Bars<'_, A> {}
+
+impl<A: ConfigurationAccess + ?Sized> fmt::Debug for Bars<'_, A> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Bars")
+            .field("bus_device_function", &self.bus_device_function)
+            .field("slots", &self.slots)
+            .field("slot", &self.slot)
+            .finish_non_exhaustive()
+    }
+}
+
+/// **Probe and size the register in `slot`**, which the caller knows is not an upper half and is
+/// below `slots`. Also answers whether the register states a 64-bit BAR, refused or not, since the
+/// slot after one is its upper half either way.
+fn probe_bar<A: ConfigurationAccess + ?Sized>(
+    bus_device_function: BusDeviceFunction,
+    access: &mut A,
+    slot: u8,
+    slots: u8,
+) -> (Result<BarSlot, BarError>, bool) {
+    let offset = BAR0_REGISTER + u32::from(slot) * 4;
+    let original = access.read(bus_device_function, offset);
+    let space = if original & 1 != 0 {
+        BarSpace::InputOutput
+    } else {
+        BarSpace::Memory
+    };
+    let is_64_bit = states_64_bit_memory(original);
+    let is_prefetchable = space == BarSpace::Memory && original & 0b1000 != 0;
+    if is_64_bit && slot + 1 == slots {
+        // Refused before the probe, so the register after the last slot is never written.
+        return (Err(BarError::SixtyFourBitInLastSlot { offset }), is_64_bit);
+    }
+
+    access.write(bus_device_function, offset, u32::MAX);
+    let mask_lo = access.read(bus_device_function, offset);
+    access.write(bus_device_function, offset, original);
+
+    let (base, mask, decode_bits) = if is_64_bit {
+        let offset_high = offset + 4;
+        let original_high = access.read(bus_device_function, offset_high);
+        access.write(bus_device_function, offset_high, u32::MAX);
+        let mask_hi = access.read(bus_device_function, offset_high);
+        access.write(bus_device_function, offset_high, original_high);
+        (
+            ((original_high as u64) << 32) | (original as u64 & BAR_DECODE_BITS_32),
+            (((mask_hi as u64) << 32) | mask_lo as u64) & BAR_DECODE_BITS_64,
+            BAR_DECODE_BITS_64,
+        )
+    } else if space == BarSpace::InputOutput {
+        let decode_bits = if mask_lo & 0xffff_0000 == 0 {
+            BAR_DECODE_BITS_INPUT_OUTPUT_16
+        } else {
+            BAR_DECODE_BITS_INPUT_OUTPUT
+        };
+        (
+            original as u64 & decode_bits,
+            mask_lo as u64 & decode_bits,
+            decode_bits,
+        )
+    } else {
+        (
+            original as u64 & BAR_DECODE_BITS_32,
+            mask_lo as u64 & BAR_DECODE_BITS_32,
+            BAR_DECODE_BITS_32,
+        )
+    };
+
+    // An unimplemented BAR is hardwired to zero and reads back zero, type bits included.
+    // That is an empty slot, not a malformed one.
+    if original == 0 && mask_lo == 0 {
+        return (Ok(BarSlot::Unimplemented), is_64_bit);
+    }
+    let sized = match size_from_mask(mask, decode_bits) {
+        Ok(size) => base
+            .checked_add(size)
+            .map(|_| size)
+            .ok_or(BarError::EndOverflows { offset }),
+        Err(MaskCause::NoWritableBits) => Err(BarError::NoWritableBits { offset }),
+        Err(MaskCause::NotContiguous) => Err(BarError::MaskNotContiguous { offset }),
+    };
+    let answer = sized.map(|size_bytes| {
+        BarSlot::Bar(Bar {
+            base_physical_address: base,
+            size_bytes,
+            space,
+            is_64_bit,
+            is_prefetchable,
+        })
+    });
+    (answer, is_64_bit)
 }
 
 /// The most entries of a capability list any walk in this crate follows. A list is a linked list
@@ -1292,8 +1534,10 @@ impl MsiCapability {
     }
 
     /// Config-space offset of the Message Data register: 8 past the capability for a 32-bit
-    /// address, 12 for a 64-bit one (section 6.8.1.5).
-    pub const fn data(&self) -> u32 {
+    /// address, 12 for a 64-bit one (section 6.8.1.5). An offset, not the data it holds.
+    #[doc(alias = "Message Data")]
+    #[must_use]
+    pub const fn message_data_register(&self) -> u32 {
         self.capability_offset + if self.is_64_bit { 12 } else { 8 }
     }
 
@@ -1405,309 +1649,8 @@ pub fn msix_capability<A: ConfigurationAccess + ?Sized>(
     .transpose()
 }
 
-/// Machine-checked proofs, run with `cargo kani`.
-///
-/// A hostile or broken PCI function can return any bytes through the configuration access, and
-/// the decode runs in the kernel, so the properties proved are the hostile-input ones: the walks
-/// are total and a cycle in a capability list terminates. [`BusQueue`], which [`walk`] indexes by
-/// what a device said, is proved for every sequence firmware could write, which no fixture can
-/// show. The scan loops are bounded by literals and not proved: a bounded model checker does not
-/// finish unrolling 256 buses of 32 devices, and the queue's bound settles the only part a device
-/// controls. A harness of [`walk`] itself on a two-bus machine was tried and stopped after more
-/// than twelve CPU-minutes without a result, so it is not kept. `enumerate` is [`walk`] with a
-/// field dropped, so it has no proof of its own.
 #[cfg(kani)]
-mod verification {
-    use super::*;
-
-    /// A device that answers every read with arbitrary bytes and ignores every write.
-    struct AnyDevice;
-
-    impl ConfigurationAccess for AnyDevice {
-        fn read(&mut self, _: BusDeviceFunction, _: u32) -> u32 {
-            kani::any()
-        }
-        fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
-    }
-
-    /// Any function the type admits.
-    fn any_function() -> BusDeviceFunction {
-        let made = BusDeviceFunction::new(kani::any(), kani::any(), kani::any());
-        kani::assume(made.is_ok());
-        made.unwrap()
-    }
-
-    /// Falsification: replayable `falsifications/verification.ecam_offset_stays_inside_the_window.patch`
-    /// **ECAM addressing stays inside the window, and every value the constructor accepts names
-    /// its own page.** Any bus, device and function the constructor accepts has its config page
-    /// below the 256-bus window size (`0x1000_0000`), so `ecam_base + ecam_offset() + off` for
-    /// off < 4096 cannot escape a correctly-sized mapping; and two different functions never share
-    /// a page. This is the arithmetic the kernel's volatile accessors trust.
-    #[kani::proof]
-    fn ecam_offset_stays_inside_the_window() {
-        let (bus, device, function) = (kani::any(), kani::any(), kani::any());
-        match BusDeviceFunction::new(bus, device, function) {
-            Ok(made) => {
-                assert!(device < 32 && function < 8);
-                assert!(made.ecam_offset() + 0xfff < 0x1000_0000);
-                let other = any_function();
-                assert!((made.ecam_offset() == other.ecam_offset()) == (made == other));
-                assert!((made.requester_id() == other.requester_id()) == (made == other));
-            }
-            Err(_) => assert!(device >= 32 || function >= 8),
-        }
-    }
-
-    /// Falsification: replayable `falsifications/verification.the_constructor_admits_exactly_the_numbers_that_fit.patch`
-    /// **The constructor admits exactly the numbers that fit their fields**, and hands them back
-    /// unchanged. A device number above 31 or a function number above 7 is refused with the
-    /// variant that names it, so no value of the type is a second name for another function.
-    #[kani::proof]
-    fn the_constructor_admits_exactly_the_numbers_that_fit() {
-        let (bus, device, function) = (kani::any(), kani::any(), kani::any());
-        match BusDeviceFunction::new(bus, device, function) {
-            Ok(made) => {
-                assert!(device < 32 && function < 8);
-                assert!((made.bus(), made.device(), made.function()) == (bus, device, function));
-            }
-            Err(BusDeviceFunctionError::DeviceOutOfRange { device: refused }) => {
-                assert!(device >= 32 && refused == device);
-            }
-            Err(BusDeviceFunctionError::FunctionOutOfRange { function: refused }) => {
-                assert!(device < 32 && function >= 8 && refused == function);
-            }
-        }
-    }
-
-    /// Falsification: replayable `falsifications/verification.the_interrupt_pin_register_is_read_as_a_pin_or_refused.patch`
-    /// **The Interrupt Pin register reads as the pin it encodes, none, or a refusal**, for any
-    /// value at all: 0 is no pin, 1 to 4 are the pin whose discriminant is that value, and every
-    /// value above 4 is refused as reserved and carries the value read.
-    #[kani::proof]
-    fn the_interrupt_pin_register_is_read_as_a_pin_or_refused() {
-        let register: u32 = kani::any();
-        let value = (register >> 8) as u8;
-        match interrupt_pin(any_function(), &mut Reads(register)) {
-            Ok(None) => assert!(value == 0),
-            Ok(Some(pin)) => assert!(pin as u8 == value),
-            Err(InterruptPinError::Reserved { value: refused }) => {
-                assert!(value > 4 && refused == value);
-            }
-        }
-    }
-
-    /// A device that answers every read with the same dword.
-    struct Reads(u32);
-
-    impl ConfigurationAccess for Reads {
-        fn read(&mut self, _: BusDeviceFunction, _: u32) -> u32 {
-            self.0
-        }
-        fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
-    }
-
-    /// Falsification: replayable `falsifications/verification.the_swizzle_is_a_rotation_of_the_four_pins.patch`
-    /// **The swizzle is a rotation of the four pins.** For any function, the four pins land on
-    /// four different pins, so no two pins of one device share a line, and the rotation is by the
-    /// device number modulo 4: pin A of device `d` lands `d % 4` pins on.
-    #[kani::proof]
-    #[doc(alias = "irq")]
-    fn the_swizzle_is_a_rotation_of_the_four_pins() {
-        let function = any_function();
-        let pins = [
-            InterruptPin::A,
-            InterruptPin::B,
-            InterruptPin::C,
-            InterruptPin::D,
-        ];
-        let i: usize = kani::any();
-        let j: usize = kani::any();
-        kani::assume(i < 4 && j < 4 && i != j);
-        assert!(pins[i].swizzle(function) != pins[j].swizzle(function));
-        assert!(InterruptPin::A.swizzle(function) as u8 == function.device() % 4 + 1);
-    }
-
-    /// Falsification: replayable `falsifications/verification.read_bars_is_total_for_any_device.patch`
-    /// **`read_bars` is total for any device responses, and every BAR it returns can be used.**
-    /// The access returns arbitrary values on every call, standing in for a device that answers
-    /// the size probe with garbage; the decode must never panic, and each BAR it keeps has a
-    /// power-of-two size and an end that does not overflow, which is what the kernel's placement
-    /// and bounds arithmetic rely on.
-    #[kani::proof]
-    #[kani::unwind(8)]
-    fn read_bars_is_total_for_any_device() {
-        let bars = read_bars(any_function(), &mut AnyDevice, &mut |_, _| {});
-        for bar in bars.iter().flatten() {
-            let least = match bar.space {
-                BarSpace::Memory => 16,
-                BarSpace::InputOutput => 4,
-            };
-            assert!(bar.size_bytes.is_power_of_two() && bar.size_bytes >= least);
-            assert!(
-                bar.base_physical_address
-                    .checked_add(bar.size_bytes)
-                    .is_some()
-            );
-        }
-    }
-
-    /// Falsification: replayable `falsifications/verification.a_bar_size_is_where_the_writable_bits_begin.patch`
-    /// **A BAR size is the boundary between the bits a device ignores and the bits it decodes.**
-    /// For any mask of any width: when a size comes back, every address bit at or above it is
-    /// writable and every one below it is not, so the size is exactly the region the mask
-    /// describes. And every mask that does describe a region, the width's address bits from some
-    /// power of two up, gets that size back rather than a refusal.
-    #[kani::proof]
-    fn a_bar_size_is_where_the_writable_bits_begin() {
-        let decode_bits = match kani::any::<u8>() % 4 {
-            0 => BAR_DECODE_BITS_64,
-            1 => BAR_DECODE_BITS_32,
-            2 => BAR_DECODE_BITS_INPUT_OUTPUT,
-            _ => BAR_DECODE_BITS_INPUT_OUTPUT_16,
-        };
-        let mask = kani::any::<u64>() & decode_bits;
-        if let Ok(size) = size_from_mask(mask, decode_bits) {
-            let bit: u32 = kani::any();
-            kani::assume(bit < 64 && decode_bits & (1 << bit) != 0);
-            assert_eq!(mask & (1 << bit) != 0, (1u64 << bit) >= size);
-        }
-
-        let shift: u32 = kani::any();
-        kani::assume((2..64).contains(&shift) && decode_bits & (1 << shift) != 0);
-        let region = 1u64 << shift;
-        assert_eq!(
-            size_from_mask(decode_bits & !(region - 1), decode_bits),
-            Ok(region)
-        );
-    }
-
-    /// Falsification: replayable `falsifications/verification.the_capability_walk_terminates_on_any_device.patch`
-    /// **The capability walk terminates and never panics, even on a cyclic list.** The
-    /// access returns arbitrary values, standing in for a device whose capability pointers
-    /// form any graph at all; the walk visits at most 64 entries and the callback fires at
-    /// most that often. This is the bounded-walk discipline (the virtqueue chain walk's twin)
-    /// proved rather than argued.
-    #[kani::proof]
-    #[kani::unwind(66)]
-    fn the_capability_walk_terminates_on_any_device() {
-        let mut calls = 0u32;
-        virtual_io_capabilities(any_function(), &mut AnyDevice, &mut |_| {
-            calls += 1;
-        });
-        assert!(calls <= 64);
-    }
-
-    /// Falsification: replayable `falsifications/verification.the_msix_walk_terminates_and_bounds_its_table_size.patch`
-    /// **The MSI-X capability walk terminates and its decoded capability is in range**, on any
-    /// device response at all. The size field is eleven bits plus one, so the result is
-    /// `1..=2048` and the `+ 1` cannot overflow a `u16`. A device that answers every config read with garbage must still leave the
-    /// kernel with a bounded, non-panicking answer, because this walk runs during enumeration of
-    /// hardware nobody has vetted.
-    #[kani::proof]
-    #[kani::unwind(66)]
-    fn the_msix_walk_terminates_and_bounds_its_table_size() {
-        if let Ok(Some(capability)) = msix_capability(any_function(), &mut AnyDevice) {
-            assert!(capability.table_entries >= 1 && capability.table_entries <= 2048);
-            assert!(capability.table_offset % 8 == 0);
-        }
-    }
-
-    /// Falsification: replayable `falsifications/verification.a_decoded_msix_capability_names_one_of_the_six_bars.patch`
-    /// **An MSI-X capability the walk returns names two of the six base address registers.** The
-    /// BAR index fields are three bits wide, so a function can state 6 or 7; a caller indexes its
-    /// six BAR slots with what comes back, and an index past them panics or maps the wrong register.
-    /// Every capability that comes back has both indexes below 6, and a refusal names the index
-    /// that was out of range.
-    #[kani::proof]
-    #[kani::unwind(66)]
-    fn a_decoded_msix_capability_names_one_of_the_six_bars() {
-        match msix_capability(any_function(), &mut AnyDevice) {
-            Ok(Some(capability)) => {
-                assert!(capability.table_bar < 6 && capability.pending_bit_array_bar < 6);
-            }
-            Ok(None) => {}
-            Err(MsixCapabilityError::TableBarOutOfRange { bar, .. }) => assert!(bar >= 6),
-            Err(MsixCapabilityError::PendingBitArrayBarOutOfRange { bar, .. }) => {
-                assert!(bar >= 6);
-            }
-        }
-    }
-
-    /// A device that answers every read with arbitrary bytes and counts the reads.
-    struct CountingDevice {
-        reads: u32,
-    }
-
-    impl ConfigurationAccess for CountingDevice {
-        fn read(&mut self, _: BusDeviceFunction, _: u32) -> u32 {
-            self.reads += 1;
-            kani::any()
-        }
-        fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
-    }
-
-    /// Falsification: replayable `falsifications/verification.the_message_signaled_interrupt_walk_terminates_on_any_device.patch`
-    /// **The MSI capability walk terminates and never panics**, on any device response at all,
-    /// like the virtio capability walk and the MSI-X walk. It reads the
-    /// status and the list pointer once and one head per hop, at most 64 hops, so 66 reads; and a
-    /// capability it finds sits at a nonzero offset that is a multiple of four.
-    #[kani::proof]
-    #[kani::unwind(66)]
-    fn the_message_signaled_interrupt_walk_terminates_on_any_device() {
-        let mut device = CountingDevice { reads: 0 };
-        let found = msi_capability(any_function(), &mut device);
-        assert!(device.reads <= 66);
-        if let Some(capability) = found {
-            assert!(capability.capability_offset != 0 && capability.capability_offset % 4 == 0);
-        }
-    }
-
-    /// Falsification: replayable `falsifications/verification.the_bus_queue_stays_inside_its_array_on_any_firmware.patch`
-    /// **The bus queue never runs off the end of its array, whatever firmware wrote in the
-    /// bridges.** The bound is not local: `enqueue` writes `queue[tail]` and nothing there checks
-    /// `tail` against 256.
-    ///
-    /// Proved as the invariant `tail == the number of set bits in seen`, which bounds `tail` at
-    /// 256: [`BusQueue::from_the_root`] establishes it and this proves `enqueue` preserves it from
-    /// any reachable state. A harness pushing 256 times needed an unwind past three hundred and
-    /// did not finish in twenty minutes.
-    #[kani::proof]
-    fn the_bus_queue_stays_inside_its_array_on_any_firmware() {
-        fn queued(seen: &[u64; 4]) -> usize {
-            seen.iter().map(|w| w.count_ones() as usize).sum()
-        }
-
-        // Any state the invariant admits, not merely the ones a walk happens to reach.
-        let mut q = BusQueue::from_the_root();
-        q.seen = kani::any();
-        q.head = kani::any();
-        q.tail = queued(&q.seen);
-        kani::assume(q.head <= q.tail);
-
-        let before = q.tail;
-        q.enqueue(kani::any());
-
-        assert!(
-            q.tail == queued(&q.seen),
-            "the count and the bitmap disagree, so nothing bounds the index"
-        );
-        assert!(q.tail <= 256, "the queue pushed past the last bus number");
-        assert!(q.tail <= before + 1, "one enqueue queued more than one bus");
-    }
-
-    /// Falsification: replayable `falsifications/verification.a_fresh_bus_queue_holds_the_root_and_nothing_else.patch`
-    /// **And the initial state satisfies the invariant the proof above preserves.** Written
-    /// separately because an induction with no base case proves nothing, and the base case here is
-    /// exactly the kind of one-line fact that gets changed by someone adjusting
-    /// [`BusQueue::from_the_root`] without reading the harness next to it.
-    #[kani::proof]
-    fn a_fresh_bus_queue_holds_the_root_and_nothing_else() {
-        let q = BusQueue::from_the_root();
-        let queued: usize = q.seen.iter().map(|w| w.count_ones() as usize).sum();
-        assert!(q.tail == queued && q.tail == 1);
-        assert!(q.head == 0 && q.queue[0] == 0);
-    }
-}
+mod verification;
 
 #[cfg(test)]
 mod tests;
