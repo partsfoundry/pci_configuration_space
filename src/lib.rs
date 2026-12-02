@@ -27,6 +27,11 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+// Compile the README's example as a documentation test, so it cannot drift from the code.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
+
 /// A function's address: bus, device and function number.
 ///
 /// The ECAM window and the PCI Express requester id both pack these three fields as
