@@ -108,8 +108,21 @@ cargo kani setup
 cargo kani
 ```
 
-`cargo kani` runs the ten harnesses one after another in under two minutes; the slowest takes about
-one of them. To run harnesses in parallel, Kani wants both flags,
+`cargo kani` runs the ten harnesses one after another in about two minutes; the slowest takes about
+one of them. The harnesses are all in the `verification` module, and `cargo kani list` shows them:
+
+- `ecam_offset_stays_inside_the_window`
+- `intx_interrupt_number_is_total_and_bounded`
+- `read_bars_is_total_for_any_device`
+- `a_bar_size_is_where_the_writable_bits_begin`
+- `the_capability_walk_terminates_on_any_device`
+- `the_msix_walk_terminates_and_bounds_its_table_size`
+- `the_message_signaled_interrupt_walk_terminates_on_any_device`
+- `the_bus_queue_stays_inside_its_array_on_any_firmware`
+- `a_fresh_bus_queue_holds_the_root_and_nothing_else`
+- `the_ranges_parse_is_total`
+
+Name one as `verification::<name>` with `--harness`. To run harnesses in parallel, Kani wants both flags,
 `cargo kani -j 3 --output-format=terse`, and refuses `-j` alone. A passing run ends:
 
 ```text
@@ -135,8 +148,9 @@ replays every patch this way on each pull request.
 The minimum Rust version is held by the weekly `msrv` job, which builds and tests at it; locally,
 `rustup toolchain install 1.88` and then `cargo +1.88 test` do the same.
 
-Two fuzz targets live in `fuzz/`, a workspace of its own run with `cargo-fuzz` on a nightly
-toolchain: `pci_configuration_space_walks` drives the walks and the BAR probe with arbitrary
+Two fuzz targets live in `fuzz/`, a workspace of its own run with `cargo-fuzz` on the `nightly`
+toolchain. The crate pins no date: CI installs the latest `nightly` with
+`rustup toolchain install nightly --profile minimal`, and so should you. `pci_configuration_space_walks` drives the walks and the BAR probe with arbitrary
 device answers, and `pci_configuration_space_memory_window` parses arbitrary `ranges` bytes.
 
 ```sh
