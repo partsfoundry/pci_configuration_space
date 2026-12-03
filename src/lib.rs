@@ -555,6 +555,11 @@ impl BusQueue {
         self.tail += 1;
     }
 
+    /// Whether `bus` has ever been queued.
+    fn has_queued(&self, bus: u8) -> bool {
+        self.seen[bus as usize >> 6] & (1u64 << (bus & 63)) != 0
+    }
+
     fn next_bus(&mut self) -> Option<u8> {
         (self.head < self.tail).then(|| {
             let bus = self.queue[self.head];
@@ -577,6 +582,16 @@ impl BusQueue {
 /// bus is not above its own is reported without being entered: secondary 0 is a bridge never
 /// configured, and a lower bus belongs to another part of the tree. The walk covers one root bus
 /// of one ECAM window; a machine with several host bridges needs one walk per root bus.
+///
+/// **A bus behind a PCI Express downstream port holds device 0 alone**, so the walk reads no other
+/// device number there. The port is a root port, a downstream port of a switch, or a bridge from
+/// PCI to PCI Express, as its PCI Express capability says. A conforming port rejects a request for
+/// any other device number. Some ports forward it, and the device below answers to every number,
+/// so it would be found 32 times. A port with Alternative Routing-ID Interpretation (ARI)
+/// forwarding enabled is scanned in full, because there the device number is part of a function
+/// number. The root bus, the bus inside a switch, and a bus behind a conventional bridge are
+/// scanned in full. OpenBSD's `pci_enumerate_bus` and NetBSD's `pci_enumerate_bus1` apply the rule
+/// to the same three port types.
 ///
 /// Prior art: OpenBSD's `pci_enumerate_bus` (`sys/dev/pci/pci.c`, revision 1.132) calls a `match`
 /// callback per function and stops when it returns nonzero. Rust has [`Iterator`], so here the
@@ -622,6 +637,7 @@ pub fn walk<A: ConfigurationAccess + ?Sized>(
         buses_scanned: 0,
         bus: None,
         device: 0,
+        one_device_buses: [0; 4],
         later_devices: 1..32,
         functions_left: 0..0,
         functions: 0,
@@ -642,6 +658,8 @@ pub struct Walk<'a, A: ConfigurationAccess + ?Sized> {
     bus: Option<u8>,
     /// The device being scanned on `bus`, 0 to 32; 32 means the bus is finished.
     device: u8,
+    /// One bit per bus number: is it the far side of a PCI Express link, which holds device 0 alone?
+    one_device_buses: [u64; 4],
     /// The devices of `bus` after `device`. Advancing takes the next from this range rather than
     /// adding to `device`, so no arithmetic can leave the walk on one slot forever.
     later_devices: core::ops::Range<u8>,
@@ -672,7 +690,9 @@ impl<A: ConfigurationAccess + ?Sized> Iterator for Walk<'_, A> {
                     self.buses_scanned += 1;
                     self.bus = Some(bus);
                     self.device = 0;
-                    self.later_devices = 1..32;
+                    let one_device =
+                        self.one_device_buses[bus as usize >> 6] & (1u64 << (bus & 63));
+                    self.later_devices = 1..if one_device == 0 { 32 } else { 1 };
                     self.functions = 0;
                     bus
                 }
@@ -724,7 +744,15 @@ impl<A: ConfigurationAccess + ?Sized> Iterator for Walk<'_, A> {
                 if behind.secondary > bus_device_function.bus()
                     && u16::from(behind.secondary) < self.ceiling
                 {
-                    self.buses.enqueue(behind.secondary);
+                    let secondary = behind.secondary;
+                    // A second bridge naming a queued bus is a firmware error, and must not narrow
+                    // the scan the first one asked for.
+                    if !self.buses.has_queued(secondary)
+                        && leads_to_one_device(bus_device_function, self.access)
+                    {
+                        self.one_device_buses[secondary as usize >> 6] |= 1u64 << (secondary & 63);
+                    }
+                    self.buses.enqueue(secondary);
                 }
                 behind
             });
@@ -1213,8 +1241,8 @@ fn probe_bar<A: ConfigurationAccess + ?Sized>(
 const CAPABILITY_HOPS: usize = 64;
 
 /// **The one walk of a function's capability list** (PCI Local Bus Specification 3.0, section 6.7),
-/// which [`virtual_io_capabilities`], [`msi_capability`] and [`msix_capability`] share so a single bound
-/// and a single proof cover all three.
+/// which [`walk`], [`virtual_io_capabilities`], [`msi_capability`] and [`msix_capability`] share so a
+/// single bound and a single proof cover them.
 ///
 /// Status bit 4 says a list exists, the pointer at [`CAPABILITIES_POINTER_REGISTER`] gives the first
 /// entry, and each entry starts `{capability_id: u8, next: u8, ...}` with the pointer's low two bits
@@ -1242,6 +1270,37 @@ fn capabilities<A: ConfigurationAccess + ?Sized, T>(
         at = (head >> 8) & 0xfc;
     }
     None
+}
+
+/// The PCI Express capability id (PCI Express Base Specification, section 7.5.3.1).
+const CAPABILITY_ID_PCI_EXPRESS: u8 = 0x10;
+
+/// The Device Control 2 register's offset in the PCI Express capability (PCI Express Base
+/// Specification, section 7.5.3.16). A version 1 capability has no such register.
+const PCI_EXPRESS_DEVICE_CONTROL_2: u32 = 0x28;
+
+/// Device Control 2 bit 5, Alternative Routing-ID Interpretation (ARI) Forwarding Enable.
+const ARI_FORWARDING_ENABLE: u32 = 1 << 5;
+
+/// Whether the bus behind `bridge` can hold device 0 alone: its PCI Express capability says it is a
+/// root port (4), a switch's downstream port (6) or a PCI-to-PCI-Express bridge (8), and ARI
+/// forwarding is off. A bridge with no such capability is a conventional one, with 32 devices
+/// behind it.
+fn leads_to_one_device<A: ConfigurationAccess + ?Sized>(
+    bridge: BusDeviceFunction,
+    access: &mut A,
+) -> bool {
+    capabilities(bridge, access, |at, head, access| {
+        ((head & 0xff) as u8 == CAPABILITY_ID_PCI_EXPRESS).then(|| {
+            let is_downstream_port = matches!((head >> 20) & 0xf, 4 | 6 | 8);
+            let version = (head >> 16) & 0xf;
+            let is_ari_forwarding = version >= 2
+                && access.read(bridge, at + PCI_EXPRESS_DEVICE_CONTROL_2) & ARI_FORWARDING_ENABLE
+                    != 0;
+            is_downstream_port && !is_ari_forwarding
+        })
+    })
+    .unwrap_or(false)
 }
 
 /// The virtio vendor capability id in a function's capability list (virtio 1.2, section 4.1.4).

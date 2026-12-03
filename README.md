@@ -78,7 +78,8 @@ ran over twelve CPU-minutes without finishing, so the crate does not keep it.
 - `walk`: an iterator over every function reachable from a root bus, with its ids, class code,
   header type, and for a bridge the bus numbers behind it. A caller states the root bus and the
   first bus number it cannot read. The walk reports without entering a bridge naming a bus at or
-  above that ceiling, or one not above the bridge's own bus. It reads configuration space only as it is iterated, so a caller
+  above that ceiling, or one not above the bridge's own bus. Behind a PCI Express downstream port it
+  reads device 0 alone, since such a link holds one device. It reads configuration space only as it is iterated, so a caller
   that stops at the function it wants reads nothing past it.
 - `bridge_buses`: the primary, secondary and subordinate bus numbers of one bridge's header.
 - `header_type`, `is_multifunction`, `command`, `write_command` and `interrupt_pin`: the header
@@ -178,6 +179,8 @@ cd fuzz && cargo +nightly fuzz run pci_configuration_space_walks -- -max_total_t
 
 - `InterruptPin::swizzle` is the standard rotation across one bridge. A board with its own routing
   needs the device tree's `interrupt-map`, which this crate does not read.
+- A port with Alternative Routing-ID Interpretation (ARI) forwarding enabled is scanned as 32 devices
+  of 8 functions, so `walk` finds a function above 7 only when it happens to look like a device.
 - The crate does not size or assign a bridge's own windows.
 - `walk` scans the buses behind one root bus through one ECAM window. A machine whose firmware
   describes several host bridges, each with its own root bus or its own window, needs one walk per
