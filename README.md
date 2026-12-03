@@ -179,8 +179,9 @@ cd fuzz && cargo +nightly fuzz run pci_configuration_space_walks -- -max_total_t
 
 - `InterruptPin::swizzle` is the standard rotation across one bridge. A board with its own routing
   needs the device tree's `interrupt-map`, which this crate does not read.
-- A port with Alternative Routing-ID Interpretation (ARI) forwarding enabled is scanned as 32 devices
-  of 8 functions, so `walk` finds a function above 7 only when it happens to look like a device.
+- `walk` scans the bus behind a port with Alternative Routing-ID Interpretation (ARI) forwarding
+  enabled as 32 devices of 8 functions, so it misses functions above 7 in any group of eight whose
+  first function is absent.
 - The crate does not size or assign a bridge's own windows.
 - `walk` scans the buses behind one root bus through one ECAM window. A machine whose firmware
   describes several host bridges, each with its own root bus or its own window, needs one walk per
