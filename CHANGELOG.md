@@ -13,6 +13,11 @@ sentence beside it.
   has iterators, so the caller stops by not asking for the next function.
 - `walk` enters a bridge only when its secondary bus is above the bridge's own, so a misnumbered
   bridge cannot lead a walk from one root bus into another part of the tree.
+- `walk` reads device 0 alone on a bus behind a Peripheral Component Interconnect (PCI) Express root
+  port, switch downstream port or PCI-to-PCI-Express bridge, unless Alternative Routing-ID
+  Interpretation forwarding is on at the port. A port that forwards every device
+  number made one device appear 32 times. OpenBSD's `pci_enumerate_bus` and NetBSD's
+  `pci_enumerate_bus1` (`sys/dev/pci/pci.c`) have the same rule.
 - `read_bar` reads and sizes one base address register (BAR) slot, and `read_bars` returns an iterator
   over a header's slots. Each answers a `Result<BarSlot, BarError>`, so a refusal sits in its own
   slot instead of going to a closure, and a slot says whether it is a sized `Bar`, the upper half

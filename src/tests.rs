@@ -1605,3 +1605,120 @@ fn the_bar_iterator_probes_nothing_past_where_the_caller_stops() {
     );
     assert_eq!(device.highest, bar_offset(0));
 }
+
+/// A bridge of [`answers_every_device_number`]: its bus, its secondary bus and its capability.
+type Port = (u8, u8, Option<(u32, u32)>);
+
+/// A machine in which every device behind a port answers to every device number on its bus, as it
+/// does when the port forwards them all. `ports` are bridges, each at device 0 of its bus, and bus
+/// `leaf` holds one endpoint. A port's capability is the first dword and the Device Control 2 dword
+/// of its PCI Express capability, or `None` for a conventional bridge.
+fn answers_every_device_number(ports: &'static [Port], leaf: u8) -> impl ConfigurationAccess {
+    Reads(move |function: BusDeviceFunction, offset: u32| {
+        if function.function() != 0 {
+            return u32::MAX;
+        }
+        if function.bus() == leaf {
+            return match offset {
+                VENDOR_ID_REGISTER => 0x5009_15b7,
+                CLASS_REVISION_REGISTER => CLASS_NON_VOLATILE_MEMORY_EXPRESS << 8,
+                _ => 0,
+            };
+        }
+        let Some((bus, secondary, capability)) = ports.iter().find(|port| port.0 == function.bus())
+        else {
+            return u32::MAX;
+        };
+        if function.device() != 0 {
+            return u32::MAX;
+        }
+        match (offset, capability) {
+            (VENDOR_ID_REGISTER, _) => 0x1111_1556,
+            (CLASS_REVISION_REGISTER, _) => 0x06_04_00 << 8,
+            (HEADER_TYPE_DWORD, _) => u32::from(HEADER_TYPE_BRIDGE) << 16,
+            (BUS_NUMBERS_REGISTER, _) => u32::from(*secondary) << 8 | u32::from(*bus),
+            (COMMAND_REGISTER, Some(_)) => 0x0010_0000,
+            // The power management capability comes first, so the list is walked, not peeked at.
+            (CAPABILITIES_POINTER_REGISTER, Some(_)) => 0x40,
+            (0x40, Some(_)) => 0x5001,
+            (0x50, Some((head, _))) => *head,
+            (0x78, Some((_, control))) => *control,
+            _ => 0,
+        }
+    })
+}
+
+/// How many functions of bus `leaf` a walk finds.
+fn found_on(ports: &'static [Port], leaf: u8) -> usize {
+    walk(&mut answers_every_device_number(ports, leaf), 0, 256)
+        .filter(|found| found.bus_device_function().bus() == leaf)
+        .count()
+}
+
+/// **One device behind a PCI Express port is found once**, whatever its link answers: a root port
+/// (4), a switch's downstream port (6) and a PCI-to-PCI-Express bridge (8) each lead to device 0
+/// alone.
+#[test]
+fn a_device_behind_a_downstream_port_is_found_once() {
+    assert_eq!(found_on(&[(0, 1, Some((0x0042_0010, 0)))], 1), 1);
+    assert_eq!(found_on(&[(0, 1, Some((0x0062_0010, 0)))], 1), 1);
+    assert_eq!(found_on(&[(0, 1, Some((0x0082_0010, 0)))], 1), 1);
+}
+
+/// **A bus that may hold 32 devices is scanned for 32**: the bus inside a switch, behind its
+/// upstream port (5); the conventional bus behind a PCI Express to PCI bridge (7); and the bus
+/// behind a bridge with no PCI Express capability at all.
+#[test]
+fn a_bus_that_is_not_a_link_is_scanned_in_full() {
+    assert_eq!(found_on(&[(0, 1, Some((0x0052_0010, 0)))], 1), 32);
+    assert_eq!(found_on(&[(0, 1, Some((0x0072_0010, 0)))], 1), 32);
+    assert_eq!(found_on(&[(0, 1, None)], 1), 32);
+}
+
+/// The rule is each bus's own: a root port, the switch's upstream port behind it, and then a bus of
+/// that switch which may hold 32 downstream ports.
+#[test]
+fn a_switch_behind_a_root_port_has_its_bus_scanned_in_full() {
+    const ROOT_PORT: Option<(u32, u32)> = Some((0x0042_0010, 0));
+    const UPSTREAM: Option<(u32, u32)> = Some((0x0052_0010, 0));
+    assert_eq!(found_on(&[(0, 64, ROOT_PORT), (64, 65, UPSTREAM)], 65), 32);
+    assert_eq!(found_on(&[(0, 64, UPSTREAM), (64, 130, ROOT_PORT)], 130), 1);
+}
+
+/// A port that forwards Alternative Routing-ID Interpretation function numbers is scanned in
+/// full, because the device number is the top of a function number there. Only Device Control 2 bit
+/// 5 says so, and a version 1 capability has no such register.
+#[test]
+fn a_port_that_forwards_ari_functions_is_scanned_in_full() {
+    assert_eq!(found_on(&[(0, 1, Some((0x0042_0010, 1 << 5)))], 1), 32);
+    assert_eq!(found_on(&[(0, 1, Some((0x0042_0010, !(1 << 5))))], 1), 1);
+    assert_eq!(found_on(&[(0, 1, Some((0x0041_0010, 1 << 5)))], 1), 1);
+}
+
+/// Two bridges that name one bus are a firmware error; the first one's scan of it stands, so a later
+/// root port cannot hide the devices of a conventional bus.
+#[test]
+fn a_second_bridge_cannot_narrow_a_bus_already_queued() {
+    struct Two;
+    impl ConfigurationAccess for Two {
+        fn read(&mut self, function: BusDeviceFunction, offset: u32) -> u32 {
+            match (
+                function.bus(),
+                function.device(),
+                function.function(),
+                offset,
+            ) {
+                (0, 0 | 1, 0, VENDOR_ID_REGISTER) | (1, _, 0, VENDOR_ID_REGISTER) => 0x1111_1556,
+                (0, 0 | 1, 0, HEADER_TYPE_DWORD) => u32::from(HEADER_TYPE_BRIDGE) << 16,
+                (0, 0 | 1, 0, BUS_NUMBERS_REGISTER) => 0x0001_0100,
+                (0, 1, 0, COMMAND_REGISTER) => 0x0010_0000,
+                (0, 1, 0, CAPABILITIES_POINTER_REGISTER) => 0x40,
+                (0, 1, 0, 0x40) => 0x0042_0010,
+                (0, 0 | 1, 0, _) | (1, _, 0, _) => 0,
+                _ => u32::MAX,
+            }
+        }
+        fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
+    }
+    assert_eq!(walk(&mut Two, 0, 256).count(), 2 + 32);
+}
