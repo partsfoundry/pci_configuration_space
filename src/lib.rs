@@ -582,16 +582,7 @@ impl BusQueue {
 /// bus is not above its own is reported without being entered: secondary 0 is a bridge never
 /// configured, and a lower bus belongs to another part of the tree. The walk covers one root bus
 /// of one ECAM window; a machine with several host bridges needs one walk per root bus.
-///
-/// **A bus behind a PCI Express downstream port holds device 0 alone**, so the walk reads no other
-/// device number there. The port is a root port, a downstream port of a switch, or a bridge from
-/// PCI to PCI Express, as its PCI Express capability says. A conforming port rejects a request for
-/// any other device number. Some ports forward it, and the device below answers to every number,
-/// so it would be found 32 times. A port with Alternative Routing-ID Interpretation (ARI)
-/// forwarding enabled is scanned in full, because there the device number is part of a function
-/// number. The root bus, the bus inside a switch, and a bus behind a conventional bridge are
-/// scanned in full. OpenBSD's `pci_enumerate_bus` and NetBSD's `pci_enumerate_bus1` apply the rule
-/// to the same three port types.
+/// Behind a PCI Express downstream port it reads device 0 alone, as [`Walk`] says.
 ///
 /// Prior art: OpenBSD's `pci_enumerate_bus` (`sys/dev/pci/pci.c`, revision 1.132) calls a `match`
 /// callback per function and stops when it returns nonzero. Rust has [`Iterator`], so here the
@@ -647,6 +638,16 @@ pub fn walk<A: ConfigurationAccess + ?Sized>(
 
 /// **The iterator [`walk`] returns**: each function of a PCI topology, bus by bus in the order
 /// the bridges name them. It holds the access for as long as it lives.
+///
+/// **A bus behind a PCI Express downstream port holds device 0 alone**, so the walk reads no other
+/// device number there. The port is a root port, a downstream port of a switch, or a bridge from
+/// PCI to PCI Express, as its PCI Express capability says. A conforming port rejects a request for
+/// any other device number. Some ports forward it, and the device below answers to every number,
+/// so it would be found 32 times. A port with Alternative Routing-ID Interpretation forwarding
+/// enabled is scanned in full, because there the device number is part of a function number. The
+/// root bus, the bus inside a switch, and a bus behind a conventional bridge are scanned in full.
+/// OpenBSD's `pci_enumerate_bus` and NetBSD's `pci_enumerate_bus1` apply the rule to the same three
+/// port types.
 pub struct Walk<'a, A: ConfigurationAccess + ?Sized> {
     access: &'a mut A,
     /// The exclusive bus bound, already clamped to 256.
@@ -1279,13 +1280,13 @@ const CAPABILITY_ID_PCI_EXPRESS: u8 = 0x10;
 /// Specification, section 7.5.3.16). A version 1 capability has no such register.
 const PCI_EXPRESS_DEVICE_CONTROL_2: u32 = 0x28;
 
-/// Device Control 2 bit 5, Alternative Routing-ID Interpretation (ARI) Forwarding Enable.
+/// Device Control 2 bit 5, Alternative Routing-ID Interpretation Forwarding Enable.
 const ARI_FORWARDING_ENABLE: u32 = 1 << 5;
 
 /// Whether the bus behind `bridge` can hold device 0 alone: its PCI Express capability says it is a
-/// root port (4), a switch's downstream port (6) or a PCI-to-PCI-Express bridge (8), and ARI
-/// forwarding is off. A bridge with no such capability is a conventional one, with 32 devices
-/// behind it.
+/// root port (4), a switch's downstream port (6) or a PCI-to-PCI-Express bridge (8), and
+/// Alternative Routing-ID Interpretation forwarding is off. A bridge with no such capability is a
+/// conventional one, with 32 devices behind it.
 fn leads_to_one_device<A: ConfigurationAccess + ?Sized>(
     bridge: BusDeviceFunction,
     access: &mut A,

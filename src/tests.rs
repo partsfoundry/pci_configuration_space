@@ -1685,7 +1685,7 @@ fn a_switch_behind_a_root_port_has_its_bus_scanned_in_full() {
     assert_eq!(found_on(&[(0, 64, UPSTREAM), (64, 130, ROOT_PORT)], 130), 1);
 }
 
-/// A port that forwards Alternative Routing-ID Interpretation (ARI) function numbers is scanned in
+/// A port that forwards Alternative Routing-ID Interpretation function numbers is scanned in
 /// full, because the device number is the top of a function number there. Only Device Control 2 bit
 /// 5 says so, and a version 1 capability has no such register.
 #[test]
