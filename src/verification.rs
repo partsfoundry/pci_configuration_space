@@ -238,8 +238,7 @@ fn a_bar_size_is_where_the_writable_bits_begin() {
 /// **The capability walk terminates and never panics, even on a cyclic list.** The
 /// access returns arbitrary values, standing in for a device whose capability pointers
 /// form any graph at all; the walk visits at most 64 entries and the iterator yields at
-/// most that many. This is the bounded-walk discipline (the virtqueue chain walk's twin)
-/// proved rather than argued.
+/// most that many. This is the bounded-walk discipline proved rather than argued.
 #[kani::proof]
 #[kani::unwind(66)]
 fn the_capability_walk_terminates_on_any_device() {

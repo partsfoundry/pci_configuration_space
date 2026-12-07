@@ -27,25 +27,26 @@ sentence beside it.
 - `Function::vendor` and `Function::device` are `vendor_id` and `device_id`, and
   `MsiCapability::data` is `message_data_register`, so each name says what it answers: an
   identifier, and the offset of a register rather than the data it holds.
-
-## BUGS
-
-- The template's lag check guards the CI pin, not this file; a change that matters to a user of
-  the crate belongs in a release line here.
 - Sizing a base address register clears the command register's memory and input and output
   decoding bits for the probe and restores the word after it, and writes nothing to the command
-  register when decoding is already off. Linux's `__pci_read_base` and OpenBSD's
-  `obsd_pci_mem_find` do the same, so a function that firmware left enabled never decodes the
-  all-ones value. `COMMAND_INPUT_OUTPUT_SPACE_ENABLE` names the second bit.
+  register when decoding is already off. OpenBSD's `obsd_pci_mem_find` and Linux's
+  `__pci_read_base` do the same, so a function that firmware left enabled never decodes the
+  all-ones value. `COMMAND_INPUT_OUTPUT_SPACE_ENABLE` names bit 0.
 - `capability_entries` yields every entry of a function's capability list, with its offset,
   identifier and first dword, under the same 64-entry bound as the decoded walks. The name is
   provisional.
 - `BusDeviceFunction` implements `Display` (`00:01.0`), `Hash`, `PartialOrd` and `Ord`, and the
   functions that answer a value are `#[must_use]`.
 - The package lists its files (`include`) and names its documentation, so it no longer ships the
-  repository's own configuration, and every public function has an example.
+  repository's own configuration, and the capability, base address register and bridge functions
+  have examples.
 - Every virtio item leaves: `virtual_io_capabilities`, `VirtualIoCapability` and the four
   `VIRTUAL_IO_CAPABILITY_` constants. A caller that decodes the virtio vendor capabilities reads
   them from `capability_entries`, which yields each entry's offset, identifier and first dword,
   and reads the rest through the access. The virtio specification defines the structures, and
   the virtio drivers are where they belong.
+
+## BUGS
+
+- The template's lag check guards the CI pin, not this file; a change that matters to a user of
+  the crate belongs in a release line here.

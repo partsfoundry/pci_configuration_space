@@ -11,7 +11,7 @@
 //! header (PCI Local Bus Specification 3.0, section 6.1): the ids, the command and status
 //! registers, the class code, the base address registers (BAR) that say where its register blocks
 //! live, and the pointer to its capability list. Message-signaled interrupts (MSI and MSI-X) and
-//! the vendor capabilities hang off that list.
+//! the vendor capabilities hang off that list; the crate decodes the first two and walks the rest.
 //!
 //! What the crate refuses to decode: a header of any type but 0 (an endpoint) and 1 (a PCI-to-PCI
 //! bridge) has no BAR registers it knows, a 64-bit BAR in a header's last slot is refused, and a
@@ -247,7 +247,7 @@ pub const BUS_NUMBERS_REGISTER: u32 = 0x18;
 pub const COMMAND_MEMORY_SPACE_ENABLE: u16 = 1 << 1;
 /// Command register bit 0, Input and Output Space Enable (section 6.2.2): the function responds to
 /// port accesses that hit its I/O BAR registers.
-pub const COMMAND_INPUT_OUTPUT_SPACE_ENABLE: u16 = 1;
+pub const COMMAND_INPUT_OUTPUT_SPACE_ENABLE: u16 = 1 << 0;
 /// Command register bit 2, Bus Master Enable (section 6.2.2). Bus mastering is direct memory access (DMA) permission at
 /// the PCI level: without it the function cannot issue a single memory transaction. A caller that
 /// polices where the DMA goes sets this bit last, after its own checks are in place.
@@ -1031,9 +1031,11 @@ const fn states_64_bit_memory(register: u32) -> bool {
 /// a header has are six for an endpoint (type 0) and two for a bridge (type 1). A slot that is the
 /// upper half of a 64-bit BAR is found by reading the registers before it, without a probe, and
 /// answers [`BarSlot::UpperHalf`]. Sizing is the dance PCI Local Bus Specification 3.0, section
-/// 6.2.5.1 prescribes: write all-ones, read back the mask of writable bits, restore the original. Memory and input and output decoding are cleared in the command register
-/// for the probe of each register and restored after it, as Linux and OpenBSD do, so a function
-/// that firmware left enabled never decodes the all-ones value.
+/// 6.2.5.1 prescribes: write all-ones, read back the mask of writable bits, restore the original.
+/// Memory and input and output decoding are cleared in the command register for the probe of each
+/// register and restored after it, as OpenBSD and Linux do, so a function that firmware left
+/// enabled never decodes the all-ones value. The probe does not spare a host bridge or a device in
+/// use: a caller sizes only functions nothing is using.
 ///
 /// An unimplemented BAR reads zero before the probe and zero after the all-ones write, type bits
 /// included: the hardware wires it to zero, and it answers [`BarSlot::Unimplemented`]. Any other
@@ -1225,10 +1227,10 @@ fn probe_bar<A: ConfigurationAccess + ?Sized>(
 
     // Decoding is off while the register holds all ones: a register that reads all ones for a
     // moment would otherwise decode at the top of the address space while the function still
-    // answers (Linux `__pci_read_base` and OpenBSD `obsd_pci_mem_find` do the same). The command
+    // answers (OpenBSD `obsd_pci_mem_find` and Linux `__pci_read_base` do the same). The command
     // word is restored after the last write, and only when it changed.
     let command_before = command(bus_device_function, access);
-    let command_decode_bits = 0b11; // the memory and the input and output decode bits
+    let command_decode_bits = COMMAND_MEMORY_SPACE_ENABLE | COMMAND_INPUT_OUTPUT_SPACE_ENABLE;
     let decoding = command_before & command_decode_bits != 0;
     if decoding {
         write_command(
@@ -1308,8 +1310,9 @@ fn probe_bar<A: ConfigurationAccess + ?Sized>(
 const CAPABILITY_HOPS: usize = 64;
 
 /// **The one walk of a function's capability list** (PCI Local Bus Specification 3.0, section 6.7),
-/// which [`walk`], [`msi_capability`] and [`msix_capability`] share so a
-/// single bound and a single proof cover them.
+/// which [`msi_capability`] and [`msix_capability`] share, and [`walk`] reads for the one
+/// capability it needs, so a single bound covers them. [`capability_entries`] is the same walk as
+/// an iterator, and its proof covers the bound.
 ///
 /// Status bit 4 says a list exists, the pointer at [`CAPABILITIES_POINTER_REGISTER`] gives the first
 /// entry, and each entry starts `{capability_id: u8, next: u8, ...}` with the pointer's low two bits
@@ -1348,7 +1351,7 @@ fn capabilities<A: ConfigurationAccess + ?Sized, T>(
 #[non_exhaustive]
 pub struct CapabilityEntry {
     offset: u32,
-    identifier: u8,
+    id: u8,
     first_dword: u32,
 }
 
@@ -1361,8 +1364,8 @@ impl CapabilityEntry {
 
     /// The capability identifier, the entry's first byte.
     #[must_use]
-    pub const fn identifier(self) -> u8 {
-        self.identifier
+    pub const fn id(self) -> u8 {
+        self.id
     }
 
     /// The entry's first dword: the identifier, the next pointer and the two bytes the capability
@@ -1400,8 +1403,8 @@ impl CapabilityEntry {
 /// let function = BusDeviceFunction::new(0, 2, 0).unwrap();
 /// let mut access = Function;
 /// let mut entries = capability_entries(function, &mut access);
-/// assert_eq!(entries.next().map(|entry| entry.identifier()), Some(0x01));
-/// assert_eq!(entries.next().map(|entry| entry.identifier()), Some(0x10));
+/// assert_eq!(entries.next().map(|entry| entry.id()), Some(0x01));
+/// assert_eq!(entries.next().map(|entry| entry.id()), Some(0x10));
 /// assert!(entries.next().is_none());
 /// ```
 #[must_use = "the iterator reads nothing until it is iterated"]
@@ -1418,7 +1421,6 @@ pub fn capability_entries<A: ConfigurationAccess + ?Sized>(
 }
 
 /// **The iterator [`capability_entries`] returns**. It holds the access for as long as it lives.
-#[derive(Debug)]
 pub struct CapabilityEntries<'a, A: ConfigurationAccess + ?Sized> {
     access: &'a mut A,
     bus_device_function: BusDeviceFunction,
@@ -1454,9 +1456,29 @@ impl<A: ConfigurationAccess + ?Sized> Iterator for CapabilityEntries<'_, A> {
         self.at = Some((head >> 8) & 0xfc);
         Some(CapabilityEntry {
             offset: at,
-            identifier: head as u8,
+            id: head as u8,
             first_dword: head,
         })
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        if self.at == Some(0) {
+            (0, Some(0))
+        } else {
+            (0, Some(CAPABILITY_HOPS - self.hops))
+        }
+    }
+}
+
+impl<A: ConfigurationAccess + ?Sized> core::iter::FusedIterator for CapabilityEntries<'_, A> {}
+
+impl<A: ConfigurationAccess + ?Sized> fmt::Debug for CapabilityEntries<'_, A> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CapabilityEntries")
+            .field("bus_device_function", &self.bus_device_function)
+            .field("at", &self.at)
+            .field("hops", &self.hops)
+            .finish_non_exhaustive()
     }
 }
 
@@ -1693,6 +1715,7 @@ impl MsiCapability {
     /// (`message_address_low`, PCI Local Bus Specification 3.0, section 6.8.1.4) Config-space offset
     /// of the Message Address register's low dword.
     #[doc(alias = "Message Address")]
+    #[must_use]
     pub const fn message_address_low(&self) -> u32 {
         self.capability_offset + 4
     }

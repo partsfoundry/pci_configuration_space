@@ -1730,8 +1730,8 @@ fn capability_entries_yield_every_entry_in_list_order() {
         .collect();
     let offsets: Vec<u32> = entries.iter().map(|entry| entry.offset()).collect();
     assert_eq!(offsets, [0x40, 0x50, 0x70]);
-    assert_eq!(entries[0].identifier(), 0x09);
-    assert_eq!(entries[2].identifier(), 0x11);
+    assert_eq!(entries[0].id(), 0x09);
+    assert_eq!(entries[2].id(), 0x11);
     assert_eq!(entries[0].first_dword() & 0xff, 0x09);
 }
 
@@ -1772,4 +1772,17 @@ fn a_function_prints_in_the_form_lspci_uses_and_orders_by_bus_first() {
     assert!(at(1, 2, 0) < at(1, 2, 1));
     let set: std::collections::HashSet<_> = [at(0, 1, 0), at(0, 1, 0)].into_iter().collect();
     assert_eq!(set.len(), 1);
+}
+
+#[test]
+fn capability_entries_say_how_many_they_can_still_yield() {
+    let mut cfg = FakeCfg::new();
+    let mut entries = capability_entries(at(0, 1, 0), &mut cfg);
+    assert_eq!(entries.size_hint(), (0, Some(64)));
+    assert!(entries.next().is_some());
+    assert_eq!(entries.size_hint(), (0, Some(63)));
+    assert_eq!(entries.by_ref().count(), 2);
+    assert_eq!(entries.size_hint(), (0, Some(0)));
+    assert!(entries.next().is_none());
+    assert!(format!("{entries:?}").starts_with("CapabilityEntries {"));
 }
