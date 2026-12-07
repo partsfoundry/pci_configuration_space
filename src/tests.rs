@@ -143,14 +143,14 @@ impl FakeCfg {
         s.insert((f.0, f.1, f.2, 0x34), 0x40);
         s.insert(
             (f.0, f.1, f.2, 0x40),
-            u32::from_le_bytes([0x09, 0x50, 16, VIRTUAL_IO_CAPABILITY_COMMON]),
+            u32::from_le_bytes([0x09, 0x50, 16, 1]),
         );
         s.insert((f.0, f.1, f.2, 0x44), 4); // bar 4
         s.insert((f.0, f.1, f.2, 0x48), 0x0); // offset
         s.insert((f.0, f.1, f.2, 0x4c), 0x1000); // length
         s.insert(
             (f.0, f.1, f.2, 0x50),
-            u32::from_le_bytes([0x09, 0x70, 20, VIRTUAL_IO_CAPABILITY_NOTIFY]),
+            u32::from_le_bytes([0x09, 0x70, 20, 2]),
         );
         s.insert((f.0, f.1, f.2, 0x54), 4);
         s.insert((f.0, f.1, f.2, 0x58), 0x3000);
@@ -847,40 +847,6 @@ fn a_bar_refusal_prints_its_register() {
     );
 }
 
-/// The capability walk yields the two virtio vendor capabilities with their (bar, offset,
-/// length) and the notify multiplier, and skips the MSI-X capability in the same list.
-#[test]
-fn the_capability_walk_finds_virtual_io_vendor_capabilities_only() {
-    let mut capabilities = Vec::new();
-    virtual_io_capabilities(at(0, 1, 0), &mut FakeCfg::new(), &mut |c| {
-        capabilities.push(c);
-    });
-
-    assert_eq!(
-        capabilities.len(),
-        2,
-        "exactly the two vendor caps, MSI-X skipped"
-    );
-    assert_eq!(
-        capabilities[0].configuration_type,
-        VIRTUAL_IO_CAPABILITY_COMMON
-    );
-    assert_eq!(
-        (
-            capabilities[0].bar,
-            capabilities[0].offset,
-            capabilities[0].length_bytes
-        ),
-        (4, 0, 0x1000)
-    );
-    assert_eq!(
-        capabilities[1].configuration_type,
-        VIRTUAL_IO_CAPABILITY_NOTIFY
-    );
-    assert_eq!((capabilities[1].bar, capabilities[1].offset), (4, 0x3000));
-    assert_eq!(capabilities[1].notify_offset_multiplier, 4);
-}
-
 /// A function whose status register does not advertise a capability list is not walked. The
 /// capability pointer at 0x34 is undefined on such a function, so following it decodes
 /// whatever bytes happen to sit there as a capability chain. This fixture keeps its real
@@ -890,12 +856,8 @@ fn the_capability_walk_finds_virtual_io_vendor_capabilities_only() {
 fn a_function_without_a_capability_list_is_not_walked() {
     let mut cfg = FakeCfg::new();
     cfg.space.insert((0, 1, 0, COMMAND_REGISTER), 0);
-    let mut capabilities = Vec::new();
-    virtual_io_capabilities(at(0, 1, 0), &mut cfg, &mut |c| {
-        capabilities.push(c);
-    });
     assert!(
-        capabilities.is_empty(),
+        capability_entries(at(0, 1, 0), &mut cfg).next().is_none(),
         "walked a list the device does not claim"
     );
 }
@@ -906,12 +868,9 @@ fn a_function_without_a_capability_list_is_not_walked() {
 fn a_cyclic_capability_list_terminates() {
     let mut cfg = FakeCfg::new();
     // Point the second cap's `next` back at the first.
-    cfg.space.insert(
-        (0, 1, 0, 0x50),
-        u32::from_le_bytes([0x09, 0x40, 20, VIRTUAL_IO_CAPABILITY_NOTIFY]),
-    );
-    let mut n = 0;
-    virtual_io_capabilities(at(0, 1, 0), &mut cfg, &mut |_| n += 1);
+    cfg.space
+        .insert((0, 1, 0, 0x50), u32::from_le_bytes([0x09, 0x40, 20, 2]));
+    let n = capability_entries(at(0, 1, 0), &mut cfg).take(100).count();
     assert!(n <= 64, "the walk did not terminate promptly on a cycle");
 }
 
@@ -1318,27 +1277,6 @@ fn the_iterators_describe_themselves() {
     );
 }
 
-/// **A vendor capability shorter than its type needs is skipped, not decoded.** The virtio
-/// specification fixes 16 bytes as the least for any vendor capability and 20 for the notify one;
-/// a function that states less would have its fields read from the next entry's header. Here the
-/// notify capability states 16, and the common one states 12: neither is yielded, and the walk
-/// still reaches the end of the list.
-#[test]
-fn a_vendor_capability_shorter_than_its_type_needs_is_skipped() {
-    let mut configuration = FakeCfg::new();
-    configuration.space.insert(
-        (0, 1, 0, 0x40),
-        u32::from_le_bytes([0x09, 0x50, 12, VIRTUAL_IO_CAPABILITY_COMMON]),
-    );
-    configuration.space.insert(
-        (0, 1, 0, 0x50),
-        u32::from_le_bytes([0x09, 0x70, 16, VIRTUAL_IO_CAPABILITY_NOTIFY]),
-    );
-    let mut seen = 0;
-    virtual_io_capabilities(at(0, 1, 0), &mut configuration, &mut |_| seen += 1);
-    assert_eq!(seen, 0);
-}
-
 /// **The MSI walk ends on a cycle and on a list that never names MSI**, in at most 64 hops, the
 /// same discipline as the other two walks.
 #[test]
@@ -1721,4 +1659,130 @@ fn a_second_bridge_cannot_narrow_a_bus_already_queued() {
         fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
     }
     assert_eq!(walk(&mut Two, 0, 256).count(), 2 + 32);
+}
+
+/// A function that firmware left with decoding enabled keeps it off while a register holds all
+/// ones, and has it back when the probe ends.
+#[test]
+fn sizing_a_register_clears_decoding_for_the_probe_and_restores_it() {
+    struct Recorder {
+        inner: FakeCfg,
+        command_writes: Vec<u32>,
+        decoding_during_all_ones: Vec<bool>,
+    }
+    impl ConfigurationAccess for Recorder {
+        fn read(&mut self, function: BusDeviceFunction, offset: u32) -> u32 {
+            self.inner.read(function, offset)
+        }
+        fn write(&mut self, function: BusDeviceFunction, offset: u32, value: u32) {
+            if offset == COMMAND_REGISTER {
+                self.command_writes.push(value);
+            }
+            if value == u32::MAX && (BAR0_REGISTER..BAR0_REGISTER + 24).contains(&offset) {
+                let command = self.inner.read(function, COMMAND_REGISTER) as u16;
+                self.decoding_during_all_ones.push(
+                    command & (COMMAND_MEMORY_SPACE_ENABLE | COMMAND_INPUT_OUTPUT_SPACE_ENABLE)
+                        != 0,
+                );
+            }
+            self.inner.write(function, offset, value);
+        }
+    }
+    let function = at(0, 1, 0);
+    let mut inner = FakeCfg::new();
+    // Memory and I/O decoding on, bus mastering on, capability list in the status half.
+    inner.space.insert((0, 1, 0, 0x04), (0x0010 << 16) | 0b111);
+    let mut access = Recorder {
+        inner,
+        command_writes: Vec::new(),
+        decoding_during_all_ones: Vec::new(),
+    };
+    let slot = read_bar(function, &mut access, 0).unwrap();
+    assert!(matches!(slot, BarSlot::Bar(_)));
+    assert_eq!(access.command_writes, [0b100, 0b111]);
+    assert_eq!(access.decoding_during_all_ones, [false]);
+    assert_eq!(command(function, &mut access.inner), 0b111);
+}
+
+/// A function with decoding already off sees no command write at all.
+#[test]
+fn sizing_a_register_leaves_the_command_alone_when_decoding_is_off() {
+    struct Counter(FakeCfg, usize);
+    impl ConfigurationAccess for Counter {
+        fn read(&mut self, function: BusDeviceFunction, offset: u32) -> u32 {
+            self.0.read(function, offset)
+        }
+        fn write(&mut self, function: BusDeviceFunction, offset: u32, value: u32) {
+            self.1 += usize::from(offset == COMMAND_REGISTER);
+            self.0.write(function, offset, value);
+        }
+    }
+    let mut access = Counter(FakeCfg::new(), 0);
+    let _ = read_bars(at(0, 1, 0), &mut access).count();
+    assert_eq!(access.1, 0);
+}
+
+#[test]
+fn capability_entries_yield_every_entry_in_list_order() {
+    let mut cfg = FakeCfg::new();
+    let entries: Vec<_> = capability_entries(at(0, 1, 0), &mut cfg)
+        .take(100)
+        .collect();
+    let offsets: Vec<u32> = entries.iter().map(|entry| entry.offset()).collect();
+    assert_eq!(offsets, [0x40, 0x50, 0x70]);
+    assert_eq!(entries[0].id(), 0x09);
+    assert_eq!(entries[2].id(), 0x11);
+    assert_eq!(entries[0].first_dword() & 0xff, 0x09);
+}
+
+#[test]
+fn capability_entries_end_on_a_list_that_points_at_itself() {
+    struct Loop;
+    impl ConfigurationAccess for Loop {
+        fn read(&mut self, _: BusDeviceFunction, offset: u32) -> u32 {
+            match offset {
+                0x04 => 1 << 20,
+                0x34 => 0x40,
+                _ => 0x4000 | 0x05, // identifier 5, next entry 0x40
+            }
+        }
+        fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
+    }
+    assert_eq!(
+        capability_entries(at(0, 1, 0), &mut Loop).take(100).count(),
+        64
+    );
+}
+
+#[test]
+fn capability_entries_are_empty_without_the_status_bit() {
+    let mut cfg = FakeCfg::new();
+    cfg.space.insert((0, 1, 0, 0x04), 0);
+    assert_eq!(
+        capability_entries(at(0, 1, 0), &mut cfg).take(100).count(),
+        0
+    );
+}
+
+#[test]
+fn a_function_prints_in_the_form_lspci_uses_and_orders_by_bus_first() {
+    assert_eq!(at(0, 1, 0).to_string(), "00:01.0");
+    assert_eq!(at(0xab, 31, 7).to_string(), "ab:1f.7");
+    assert!(at(0, 31, 7) < at(1, 0, 0));
+    assert!(at(1, 2, 0) < at(1, 2, 1));
+    let set: std::collections::HashSet<_> = [at(0, 1, 0), at(0, 1, 0)].into_iter().collect();
+    assert_eq!(set.len(), 1);
+}
+
+#[test]
+fn capability_entries_say_how_many_they_can_still_yield() {
+    let mut cfg = FakeCfg::new();
+    let mut entries = capability_entries(at(0, 1, 0), &mut cfg);
+    assert_eq!(entries.size_hint(), (0, Some(64)));
+    assert!(entries.next().is_some());
+    assert_eq!(entries.size_hint(), (0, Some(63)));
+    assert_eq!(entries.by_ref().count(), 2);
+    assert_eq!(entries.size_hint(), (0, Some(0)));
+    assert!(entries.next().is_none());
+    assert!(format!("{entries:?}").starts_with("CapabilityEntries {"));
 }
