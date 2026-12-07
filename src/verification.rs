@@ -411,7 +411,7 @@ fn a_narrow_read_is_its_bytes_of_the_dword() {
     let function = any_function();
     let byte = Register::<u8>::try_new(offset).unwrap();
     assert!(read(function, &mut device, byte) == (value >> shift) as u8);
-    if offset % 2 == 0 {
+    if offset.is_multiple_of(2) {
         let word = Register::<u16>::try_new(offset).unwrap();
         assert!(read(function, &mut device, word) == (value >> shift) as u16);
     }
@@ -441,7 +441,7 @@ fn a_narrow_write_changes_its_own_bytes_alone() {
     assert!((device.value >> shift) as u8 == value as u8);
 
     let mut device = OneDword { at, value: before };
-    if offset % 2 == 0 {
+    if offset.is_multiple_of(2) {
         let word = Register::<u16>::try_new(offset).unwrap();
         write(function, &mut device, word, value);
         let mask = 0xffffu32 << shift;
@@ -453,7 +453,7 @@ fn a_narrow_write_changes_its_own_bytes_alone() {
 /// Every answer [`Register::try_new`] can give for `offset` at width `T`, checked against the
 /// rule: aligned to the width, and ending inside the 4 KiB.
 fn check_the_constructor<T: RegisterWidth>(offset: u32, width: u32) {
-    let aligned = offset % width == 0;
+    let aligned = offset.is_multiple_of(width);
     let inside = offset <= 4096 - width;
     match Register::<T>::try_new(offset) {
         Ok(register) => assert!(aligned && inside && register.offset() == offset),
