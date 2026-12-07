@@ -6,11 +6,14 @@
 //! and 1), in that order, padded with zeros. Every other function, and every offset past 255, reads
 //! `0xffff_ffff`, the answer of a slot nobody occupies. A write stores the value over the dword's
 //! writable bits, and the writable bits of a dword are the bits of the same dword of the next
-//! function's header, so the write-ones probe reads back whatever mask the input chose.
+//! function's header, so the write-ones probe reads back whatever mask the input chose. The
+//! Status half of the command dword is the exception: a one written to a writable bit there clears
+//! it, and a zero keeps it, as the specification's write-one-to-clear bits do.
 //!
 //! The walks must not panic, and each answer must keep the rules the crate states: the walk reports
 //! each function once and never reads a bus at or above the ceiling; `read_bars` writes nothing but
-//! the BAR slots of the header it sizes, restores every one, yields at most six slots, and returns
+//! the BAR slots of the header it sizes and the command dword, whose decode bits it clears for the
+//! probe, restores every one, yields at most six slots, and returns
 //! only power-of-two sizes of at least 16 for memory and 4 for I/O whose end does not overflow;
 //! `read_bar` answers each slot as `read_bars` does and refuses the slot past the last; the capability walks stop within their bound and return
 //! offsets inside the header that are multiples of four.
@@ -21,8 +24,9 @@ use std::collections::HashSet;
 
 use libfuzzer_sys::fuzz_target;
 use pci_configuration_space::{
-    BAR0_REGISTER, BarError, BarSlot, BarSpace, BusDeviceFunction, ConfigurationAccess, Register,
-    capability_entries, msi_capability, msix_capability, read_bar, read_bars, walk,
+    BAR0_REGISTER, BarError, BarSlot, BarSpace, BusDeviceFunction, COMMAND_REGISTER,
+    ConfigurationAccess, Register, capability_entries, msi_capability, msix_capability, read_bar,
+    read_bars, walk,
 };
 
 const BUSES: usize = 4;
@@ -86,7 +90,12 @@ impl ConfigurationAccess for Space {
         }
         let at = page * PAGE_BYTES + (offset as usize & !3);
         let writable = self.dword(((page + 1) % PAGES) * PAGE_BYTES + (offset as usize & !3));
-        let stored = (self.dword(at) & !writable) | (value & writable);
+        let old = self.dword(at);
+        let mut stored = (old & !writable) | (value & writable);
+        if offset & !3 == COMMAND_REGISTER.offset() {
+            // The Status half clears a bit where a one is written, and keeps it where a zero is.
+            stored = (stored & 0xffff) | (old & !(value & writable) & 0xffff_0000);
+        }
         self.bytes[at..at + 4].copy_from_slice(&stored.to_le_bytes());
     }
 }
@@ -136,7 +145,11 @@ fuzz_target!(|data: &[u8]| {
         ));
         for (b, o) in &space.writes {
             assert_eq!(*b, bus_device_function);
-            assert!((BAR0_REGISTER.offset()..BAR0_REGISTER.offset() + 24).contains(o));
+            assert!(
+                *o == COMMAND_REGISTER.offset()
+                    || (BAR0_REGISTER.offset()..BAR0_REGISTER.offset() + 24).contains(o),
+                "read_bars or read_bar wrote outside the command dword and the BAR slots"
+            );
         }
         assert!(
             space.bytes == before,
