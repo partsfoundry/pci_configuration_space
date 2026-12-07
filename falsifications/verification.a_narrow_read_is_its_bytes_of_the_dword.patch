@@ -1,0 +1,22 @@
+Falsifies `pci_configuration_space::verification::a_narrow_read_is_its_bytes_of_the_dword`.
+
+The defect: the derived byte read shifts by the word's place in the dword and not the byte's, as a
+reader who learned the shift from word registers would write it. Every word read and every byte at
+an even offset still comes out right, so the Header Type byte at 0x0e and the Cache Line Size byte
+at 0x0c pass; the Interrupt Pin byte at 0x3d then reads the Interrupt Line byte beside it.
+
+Expected to fail: the harness's assertion that the byte read equals `(value >> shift) as u8`, at
+any odd offset whose two bytes differ.
+
+diff --git a/src/register.rs b/src/register.rs
+--- a/src/register.rs
++++ b/src/register.rs
+@@ -75,7 +75,7 @@
+     /// Read the byte `register`: by default, its byte of the dword that holds it, read with
+     /// [`read32`](Self::read32).
+     fn read8(&mut self, function: BusDeviceFunction, register: Register<u8>) -> u8 {
+-        (self.read32(function, register.dword()) >> register.shift()) as u8
++        (self.read32(function, register.dword()) >> ((register.offset() & 2) * 8)) as u8
+     }
+ 
+     /// Write `value` to the byte `register`: by default, a read of the dword that holds it and a

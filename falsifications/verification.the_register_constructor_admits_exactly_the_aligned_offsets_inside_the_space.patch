@@ -1,0 +1,22 @@
+Falsifies `pci_configuration_space::verification::the_register_constructor_admits_exactly_the_aligned_offsets_inside_the_space`.
+
+The defect: the range check is off by one and admits offset 4096, the first byte past a
+function's configuration space. Every register a header or a capability names is far below it,
+so every fixture passes; a capability-relative offset that reaches 4096 then gives an access into
+the next function's page of the ECAM window.
+
+Expected to fail: the harness's `Ok` arm, which asserts the register ends inside the 4 KiB, at
+offset 4096 for each width.
+
+diff --git a/src/register.rs b/src/register.rs
+--- a/src/register.rs
++++ b/src/register.rs
+@@ -272,7 +272,7 @@
+                 width_bytes: T::BYTES as u8,
+             });
+         }
+-        if offset >= CONFIGURATION_SPACE_BYTES {
++        if offset > CONFIGURATION_SPACE_BYTES {
+             return Err(RegisterError::OutOfRange { offset });
+         }
+         Ok(Register {

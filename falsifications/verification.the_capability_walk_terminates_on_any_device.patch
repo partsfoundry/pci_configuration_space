@@ -14,8 +14,8 @@ patch ever reports something else.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1466,7 +1466,7 @@
-                     & 0xfc
+@@ -1891,7 +1891,7 @@
+                 )
              }
          };
 -        if at == 0 || self.hops >= CAPABILITY_HOPS {

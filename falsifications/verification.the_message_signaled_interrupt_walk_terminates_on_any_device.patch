@@ -9,10 +9,10 @@ Expected to fail: the harness's `assert!(reads <= 66)`, on a device whose list n
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -984,7 +984,7 @@
+@@ -1722,7 +1722,7 @@
          return None;
      }
-     let mut at = access.read(bus_device_function, CAPABILITIES_POINTER_REGISTER) & 0xfc;
+     let mut at = u32::from(read(bus_device_function, access, CAPABILITIES_POINTER_REGISTER) & 0xfc);
 -    for _ in 0..CAPABILITY_HOPS {
 +    for _ in 0..CAPABILITY_HOPS + 1 {
          if at == 0 {

@@ -12,13 +12,13 @@ probes slot 2 as a BAR, and the one-slot read answers it as an upper half.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -979,8 +979,7 @@ pub fn read_bar<A: ConfigurationAccess + ?Sized>(
+@@ -1476,8 +1476,7 @@
      // read from slot 0. At most five reads, and no writes.
      let mut upper_half = false;
      for before in 0..slot {
 -        upper_half = !upper_half
--            && states_64_bit_memory(
-+        upper_half = states_64_bit_memory(
-                 access.read(bus_device_function, BAR0_REGISTER + before as u32 * 4),
-             );
+-            && states_64_bit_memory(access.read32(bus_device_function, bar_register(before as u8)));
++        upper_half = states_64_bit_memory(access.read32(bus_device_function, bar_register(before as u8)));
      }
+     if upper_half {
+         return Ok(BarSlot::UpperHalf);

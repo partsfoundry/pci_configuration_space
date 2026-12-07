@@ -1,5 +1,16 @@
 use super::*;
 
+/// The byte offsets of the header dwords the fixtures fill, as plain numbers a fixture can match
+/// on and store at.
+const VENDOR_ID_DWORD: u32 = VENDOR_ID_REGISTER.offset();
+const COMMAND_DWORD: u32 = COMMAND_REGISTER.offset();
+const CLASS_REVISION_DWORD: u32 = CLASS_REVISION_REGISTER.offset();
+const HEADER_TYPE_DWORD: u32 = HEADER_TYPE_REGISTER.offset() & !3;
+const BAR0_DWORD: u32 = BAR0_REGISTER.offset();
+const BUS_NUMBERS_DWORD: u32 = BUS_NUMBERS_REGISTER.offset();
+const CAPABILITIES_POINTER_DWORD: u32 = CAPABILITIES_POINTER_REGISTER.offset();
+const INTERRUPT_DWORD: u32 = INTERRUPT_PIN_REGISTER.offset() & !3;
+
 /// The virtio vendor id and the modern device ids the fixtures use (virtio 1.2, section 4.1.2):
 /// `0x1040` plus the device type.
 const VIRTUAL_IO_VENDOR: u16 = 0x1af4;
@@ -57,17 +68,18 @@ fn sized_without_refusal<A: ConfigurationAccess + ?Sized>(
 
 /// The byte offset of BAR slot `slot`.
 const fn bar_offset(slot: u32) -> u32 {
-    BAR0_REGISTER + 4 * slot
+    BAR0_DWORD + 4 * slot
 }
 
 /// A device whose reads are a closure and whose writes go nowhere.
 struct Reads<F>(F);
 
 impl<F: FnMut(BusDeviceFunction, u32) -> u32> ConfigurationAccess for Reads<F> {
-    fn read(&mut self, function: BusDeviceFunction, offset: u32) -> u32 {
+    fn read32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
+        let offset = register.offset();
         (self.0)(function, offset)
     }
-    fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
+    fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 }
 
 /// Another access, watched: how many reads it answered, the highest offset read or written, and
@@ -95,18 +107,20 @@ impl<A> Watched<A> {
 }
 
 impl<A: ConfigurationAccess> ConfigurationAccess for Watched<A> {
-    fn read(&mut self, function: BusDeviceFunction, offset: u32) -> u32 {
+    fn read32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
+        let offset = register.offset();
         self.reads += 1;
         self.highest = self.highest.max(offset);
         self.read_past_bus_0 |= function.bus() != 0;
         if function.bus() == 0 {
             self.read_bus_0.get_or_insert(offset);
         }
-        self.inner.read(function, offset)
+        self.inner.read32(function, register)
     }
-    fn write(&mut self, function: BusDeviceFunction, offset: u32, value: u32) {
+    fn write32(&mut self, function: BusDeviceFunction, register: Register<u32>, value: u32) {
+        let offset = register.offset();
         self.highest = self.highest.max(offset);
-        self.inner.write(function, offset, value);
+        self.inner.write32(function, register, value);
     }
 }
 
@@ -127,7 +141,7 @@ impl FakeCfg {
         s.insert((f.0, f.1, f.2, 0x04), (0x0010u32) << 16);
         // header type 0, single-function
         s.insert((f.0, f.1, f.2, 0x0c), 0);
-        // BAR0_REGISTER: 32-bit memory at 0x4000_0000 (assigned), size 0x1000
+        // BAR0_DWORD: 32-bit memory at 0x4000_0000 (assigned), size 0x1000
         s.insert((f.0, f.1, f.2, 0x10), 0x4000_0000);
         // BAR4: 64-bit memory, unassigned (base 0), size 0x4000
         s.insert((f.0, f.1, f.2, 0x20), 0b100);
@@ -202,7 +216,8 @@ impl FakeCfg {
 }
 
 impl ConfigurationAccess for FakeCfg {
-    fn read(&mut self, function: BusDeviceFunction, offset: u32) -> u32 {
+    fn read32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
+        let offset = register.offset();
         // Empty slots float high: all-ones, the hardware's "nobody home".
         *self
             .space
@@ -211,7 +226,8 @@ impl ConfigurationAccess for FakeCfg {
     }
 
     /// BAR writes emulate the size probe: all-ones writes read back as the size mask.
-    fn write(&mut self, function: BusDeviceFunction, offset: u32, v: u32) {
+    fn write32(&mut self, function: BusDeviceFunction, register: Register<u32>, v: u32) {
+        let offset = register.offset();
         let key = Self::key(function, offset);
         if !self.space.contains_key(&key) {
             return;
@@ -219,11 +235,11 @@ impl ConfigurationAccess for FakeCfg {
         // Keyed on the device too: 00:01 and 00:03 both have a BAR at 0x10 and they are
         // different sizes.
         let v = match (function.device(), offset & !3) {
-            (1, 0x10) if v == u32::MAX => !(0x1000u32 - 1), // BAR0_REGISTER: size 0x1000
+            (1, 0x10) if v == u32::MAX => !(0x1000u32 - 1), // BAR0_DWORD: size 0x1000
             (1, 0x20) if v == u32::MAX => (!(0x4000u32 - 1)) | 0b100, // BAR4 low: size 0x4000, keep type bits
             (1, 0x24) if v == u32::MAX => u32::MAX, // BAR4 high: all bits writable
-            (3, 0x10) if v == u32::MAX => (!(0x2000u32 - 1)) | 0b100, // BAR0_REGISTER low: size 0x2000
-            (3, 0x14) if v == u32::MAX => u32::MAX,                   // BAR0_REGISTER high
+            (3, 0x10) if v == u32::MAX => (!(0x2000u32 - 1)) | 0b100, // BAR0_DWORD low: size 0x2000
+            (3, 0x14) if v == u32::MAX => u32::MAX, // BAR0_DWORD high
             // Every other BAR is unimplemented: wired to zero, it ignores the probe.
             (_, 0x10..=0x24) if v == u32::MAX => 0,
             _ => v,
@@ -335,9 +351,9 @@ impl BridgedCfg {
     fn function(&mut self, function: (u8, u8, u8), ids: u32, class: u32, header: u32) {
         let (bus, device, function) = function;
         self.space
-            .insert((bus, device, function, VENDOR_ID_REGISTER), ids);
+            .insert((bus, device, function, VENDOR_ID_DWORD), ids);
         self.space
-            .insert((bus, device, function, CLASS_REVISION_REGISTER), class << 8);
+            .insert((bus, device, function, CLASS_REVISION_DWORD), class << 8);
         self.space
             .insert((bus, device, function, HEADER_TYPE_DWORD), header << 16);
     }
@@ -351,7 +367,7 @@ impl BridgedCfg {
         // primary 0, secondary 1, subordinate 2: the subtree is buses 1 and 2, and only bus 1
         // has anything on it, which is the ordinary shape (firmware leaves headroom).
         cfg.space
-            .insert((0, 0x1d, 0, BUS_NUMBERS_REGISTER), 0x00_02_01_00);
+            .insert((0, 0x1d, 0, BUS_NUMBERS_DWORD), 0x00_02_01_00);
         cfg.function(
             (1, 0, 0),
             0x51b2_1344,
@@ -363,7 +379,8 @@ impl BridgedCfg {
 }
 
 impl ConfigurationAccess for BridgedCfg {
-    fn read(&mut self, function: BusDeviceFunction, offset: u32) -> u32 {
+    fn read32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
+        let offset = register.offset();
         *self
             .space
             .get(&(
@@ -374,7 +391,7 @@ impl ConfigurationAccess for BridgedCfg {
             ))
             .unwrap_or(&u32::MAX)
     }
-    fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
+    fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 }
 
 /// **The walk follows a root port onto the bus behind it and finds the controller there.**
@@ -456,11 +473,11 @@ fn a_cycle_in_the_bus_numbering_terminates() {
     // 01:01.0: a bridge whose secondary bus is 1, the bus it is itself on.
     cfg.function((1, 1, 0), 0xdead_beef, 0x06_04_00, 0x01);
     cfg.space
-        .insert((1, 1, 0, BUS_NUMBERS_REGISTER), 0x00_01_01_00);
+        .insert((1, 1, 0, BUS_NUMBERS_DWORD), 0x00_01_01_00);
     // 01:02.0: a bridge pointing back at bus 0, the root.
     cfg.function((1, 2, 0), 0xdead_beee, 0x06_04_00, 0x01);
     cfg.space
-        .insert((1, 2, 0, BUS_NUMBERS_REGISTER), 0x00_02_00_01);
+        .insert((1, 2, 0, BUS_NUMBERS_DWORD), 0x00_02_00_01);
 
     let mut n = 0usize;
     n += walk(&mut cfg, 0, 256).count();
@@ -475,7 +492,7 @@ fn a_cycle_in_the_bus_numbering_terminates() {
 #[test]
 fn an_unconfigured_bridge_states_no_subtree() {
     let mut cfg = BridgedCfg::new();
-    cfg.space.insert((0, 0x1d, 0, BUS_NUMBERS_REGISTER), 0);
+    cfg.space.insert((0, 0x1d, 0, BUS_NUMBERS_DWORD), 0);
     let mut found = Vec::new();
     found.extend(walk(&mut cfg, 0, 256));
     assert_eq!(found.len(), 2, "nothing behind an unconfigured bridge");
@@ -529,8 +546,8 @@ fn bars_are_sized_and_restored() {
     );
 
     // Restored: originals read back, not the probe's all-ones.
-    assert_eq!(cfg.read(function, 0x10), 0x4000_0000);
-    assert_eq!(cfg.read(function, 0x20), 0b100);
+    assert_eq!(cfg.read32(function, Register::new(0x10)), 0x4000_0000);
+    assert_eq!(cfg.read32(function, Register::new(0x20)), 0b100);
 }
 
 /// A 64-bit BAR in the *first* slot: the base is assembled from both halves, the upper half
@@ -557,7 +574,7 @@ fn a_64_bit_bar_in_the_first_slot_keeps_its_high_half() {
     );
 }
 
-/// A device answering the BAR probe from a table: `BAR0_REGISTER + 4 * slot` holds `(value, mask)`, and an
+/// A device answering the BAR probe from a table: `BAR0_DWORD + 4 * slot` holds `(value, mask)`, and an
 /// all-ones write to a slot reads back its mask until the next write restores a value. The header
 /// type dword reads `header_type << 16`, and any other register reads zero.
 struct ProbeTable {
@@ -580,9 +597,9 @@ impl ProbeTable {
     }
 
     fn slot(offset: u32) -> Option<usize> {
-        (BAR0_REGISTER..bar_offset(6))
+        (BAR0_DWORD..bar_offset(6))
             .contains(&offset)
-            .then(|| ((offset - BAR0_REGISTER) / 4) as usize)
+            .then(|| ((offset - BAR0_DWORD) / 4) as usize)
     }
 
     /// Run `read_bars` over this table, returning the BAR registers and every refusal it reported.
@@ -592,7 +609,8 @@ impl ProbeTable {
 }
 
 impl ConfigurationAccess for ProbeTable {
-    fn read(&mut self, _: BusDeviceFunction, offset: u32) -> u32 {
+    fn read32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+        let offset = register.offset();
         self.highest = self.highest.max(offset);
         if offset == HEADER_TYPE_DWORD {
             return u32::from(self.header_type) << 16;
@@ -604,7 +622,8 @@ impl ConfigurationAccess for ProbeTable {
         }
     }
 
-    fn write(&mut self, _: BusDeviceFunction, offset: u32, v: u32) {
+    fn write32(&mut self, _: BusDeviceFunction, register: Register<u32>, v: u32) {
+        let offset = register.offset();
         self.highest = self.highest.max(offset);
         self.writes += 1;
         if let Some(i) = Self::slot(offset) {
@@ -855,7 +874,7 @@ fn a_bar_refusal_prints_its_register() {
 #[test]
 fn a_function_without_a_capability_list_is_not_walked() {
     let mut cfg = FakeCfg::new();
-    cfg.space.insert((0, 1, 0, COMMAND_REGISTER), 0);
+    cfg.space.insert((0, 1, 0, COMMAND_DWORD), 0);
     assert!(
         capability_entries(at(0, 1, 0), &mut cfg).next().is_none(),
         "walked a list the device does not claim"
@@ -966,14 +985,17 @@ fn the_command_bits_are_the_specified_positions() {
 fn a_command_write_carries_zeros_in_the_status_half() {
     let mut cfg = FakeCfg::new();
     let function = at(0, 1, 0);
-    cfg.space.insert((0, 1, 0, COMMAND_REGISTER), 0xf910_0002);
+    cfg.space.insert((0, 1, 0, COMMAND_DWORD), 0xf910_0002);
     assert_eq!(command(function, &mut cfg), COMMAND_MEMORY_SPACE_ENABLE);
     write_command(
         function,
         &mut cfg,
         COMMAND_MEMORY_SPACE_ENABLE | COMMAND_BUS_MASTER_ENABLE,
     );
-    assert_eq!(cfg.read(function, COMMAND_REGISTER), 0x0000_0006);
+    assert_eq!(
+        cfg.read32(function, Register::new(COMMAND_DWORD)),
+        0x0000_0006
+    );
 }
 
 /// **The MSI-X capability decodes, and the table size is the field plus one.** The fake's
@@ -1018,8 +1040,8 @@ fn an_msix_bar_index_above_five_is_refused() {
         msix_capability(
             at(0, 1, 0),
             &mut Reads(move |_, offset| match offset {
-                COMMAND_REGISTER => u32::from(STATUS_CAPABILITIES_LIST) << 16,
-                CAPABILITIES_POINTER_REGISTER => 0x40,
+                COMMAND_DWORD => u32::from(STATUS_CAPABILITIES_LIST) << 16,
+                CAPABILITIES_POINTER_DWORD => 0x40,
                 0x40 => u32::from(CAPABILITY_ID_MSIX),
                 0x44 => 0x2000 | table,
                 0x48 => 0x2800 | pending,
@@ -1067,8 +1089,8 @@ fn an_msix_bar_index_above_five_is_refused() {
 fn an_msi_only_function_decodes_and_places_its_data_by_width() {
     let function = at(0, 20, 0);
     let mut read = Reads(|_: BusDeviceFunction, o: u32| match o {
-        COMMAND_REGISTER => u32::from(STATUS_CAPABILITIES_LIST) << 16,
-        CAPABILITIES_POINTER_REGISTER => 0x70,
+        COMMAND_DWORD => u32::from(STATUS_CAPABILITIES_LIST) << 16,
+        CAPABILITIES_POINTER_DWORD => 0x70,
         0x70 => 0x01 | 0x80 << 8, // power management, next 0x80
         0x80 => u32::from(CAPABILITY_ID_MSI) | u32::from(MSI_64_BIT | 0x6) << 16, // 64-bit, eight vectors
         _ => 0,
@@ -1083,7 +1105,10 @@ fn an_msi_only_function_decodes_and_places_its_data_by_width() {
     );
     assert_eq!((msi.capability_offset(), msi.is_64_bit()), (0x80, true));
     assert_eq!(
-        (msi.message_address_low(), msi.message_data_register()),
+        (
+            msi.message_address_low().offset(),
+            msi.message_data_register().offset()
+        ),
         (0x84, 0x8c)
     );
     assert_eq!(msix_capability(function, &mut read), Ok(None));
@@ -1091,18 +1116,18 @@ fn an_msi_only_function_decodes_and_places_its_data_by_width() {
         capability_offset: 0x50,
         is_64_bit: false,
     };
-    assert_eq!(narrow.message_data_register(), 0x58);
+    assert_eq!(narrow.message_data_register().offset(), 0x58);
     // A 32-bit MSI capability says so, and a function whose status has no capability list
     // is not walked even when its pointer byte happens to lead to one.
     let mut read32 = Reads(|_: BusDeviceFunction, o: u32| match o {
-        COMMAND_REGISTER => u32::from(STATUS_CAPABILITIES_LIST) << 16,
-        CAPABILITIES_POINTER_REGISTER => 0x50,
+        COMMAND_DWORD => u32::from(STATUS_CAPABILITIES_LIST) << 16,
+        CAPABILITIES_POINTER_DWORD => 0x50,
         0x50 => u32::from(CAPABILITY_ID_MSI),
         _ => 0,
     });
     assert_eq!(msi_capability(function, &mut read32), Some(narrow));
     let mut unlisted = Reads(|_: BusDeviceFunction, o: u32| match o {
-        CAPABILITIES_POINTER_REGISTER => 0x50,
+        CAPABILITIES_POINTER_DWORD => 0x50,
         0x50 => u32::from(CAPABILITY_ID_MSI),
         _ => 0,
     });
@@ -1119,7 +1144,7 @@ fn the_message_control_word_is_read_and_written_in_place() {
     let msix = msix_capability(function, &mut cfg).unwrap().unwrap();
     assert_eq!(msix.message_control(function, &mut cfg), 0x0002);
     msix.write_message_control(function, &mut cfg, MSIX_ENABLE | 0x0002);
-    assert_eq!(cfg.read(function, 0x70), 0x8002_0011);
+    assert_eq!(cfg.read32(function, Register::new(0x70)), 0x8002_0011);
     assert_eq!(
         msix.message_control(function, &mut cfg),
         MSIX_ENABLE | 0x0002
@@ -1132,7 +1157,7 @@ fn the_message_control_word_is_read_and_written_in_place() {
     let msi = msi_capability(function, &mut cfg).unwrap();
     assert!(msi.is_64_bit());
     msi.write_message_control(function, &mut cfg, MSI_64_BIT | MSI_ENABLE);
-    assert_eq!(cfg.read(function, 0x70), 0x0081_0005);
+    assert_eq!(cfg.read32(function, Register::new(0x70)), 0x0081_0005);
     assert_eq!(
         msi.message_control(function, &mut cfg),
         MSI_64_BIT | MSI_ENABLE
@@ -1152,9 +1177,9 @@ fn a_function_without_a_capability_list_declares_no_msix() {
 #[test]
 fn a_cyclic_capability_list_terminates_instead_of_hanging() {
     let mut device = Watched::new(Reads(|_, off| match off {
-        COMMAND_REGISTER => 0x0010 << 16,      // capability list present
-        CAPABILITIES_POINTER_REGISTER => 0x40, // first entry at 0x40
-        0x40 => 0x0000_4009,                   // a vendor cap whose `next` points back at 0x40
+        COMMAND_DWORD => 0x0010 << 16,      // capability list present
+        CAPABILITIES_POINTER_DWORD => 0x40, // first entry at 0x40
+        0x40 => 0x0000_4009,                // a vendor cap whose `next` points back at 0x40
         _ => 0,
     }));
     assert_eq!(msix_capability(at(0, 4, 0), &mut device), Ok(None));
@@ -1169,8 +1194,8 @@ fn a_status_without_the_list_bit_hides_a_capability_that_is_there() {
         Reads(move |_: BusDeviceFunction, off: u32| -> u32 {
             match off {
                 // Status bit 3 (an interrupt is pending) is set; bit 4 is the list.
-                COMMAND_REGISTER => (if present { 0x0018u32 } else { 0x0008 }) << 16,
-                CAPABILITIES_POINTER_REGISTER => 0x40,
+                COMMAND_DWORD => (if present { 0x0018u32 } else { 0x0008 }) << 16,
+                CAPABILITIES_POINTER_DWORD => 0x40,
                 0x40 => 0x0001_0011, // MSI-X, control 1, no next
                 _ => 0,
             }
@@ -1234,19 +1259,20 @@ struct FifthSlotOnly {
 }
 
 impl ConfigurationAccess for FifthSlotOnly {
-    fn read(&mut self, function: BusDeviceFunction, offset: u32) -> u32 {
+    fn read32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
+        let offset = register.offset();
         self.reads += 1;
         assert!(
             self.reads < 1000,
             "the walk is reading the same slots again"
         );
         match (function == at(0, 5, 0), offset) {
-            (true, VENDOR_ID_REGISTER) => 0x1042_1af4,
-            (false, VENDOR_ID_REGISTER) => 0xffff_ffff,
+            (true, VENDOR_ID_DWORD) => 0x1042_1af4,
+            (false, VENDOR_ID_DWORD) => 0xffff_ffff,
             _ => 0,
         }
     }
-    fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
+    fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 }
 
 /// **An empty slot costs one read and the walk moves past it**: five empty devices before the
@@ -1282,8 +1308,8 @@ fn the_iterators_describe_themselves() {
 #[test]
 fn the_message_signaled_interrupt_walk_ends_on_a_cyclic_list() {
     let mut cyclic = Watched::new(Reads(|_: BusDeviceFunction, o: u32| match o {
-        COMMAND_REGISTER => u32::from(STATUS_CAPABILITIES_LIST) << 16,
-        CAPABILITIES_POINTER_REGISTER => 0x50,
+        COMMAND_DWORD => u32::from(STATUS_CAPABILITIES_LIST) << 16,
+        CAPABILITIES_POINTER_DWORD => 0x50,
         0x50 => 0x01 | 0x50 << 8, // power management whose next is itself
         _ => 0,
     }));
@@ -1369,7 +1395,7 @@ fn a_bridge_naming_a_lower_bus_is_not_entered() {
     cfg.function((5, 0, 0), 0xa334_8086, 0x06_04_00, 0x01);
     // primary 5, secondary 3, subordinate 3.
     cfg.space
-        .insert((5, 0, 0, BUS_NUMBERS_REGISTER), 0x00_03_03_05);
+        .insert((5, 0, 0, BUS_NUMBERS_DWORD), 0x00_03_03_05);
     let found: Vec<_> = walk(&mut cfg, 5, 6).collect();
     assert_eq!(found.len(), 1, "only the bridge on bus 5: {found:?}");
     assert_eq!(found[0].bridge().unwrap().secondary(), 3);
@@ -1558,8 +1584,8 @@ fn answers_every_device_number(ports: &'static [Port], leaf: u8) -> impl Configu
         }
         if function.bus() == leaf {
             return match offset {
-                VENDOR_ID_REGISTER => 0x5009_15b7,
-                CLASS_REVISION_REGISTER => CLASS_NON_VOLATILE_MEMORY_EXPRESS << 8,
+                VENDOR_ID_DWORD => 0x5009_15b7,
+                CLASS_REVISION_DWORD => CLASS_NON_VOLATILE_MEMORY_EXPRESS << 8,
                 _ => 0,
             };
         }
@@ -1571,13 +1597,13 @@ fn answers_every_device_number(ports: &'static [Port], leaf: u8) -> impl Configu
             return u32::MAX;
         }
         match (offset, capability) {
-            (VENDOR_ID_REGISTER, _) => 0x1111_1556,
-            (CLASS_REVISION_REGISTER, _) => 0x06_04_00 << 8,
+            (VENDOR_ID_DWORD, _) => 0x1111_1556,
+            (CLASS_REVISION_DWORD, _) => 0x06_04_00 << 8,
             (HEADER_TYPE_DWORD, _) => u32::from(HEADER_TYPE_BRIDGE) << 16,
-            (BUS_NUMBERS_REGISTER, _) => u32::from(*secondary) << 8 | u32::from(*bus),
-            (COMMAND_REGISTER, Some(_)) => 0x0010_0000,
+            (BUS_NUMBERS_DWORD, _) => u32::from(*secondary) << 8 | u32::from(*bus),
+            (COMMAND_DWORD, Some(_)) => 0x0010_0000,
             // The power management capability comes first, so the list is walked, not peeked at.
-            (CAPABILITIES_POINTER_REGISTER, Some(_)) => 0x40,
+            (CAPABILITIES_POINTER_DWORD, Some(_)) => 0x40,
             (0x40, Some(_)) => 0x5001,
             (0x50, Some((head, _))) => *head,
             (0x78, Some((_, control))) => *control,
@@ -1639,24 +1665,25 @@ fn a_port_that_forwards_ari_functions_is_scanned_in_full() {
 fn a_second_bridge_cannot_narrow_a_bus_already_queued() {
     struct Two;
     impl ConfigurationAccess for Two {
-        fn read(&mut self, function: BusDeviceFunction, offset: u32) -> u32 {
+        fn read32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
+            let offset = register.offset();
             match (
                 function.bus(),
                 function.device(),
                 function.function(),
                 offset,
             ) {
-                (0, 0 | 1, 0, VENDOR_ID_REGISTER) | (1, _, 0, VENDOR_ID_REGISTER) => 0x1111_1556,
+                (0, 0 | 1, 0, VENDOR_ID_DWORD) | (1, _, 0, VENDOR_ID_DWORD) => 0x1111_1556,
                 (0, 0 | 1, 0, HEADER_TYPE_DWORD) => u32::from(HEADER_TYPE_BRIDGE) << 16,
-                (0, 0 | 1, 0, BUS_NUMBERS_REGISTER) => 0x0001_0100,
-                (0, 1, 0, COMMAND_REGISTER) => 0x0010_0000,
-                (0, 1, 0, CAPABILITIES_POINTER_REGISTER) => 0x40,
+                (0, 0 | 1, 0, BUS_NUMBERS_DWORD) => 0x0001_0100,
+                (0, 1, 0, COMMAND_DWORD) => 0x0010_0000,
+                (0, 1, 0, CAPABILITIES_POINTER_DWORD) => 0x40,
                 (0, 1, 0, 0x40) => 0x0042_0010,
                 (0, 0 | 1, 0, _) | (1, _, 0, _) => 0,
                 _ => u32::MAX,
             }
         }
-        fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
+        fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
     }
     assert_eq!(walk(&mut Two, 0, 256).count(), 2 + 32);
 }
@@ -1671,21 +1698,22 @@ fn sizing_a_register_clears_decoding_for_the_probe_and_restores_it() {
         decoding_during_all_ones: Vec<bool>,
     }
     impl ConfigurationAccess for Recorder {
-        fn read(&mut self, function: BusDeviceFunction, offset: u32) -> u32 {
-            self.inner.read(function, offset)
+        fn read32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
+            self.inner.read32(function, register)
         }
-        fn write(&mut self, function: BusDeviceFunction, offset: u32, value: u32) {
-            if offset == COMMAND_REGISTER {
+        fn write32(&mut self, function: BusDeviceFunction, register: Register<u32>, value: u32) {
+            let offset = register.offset();
+            if offset == COMMAND_DWORD {
                 self.command_writes.push(value);
             }
-            if value == u32::MAX && (BAR0_REGISTER..BAR0_REGISTER + 24).contains(&offset) {
-                let command = self.inner.read(function, COMMAND_REGISTER) as u16;
+            if value == u32::MAX && (BAR0_DWORD..BAR0_DWORD + 24).contains(&offset) {
+                let command = self.inner.read32(function, Register::new(COMMAND_DWORD)) as u16;
                 self.decoding_during_all_ones.push(
                     command & (COMMAND_MEMORY_SPACE_ENABLE | COMMAND_INPUT_OUTPUT_SPACE_ENABLE)
                         != 0,
                 );
             }
-            self.inner.write(function, offset, value);
+            self.inner.write32(function, register, value);
         }
     }
     let function = at(0, 1, 0);
@@ -1709,12 +1737,13 @@ fn sizing_a_register_clears_decoding_for_the_probe_and_restores_it() {
 fn sizing_a_register_leaves_the_command_alone_when_decoding_is_off() {
     struct Counter(FakeCfg, usize);
     impl ConfigurationAccess for Counter {
-        fn read(&mut self, function: BusDeviceFunction, offset: u32) -> u32 {
-            self.0.read(function, offset)
+        fn read32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
+            self.0.read32(function, register)
         }
-        fn write(&mut self, function: BusDeviceFunction, offset: u32, value: u32) {
-            self.1 += usize::from(offset == COMMAND_REGISTER);
-            self.0.write(function, offset, value);
+        fn write32(&mut self, function: BusDeviceFunction, register: Register<u32>, value: u32) {
+            let offset = register.offset();
+            self.1 += usize::from(offset == COMMAND_DWORD);
+            self.0.write32(function, register, value);
         }
     }
     let mut access = Counter(FakeCfg::new(), 0);
@@ -1739,14 +1768,15 @@ fn capability_entries_yield_every_entry_in_list_order() {
 fn capability_entries_end_on_a_list_that_points_at_itself() {
     struct Loop;
     impl ConfigurationAccess for Loop {
-        fn read(&mut self, _: BusDeviceFunction, offset: u32) -> u32 {
+        fn read32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+            let offset = register.offset();
             match offset {
                 0x04 => 1 << 20,
                 0x34 => 0x40,
                 _ => 0x4000 | 0x05, // identifier 5, next entry 0x40
             }
         }
-        fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
+        fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
     }
     assert_eq!(
         capability_entries(at(0, 1, 0), &mut Loop).take(100).count(),
@@ -1785,4 +1815,28 @@ fn capability_entries_say_how_many_they_can_still_yield() {
     assert_eq!(entries.size_hint(), (0, Some(0)));
     assert!(entries.next().is_none());
     assert!(format!("{entries:?}").starts_with("CapabilityEntries {"));
+}
+
+#[test]
+fn a_route_swizzles_at_every_step_below_the_root_bus_and_not_at_the_root() {
+    assert_eq!(InterruptPin::A.route_to_host_bridge([]), None);
+    let on_root = at(0, 5, 0);
+    assert_eq!(
+        InterruptPin::D.route_to_host_bridge([on_root]),
+        Some((InterruptPin::D, on_root))
+    );
+    // Device 1 behind device 2 behind device 7 on the root bus: pin A turns by 1 and then by 2,
+    // and the root bus's own device number 7 turns nothing.
+    let route = [at(3, 1, 0), at(2, 2, 0), at(0, 7, 0)];
+    assert_eq!(
+        InterruptPin::A.route_to_host_bridge(route),
+        Some((InterruptPin::D, at(0, 7, 0)))
+    );
+    assert_eq!(
+        InterruptPin::A.route_to_host_bridge(route.iter().copied()),
+        Some((
+            InterruptPin::A.swizzle(route[0]).swizzle(route[1]),
+            route[2]
+        ))
+    );
 }
