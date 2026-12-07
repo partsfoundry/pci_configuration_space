@@ -79,7 +79,7 @@ dependencies = [
 
 [[package]]
 name = "pci_configuration_space"
-version = "0.1.0"
+version = "0.1.0-pre.1"
 
 [[package]]
 name = "r-efi"
