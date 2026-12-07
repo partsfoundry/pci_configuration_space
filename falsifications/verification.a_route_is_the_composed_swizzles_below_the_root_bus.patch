@@ -1,0 +1,22 @@
+Falsifies `pci_configuration_space::verification::a_route_is_the_composed_swizzles_below_the_root_bus`.
+
+The defect: the route also swizzles at the root-bus function, as if the host bridge were one
+more bridge. On a board whose slots are all device 0 of their root bus, or device 4 or 8, the
+extra turn is by a multiple of four and changes nothing, so a fixture built on such a board
+passes; on any other slot the pin comes out turned once too often, and the interrupt lands on a
+neighbor's line.
+
+Expected to fail: the harness's `answer == Some((composed, path[length - 1]))`, for any chain
+whose last device number is not a multiple of four.
+
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -417,6 +417,7 @@
+             pin = pin.swizzle(at);
+             at = above;
+         }
++        let pin = pin.swizzle(at);
+         Some((pin, at))
+     }
+ }

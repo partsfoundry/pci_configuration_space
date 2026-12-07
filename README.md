@@ -52,12 +52,13 @@ assert_eq!(found[0].bus_device_function().ecam_offset(), 1 << 15);
 
 ## What is proven
 
-Sixteen Kani harnesses (`cargo kani`) cover every input.
+Seventeen Kani harnesses (`cargo kani`) cover every input.
 
 - The ECAM offset stays inside the 256-bus window, and `BusDeviceFunction::new` admits exactly the
   device and function numbers that fit their fields.
 - The interrupt pin register reads as a pin, as no pin, or as a refusal, and the swizzle is a
-  rotation of the four pins.
+  rotation of the four pins. The route to the host bridge is that swizzle composed at every step
+  below the root bus.
 - `read_bars` is total, yields at most six slots, and every register it returns has a power-of-two
   size and an end that does not overflow. `read_bar` answers each slot as `read_bars` does.
 - A size is exactly the boundary between the bits a device ignores and the bits it decodes.
@@ -101,7 +102,10 @@ ran over twelve CPU-minutes without finishing, so the crate does not keep it.
 - `header_type`, `is_multifunction`, `command`, `write_command` and `interrupt_pin`: the header
   registers a driver reads or sets before it uses a function.
 - `InterruptPin::swizzle`: the rotation each bridge applies to a pin, so a caller maps a function's
-  pin to its slot's pin on the bus above.
+  pin to its slot's pin on the bus above. `InterruptPin::route_to_host_bridge` composes it over
+  the chain of functions from the device up to the root bus, which the caller supplies, and
+  answers the pin and the slot at the host bridge. The board's map from those two to an
+  interrupt number stays with the caller.
 - `read_bar` and `read_bars`: the memory and I/O base address registers of a header, one slot or
   an iterator over every slot, sized by the write-all-ones probe and restored afterwards. Each slot
   answers a sized `Bar`, the upper half of the 64-bit BAR before it, or an unimplemented register.
@@ -141,7 +145,7 @@ cargo kani setup
 cargo kani
 ```
 
-`cargo kani` runs the sixteen harnesses one after another in about two minutes; the slowest takes about
+`cargo kani` runs the seventeen harnesses one after another in about two minutes; the slowest takes about
 one of them. The harnesses are all in the `verification` module, and `cargo kani list` shows them:
 
 - `ecam_offset_stays_inside_the_window`
@@ -159,13 +163,14 @@ one of them. The harnesses are all in the `verification` module, and `cargo kani
 - `a_fresh_bus_queue_holds_the_root_and_nothing_else`
 - `a_narrow_read_is_its_bytes_of_the_dword`
 - `a_narrow_write_changes_its_own_bytes_alone`
+- `a_route_is_the_composed_swizzles_below_the_root_bus`
 - `the_register_constructor_admits_exactly_the_aligned_offsets_inside_the_space`
 
 Name one as `verification::<name>` with `--harness`. To run harnesses in parallel, Kani wants both flags,
 `cargo kani -j 3 --output-format=terse`, and refuses `-j` alone. A passing run ends:
 
 ```text
-Complete - 16 successfully verified harnesses, 0 failures, 16 total.
+Complete - 17 successfully verified harnesses, 0 failures, 17 total.
 ```
 
 Above that line it also prints two warnings, `use of an unstable feature` and `Found the following unsupported
@@ -201,6 +206,10 @@ cd fuzz && cargo +nightly fuzz run pci_configuration_space_walks -- -max_total_t
 
 - `InterruptPin::swizzle` is the standard rotation across one bridge. A board with its own routing
   needs the device tree's `interrupt-map`, which this crate does not read.
+- `InterruptPin::swizzle` and `route_to_host_bridge` turn a pin by the device number on every
+  bus. Behind a port with Alternative Routing-ID Interpretation forwarding enabled, Linux's
+  `pci_swizzle_interrupt_pin` turns it by 0, since the device number there is part of a function
+  number; this crate does not know which buses those are.
 - `walk` scans the bus behind a port with Alternative Routing-ID Interpretation forwarding enabled
   as 32 devices of 8 functions, so it misses functions above 7 in any group of eight whose first
   function is absent.

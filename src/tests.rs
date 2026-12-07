@@ -1816,3 +1816,27 @@ fn capability_entries_say_how_many_they_can_still_yield() {
     assert!(entries.next().is_none());
     assert!(format!("{entries:?}").starts_with("CapabilityEntries {"));
 }
+
+#[test]
+fn a_route_swizzles_at_every_step_below_the_root_bus_and_not_at_the_root() {
+    assert_eq!(InterruptPin::A.route_to_host_bridge([]), None);
+    let on_root = at(0, 5, 0);
+    assert_eq!(
+        InterruptPin::D.route_to_host_bridge([on_root]),
+        Some((InterruptPin::D, on_root))
+    );
+    // Device 1 behind device 2 behind device 7 on the root bus: pin A turns by 1 and then by 2,
+    // and the root bus's own device number 7 turns nothing.
+    let route = [at(3, 1, 0), at(2, 2, 0), at(0, 7, 0)];
+    assert_eq!(
+        InterruptPin::A.route_to_host_bridge(route),
+        Some((InterruptPin::D, at(0, 7, 0)))
+    );
+    assert_eq!(
+        InterruptPin::A.route_to_host_bridge(route.iter().copied()),
+        Some((
+            InterruptPin::A.swizzle(route[0]).swizzle(route[1]),
+            route[2]
+        ))
+    );
+}

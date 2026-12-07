@@ -57,11 +57,16 @@ sentence beside it.
 - `MsiCapability` and `MsixCapability` gain `message_control_register`. `message_address_low` and
   `message_data_register` return registers, the data register a word as FreeBSD and Linux write
   it.
+- `InterruptPin::route_to_host_bridge` composes the swizzle over the chain of functions from a
+  device up to the root bus, which the caller supplies as an iterator, and answers the pin and
+  the slot at the host bridge. The board's map from those to an interrupt number stays with the
+  caller. OpenBSD's `pci_probe_device` (`sys/dev/pci/pci.c`) sums the device numbers below the
+  root bus into `pa_intrswiz`; Linux's `pci_common_swizzle` walks the same route.
 - The new names are provisional, for a later names round: `Register`, `RegisterWidth`,
   `RegisterError` and its variants, `Register::new`, `Register::try_new`, `Register::offset`,
   `read`, `write`, `read32`, `write32`, `read16`, `write16`, `read8`, `write8`,
-  `CapabilityEntry::register`, `message_control_register`, `HEADER_TYPE_REGISTER` and
-  `INTERRUPT_PIN_REGISTER`.
+  `CapabilityEntry::register`, `message_control_register`, `HEADER_TYPE_REGISTER`,
+  `INTERRUPT_PIN_REGISTER` and `InterruptPin::route_to_host_bridge`.
 - Every virtio item leaves: `virtual_io_capabilities`, `VirtualIoCapability` and the four
   `VIRTUAL_IO_CAPABILITY_` constants. A caller that decodes the virtio vendor capabilities reads
   them from `capability_entries`, which yields each entry's offset, identifier and first dword,

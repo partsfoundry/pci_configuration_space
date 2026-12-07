@@ -480,3 +480,44 @@ fn the_register_constructor_admits_exactly_the_aligned_offsets_inside_the_space(
     check_the_constructor::<u16>(offset, 2);
     check_the_constructor::<u32>(offset, 4);
 }
+
+/// Falsification: replayable `falsifications/verification.a_route_is_the_composed_swizzles_below_the_root_bus.patch`
+/// **The route to the host bridge is the one-bridge swizzle composed at every step below the
+/// root bus**, for any pin and any chain of up to four functions. The answer's function is the
+/// chain's last, the root-bus function, whose device number turns nothing, and the pin is the
+/// one OpenBSD's sum gives: the pin turned by the sum of the device numbers below the root bus.
+/// An empty chain has no answer.
+#[kani::proof]
+#[kani::unwind(6)]
+fn a_route_is_the_composed_swizzles_below_the_root_bus() {
+    let pins = [
+        InterruptPin::A,
+        InterruptPin::B,
+        InterruptPin::C,
+        InterruptPin::D,
+    ];
+    let pin = pins[kani::any::<usize>() % 4];
+    let chain = [
+        any_function(),
+        any_function(),
+        any_function(),
+        any_function(),
+    ];
+    let length: usize = kani::any();
+    kani::assume(length <= 4);
+    let path = &chain[..length];
+
+    let answer = pin.route_to_host_bridge(path.iter().copied());
+    if length == 0 {
+        assert!(answer.is_none());
+        return;
+    }
+    let mut composed = pin;
+    let mut turns = 0u32;
+    for step in &path[..length - 1] {
+        composed = composed.swizzle(*step);
+        turns += u32::from(step.device());
+    }
+    assert!(answer == Some((composed, path[length - 1])));
+    assert!(u32::from(composed as u8) == (u32::from(pin as u8) - 1 + turns) % 4 + 1);
+}

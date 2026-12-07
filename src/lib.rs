@@ -331,7 +331,8 @@ impl InterruptPin {
     /// `function.device()` on the bridge's secondary bus: pin `p` of device `d` becomes pin
     /// `(p - 1 + d) % 4 + 1` (PCI-to-PCI Bridge Architecture Specification 1.2, section 9.1). A
     /// function behind bridges is swizzled at each bridge on the way up, with the device number it
-    /// has on that bridge's secondary bus.
+    /// has on that bridge's secondary bus; [`route_to_host_bridge`](Self::route_to_host_bridge)
+    /// composes the whole route.
     ///
     /// Prior art: OpenBSD's `PPB_INTERRUPT_SWIZZLE(pin, device)` (`sys/dev/pci/ppbreg.h`,
     /// revision 1.6) is the same rotation, `((pin + device - 1) % 4) + 1`. Linux's
@@ -361,6 +362,60 @@ impl InterruptPin {
             2 => InterruptPin::C,
             _ => InterruptPin::D,
         }
+    }
+
+    /// **The pin and the root-bus function this pin reaches the host bridge as**, for a function
+    /// that asserts it. `path` is the function first, then each bridge above it in turn, ending at
+    /// the function on the root bus: the function itself when it sits on the root bus, and the
+    /// topmost bridge otherwise. Each step but the last swizzles the pin with that step's device
+    /// number, and the last step is the slot the host bridge sees, as it is. `None` for an empty
+    /// path.
+    ///
+    /// The crate reads and walks nothing here, and the caller allocates nothing for the chain.
+    /// Which interrupt input the answer reaches is the host bridge's map, which the caller holds
+    /// (on a device-tree machine, its `interrupt-map`, keyed by the slot and the pin).
+    ///
+    /// Prior art: OpenBSD's `pci_probe_device` (`sys/dev/pci/pci.c`, revision 1.132) sums the
+    /// device numbers below the root bus into `pa_intrswiz` as `ppb.c` (revision 1.73) hands each
+    /// bridge's sum down, and keeps the root-bus function as `pa_intrtag`; the pin is
+    /// `((pin + pa_intrswiz - 1) % 4) + 1`. Linux's `pci_common_swizzle` (`drivers/pci/irq.c`)
+    /// walks the same route upward and returns the slot on the root bus.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use pci_configuration_space::{BusDeviceFunction, InterruptPin};
+    ///
+    /// // A device at 02:00.0 behind a switch port at 01:03.0, behind a root port at 00:1c.0.
+    /// let device = BusDeviceFunction::new(2, 0, 0).unwrap();
+    /// let switch_port = BusDeviceFunction::new(1, 3, 0).unwrap();
+    /// let root_port = BusDeviceFunction::new(0, 0x1c, 0).unwrap();
+    ///
+    /// // Pin B is swizzled by device 0, then by device 3: it reaches the host bridge as pin A of
+    /// // slot 0x1c, which the board's interrupt map turns into an interrupt number.
+    /// let (pin, slot) = InterruptPin::B
+    ///     .route_to_host_bridge([device, switch_port, root_port])
+    ///     .unwrap();
+    /// assert_eq!((pin, slot.device()), (InterruptPin::A, 0x1c));
+    ///
+    /// // A function on the root bus reaches the host bridge as itself.
+    /// let on_root = BusDeviceFunction::new(0, 2, 0).unwrap();
+    /// assert_eq!(InterruptPin::C.route_to_host_bridge([on_root]), Some((InterruptPin::C, on_root)));
+    /// ```
+    #[doc(alias = "pci_common_swizzle")]
+    #[must_use]
+    pub fn route_to_host_bridge<I: IntoIterator<Item = BusDeviceFunction>>(
+        self,
+        path: I,
+    ) -> Option<(InterruptPin, BusDeviceFunction)> {
+        let mut path = path.into_iter();
+        let mut at = path.next()?;
+        let mut pin = self;
+        for above in path {
+            pin = pin.swizzle(at);
+            at = above;
+        }
+        Some((pin, at))
     }
 }
 
