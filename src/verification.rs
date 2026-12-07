@@ -237,17 +237,16 @@ fn a_bar_size_is_where_the_writable_bits_begin() {
 /// Falsification: replayable `falsifications/verification.the_capability_walk_terminates_on_any_device.patch`
 /// **The capability walk terminates and never panics, even on a cyclic list.** The
 /// access returns arbitrary values, standing in for a device whose capability pointers
-/// form any graph at all; the walk visits at most 64 entries and the callback fires at
-/// most that often. This is the bounded-walk discipline (the virtqueue chain walk's twin)
-/// proved rather than argued.
+/// form any graph at all; the walk visits at most 64 entries and the iterator yields at
+/// most that many. This is the bounded-walk discipline proved rather than argued.
 #[kani::proof]
 #[kani::unwind(66)]
 fn the_capability_walk_terminates_on_any_device() {
-    let mut calls = 0u32;
-    virtual_io_capabilities(any_function(), &mut AnyDevice, &mut |_| {
-        calls += 1;
-    });
-    assert!(calls <= 64);
+    let mut entries = 0u32;
+    for _ in capability_entries(any_function(), &mut AnyDevice) {
+        entries += 1;
+    }
+    assert!(entries <= 64);
 }
 
 /// Falsification: replayable `falsifications/verification.the_msix_walk_terminates_and_bounds_its_table_size.patch`
@@ -301,7 +300,7 @@ impl ConfigurationAccess for CountingDevice {
 
 /// Falsification: replayable `falsifications/verification.the_message_signaled_interrupt_walk_terminates_on_any_device.patch`
 /// **The MSI capability walk terminates and never panics**, on any device response at all,
-/// like the virtio capability walk and the MSI-X walk. It reads the
+/// like the capability entry walk and the MSI-X walk. It reads the
 /// status and the list pointer once and one head per hop, at most 64 hops, so 66 reads; and a
 /// capability it finds sits at a nonzero offset that is a multiple of four.
 #[kani::proof]

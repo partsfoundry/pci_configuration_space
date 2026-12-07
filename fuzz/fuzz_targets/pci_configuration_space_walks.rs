@@ -1,5 +1,5 @@
 //! Fuzz the walks over an arbitrary configuration space: `walk`, `read_bars`, `read_bar`,
-//! `virtual_io_capabilities`, `msi_capability` and `msix_capability`.
+//! `capability_entries`, `msi_capability` and `msix_capability`.
 //!
 //! The input is a small machine. Its first byte picks the bus ceiling (1 to 4); the rest fills the
 //! 256-byte configuration header of each of 32 functions (buses 0 to 3, devices 0 to 3, functions 0
@@ -22,7 +22,7 @@ use std::collections::HashSet;
 use libfuzzer_sys::fuzz_target;
 use pci_configuration_space::{
     BAR0_REGISTER, BarError, BarSlot, BarSpace, BusDeviceFunction, ConfigurationAccess,
-    msi_capability, msix_capability, read_bar, read_bars, virtual_io_capabilities, walk,
+    capability_entries, msi_capability, msix_capability, read_bar, read_bars, walk,
 };
 
 const BUSES: usize = 4;
@@ -152,8 +152,7 @@ fuzz_target!(|data: &[u8]| {
         }
 
         space.reads = 0;
-        let mut capabilities = 0usize;
-        virtual_io_capabilities(bus_device_function, &mut space, &mut |_| capabilities += 1);
+        let capabilities = capability_entries(bus_device_function, &mut space).count();
         assert!(capabilities <= 64);
         if let Some(capability) = msi_capability(bus_device_function, &mut space) {
             let offset = capability.capability_offset();
