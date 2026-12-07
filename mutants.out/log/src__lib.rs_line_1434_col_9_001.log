@@ -1,0 +1,81 @@
+
+*** src/lib.rs:1434:9: replace <impl Iterator for CapabilityEntries<'_, A>>::next -> Option<CapabilityEntry> with Some(Default::default())
+
+*** mutation diff:
+--- src/lib.rs
++++ replace <impl Iterator for CapabilityEntries<'_, A>>::next -> Option<CapabilityEntry> with Some(Default::default())
+@@ -1426,42 +1426,17 @@
+     at: Option<u32>,
+     hops: usize,
+ }
+ 
+ impl<A: ConfigurationAccess + ?Sized> Iterator for CapabilityEntries<'_, A> {
+     type Item = CapabilityEntry;
+ 
+     fn next(&mut self) -> Option<CapabilityEntry> {
+-        let at = match self.at {
+-            Some(at) => at,
+-            None => {
+-                let status =
+-                    (self.access.read(self.bus_device_function, COMMAND_REGISTER) >> 16) as u16;
+-                if status & STATUS_CAPABILITIES_LIST == 0 {
+-                    self.at = Some(0);
+-                    return None;
+-                }
+-                self.access
+-                    .read(self.bus_device_function, CAPABILITIES_POINTER_REGISTER)
+-                    & 0xfc
+-            }
+-        };
+-        if at == 0 || self.hops >= CAPABILITY_HOPS {
+-            self.at = Some(0);
+-            return None;
+-        }
+-        self.hops += 1;
+-        let head = self.access.read(self.bus_device_function, at);
+-        self.at = Some((head >> 8) & 0xfc);
+-        Some(CapabilityEntry {
+-            offset: at,
+-            identifier: head as u8,
+-            first_dword: head,
+-        })
++        Some(Default::default()) /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ /// The PCI Express capability id (PCI Express Base Specification, section 7.5.3.1).
+ const CAPABILITY_ID_PCI_EXPRESS: u8 = 0x10;
+ 
+ /// The Device Control 2 register's offset in the PCI Express capability (PCI Express Base
+ /// Specification, section 7.5.3.16). A version 1 capability has no such register.
+
+
+*** /home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo test --no-run --verbose --package=pci_configuration_space@0.1.0
+       Dirty pci_configuration_space v0.1.0 (/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp): couldn't read metadata for file `target/debug/build/pci_configuration_space/40d2b7a454c77c3e/out/libpci_configuration_space-40d2b7a454c77c3e.rlib`
+   Compiling pci_configuration_space v0.1.0 (/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp)
+     Running `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name pci_configuration_space --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --emit=dep-info,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=733d4585a7028c56 -C extra-filename=-604139049d954f09 --out-dir /home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/build/pci_configuration_space/604139049d954f09/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/incremental --force-warn=unused_crate_dependencies`
+     Running `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name pci_configuration_space --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=63448aff6ec28ffe -C extra-filename=-40d2b7a454c77c3e --out-dir /home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/build/pci_configuration_space/40d2b7a454c77c3e/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/incremental --force-warn=unused_crate_dependencies`
+error[E0277]: the trait bound `CapabilityEntry: Default` is not satisfied
+    --> src/lib.rs:1434:14
+     |
+1434 |         Some(Default::default()) /* ~ changed by cargo-mutants ~ */
+     |              ^^^^^^^^^^^^^^^^^^ the trait `Default` is not implemented for `CapabilityEntry`
+     |
+help: consider annotating `CapabilityEntry` with `#[derive(Default)]`
+     |
+1349 + #[derive(Default)]
+1350 | pub struct CapabilityEntry {
+     |
+
+For more information about this error, try `rustc --explain E0277`.
+error: could not compile `pci_configuration_space` (lib) due to 1 previous error
+
+Caused by:
+  process didn't exit successfully: `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name pci_configuration_space --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=63448aff6ec28ffe -C extra-filename=-40d2b7a454c77c3e --out-dir /home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/build/pci_configuration_space/40d2b7a454c77c3e/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/incremental --force-warn=unused_crate_dependencies` (exit status: 1)
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `pci_configuration_space` (lib test) due to 1 previous error
+
+Caused by:
+  process didn't exit successfully: `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name pci_configuration_space --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --emit=dep-info,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=733d4585a7028c56 -C extra-filename=-604139049d954f09 --out-dir /home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/build/pci_configuration_space/604139049d954f09/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/incremental --force-warn=unused_crate_dependencies` (exit status: 1)
+
+*** result: Failure(101)

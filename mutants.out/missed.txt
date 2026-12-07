@@ -1,0 +1,10 @@
+src/lib.rs:147:66: replace | with ^ in BusDeviceFunction::ecam_offset
+src/lib.rs:147:35: replace | with ^ in BusDeviceFunction::ecam_offset
+src/lib.rs:157:64: replace | with ^ in BusDeviceFunction::requester_id
+src/lib.rs:157:34: replace | with ^ in BusDeviceFunction::requester_id
+src/lib.rs:731:40: replace += with *= in <impl Iterator for Walk<'_, A>>::next
+src/lib.rs:785:37: replace > with >= in <impl Iterator for Walk<'_, A>>::next
+src/lib.rs:1251:44: replace | with ^ in probe_bar
+src/lib.rs:1252:39: replace | with ^ in probe_bar
+src/lib.rs:1606:36: replace | with ^ in write_message_control
+src/lib.rs:1659:31: replace << with >>

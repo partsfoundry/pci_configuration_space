@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace BridgeBuses::secondary -> u8 with 0
+@@ -430,17 +430,17 @@
+     #[must_use]
+     pub const fn primary(&self) -> u8 {
+         self.primary
+     }
+ 
+     /// The bus directly behind the bridge.
+     #[must_use]
+     pub const fn secondary(&self) -> u8 {
+-        self.secondary
++        0 /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// The highest bus number behind the bridge.
+     #[must_use]
+     pub const fn subordinate(&self) -> u8 {
+         self.subordinate
+     }
+ }

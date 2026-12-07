@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace < with <= in walk
+@@ -651,17 +651,17 @@
+ /// ```
+ #[must_use = "the walk reads nothing until it is iterated"]
+ pub fn walk<A: ConfigurationAccess + ?Sized>(
+     access: &mut A,
+     root_bus: u8,
+     ceiling: u16,
+ ) -> Walk<'_, A> {
+     let ceiling = ceiling.min(256);
+-    let buses = if u16::from(root_bus) < ceiling {
++    let buses = if u16::from(root_bus) <= /* ~ changed by cargo-mutants ~ */ ceiling {
+         BusQueue::starting_at(root_bus)
+     } else {
+         BusQueue::empty()
+     };
+     Walk {
+         access,
+         ceiling,
+         buses,

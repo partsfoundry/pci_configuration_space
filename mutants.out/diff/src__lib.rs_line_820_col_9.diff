@@ -1,0 +1,26 @@
+--- src/lib.rs
++++ replace <impl fmt::Debug for Walk<'_, A>>::fmt -> fmt::Result with Ok(Default::default())
+@@ -812,22 +812,17 @@
+         }
+     }
+ }
+ 
+ impl<A: ConfigurationAccess + ?Sized> core::iter::FusedIterator for Walk<'_, A> {}
+ 
+ impl<A: ConfigurationAccess + ?Sized> fmt::Debug for Walk<'_, A> {
+     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+-        f.debug_struct("Walk")
+-            .field("ceiling", &self.ceiling)
+-            .field("bus", &self.bus)
+-            .field("device", &self.device)
+-            .field("functions_left", &self.functions_left)
+-            .finish_non_exhaustive()
++        Ok(Default::default()) /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ /// Which address space a base address register decodes (PCI Local Bus Specification 3.0,
+ /// section 6.2.5.1): bit 0 of the register.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+ pub enum BarSpace {
+     /// Memory space: bit 0 clear.

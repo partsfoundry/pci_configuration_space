@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace & with | in <impl Iterator for Walk<'_, A>>::next
+@@ -727,17 +727,17 @@
+                     if self.buses_scanned == 256 {
+                         return None;
+                     }
+                     let bus = self.buses.next_bus()?;
+                     self.buses_scanned += 1;
+                     self.bus = Some(bus);
+                     self.device = 0;
+                     let one_device =
+-                        self.one_device_buses[bus as usize >> 6] & (1u64 << (bus & 63));
++                        self.one_device_buses[bus as usize >> 6] & (1u64 << (bus | /* ~ changed by cargo-mutants ~ */ 63));
+                     self.later_devices = 1..if one_device == 0 { 32 } else { 1 };
+                     self.functions = 0;
+                     bus
+                 }
+             };
+             if self.device == 32 {
+                 self.bus = None;
+                 continue;

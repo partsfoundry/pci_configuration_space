@@ -1,0 +1,25 @@
+--- src/lib.rs
++++ replace <impl fmt::Display for InterruptPinError>::fmt -> fmt::Result with Ok(Default::default())
+@@ -395,21 +395,17 @@
+     Reserved {
+         /// What the register read.
+         value: u8,
+     },
+ }
+ 
+ impl fmt::Display for InterruptPinError {
+     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+-        match *self {
+-            InterruptPinError::Reserved { value } => {
+-                write!(f, "interrupt pin register reads {value}, a reserved value")
+-            }
+-        }
++        Ok(Default::default()) /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ impl core::error::Error for InterruptPinError {}
+ 
+ /// **The buses a type-1 header says lie behind it.** Firmware's own enumeration wrote these; a
+ /// caller that does not read them enumerates bus 0 and calls the rest of the machine absent (PCI-to-PCI
+ /// Bridge Architecture Specification 1.2, section 3.2).

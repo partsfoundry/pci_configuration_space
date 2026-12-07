@@ -1,0 +1,52 @@
+--- src/lib.rs
++++ replace msix_capability -> Result<Option<MsixCapability>, MsixCapabilityError> with Ok(None)
+@@ -1824,48 +1824,16 @@
+ ///     .unwrap()
+ ///     .unwrap();
+ /// assert_eq!((msix.table_entries(), msix.table_bar(), msix.table_offset()), (4, 1, 0x2000));
+ /// ```
+ pub fn msix_capability<A: ConfigurationAccess + ?Sized>(
+     bus_device_function: BusDeviceFunction,
+     access: &mut A,
+ ) -> Result<Option<MsixCapability>, MsixCapabilityError> {
+-    capabilities(bus_device_function, access, |at, head, access| {
+-        ((head & 0xff) as u8 == CAPABILITY_ID_MSIX).then(|| {
+-            let control = (head >> 16) as u16;
+-            let table = access.read(bus_device_function, at + 4);
+-            let pending = access.read(bus_device_function, at + 8);
+-            let (table_bar, pending_bit_array_bar) = ((table & 0x7) as u8, (pending & 0x7) as u8);
+-            if table_bar >= BAR_SLOTS {
+-                return Err(MsixCapabilityError::TableBarOutOfRange {
+-                    offset: at,
+-                    bar: table_bar,
+-                });
+-            }
+-            if pending_bit_array_bar >= BAR_SLOTS {
+-                return Err(MsixCapabilityError::PendingBitArrayBarOutOfRange {
+-                    offset: at,
+-                    bar: pending_bit_array_bar,
+-                });
+-            }
+-            Ok(MsixCapability {
+-                capability_offset: at,
+-                // Bits 10:0 hold the count MINUS ONE, so a one-entry table reads as zero and the
+-                // maximum 2048-entry table reads as 0x7ff. Reading it as the count itself gives a
+-                // table one short of the truth on every function, and zero entries on a function that
+-                // has one, which is the shape of failure that looks like "no MSI-X here".
+-                table_entries: (control & 0x7ff) + 1,
+-                table_bar,
+-                table_offset: table & !0x7,
+-                pending_bit_array_bar,
+-                pending_bit_array_offset: pending & !0x7,
+-            })
+-        })
+-    })
+-    .transpose()
++    Ok(None) /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ #[cfg(kani)]
+ mod verification;
+ 
+ #[cfg(test)]
+ mod tests;

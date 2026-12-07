@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace MsixCapability::pending_bit_array_bar -> u8 with 0
+@@ -1541,17 +1541,17 @@
+     #[must_use]
+     pub const fn table_offset(&self) -> u32 {
+         self.table_offset
+     }
+ 
+     /// Which BAR the pending bit array lives in, 0 to 5. Often the table's, sometimes not.
+     #[must_use]
+     pub const fn pending_bit_array_bar(&self) -> u8 {
+-        self.pending_bit_array_bar
++        0 /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// The pending bit array's byte offset into that BAR. A driver that maps the page this sits on
+     /// cannot aim an interrupt, but a caller may still deny the page, because the rule "never the
+     /// pages the interrupt message lives on" is easier to check whole.
+     #[must_use]
+     pub const fn pending_bit_array_offset(&self) -> u32 {
+         self.pending_bit_array_offset

@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace Function::bridge -> Option<BridgeBuses> with Some(Default::default())
+@@ -531,17 +531,17 @@
+     #[must_use]
+     pub const fn is_multifunction(&self) -> bool {
+         self.multifunction
+     }
+ 
+     /// The buses behind it, for a bridge; `None` for an endpoint.
+     #[must_use]
+     pub const fn bridge(&self) -> Option<BridgeBuses> {
+-        self.bridge
++        Some(Default::default()) /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ /// **The buses [`walk`] still has to scan, and the ones it has already queued.** Private, because
+ /// it is the walk's bookkeeping rather than anything a caller needs; separate from the walk
+ /// because it is the one part of a bridge walk that can be wrong in a way a test would not see.
+ ///
+ /// Every bus number a bridge states comes from firmware, so the queue is fed arbitrary bytes. What

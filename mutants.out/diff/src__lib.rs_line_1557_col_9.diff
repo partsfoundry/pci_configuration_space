@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace MsixCapability::pending_bit_array_offset -> u32 with 0
+@@ -1549,17 +1549,17 @@
+         self.pending_bit_array_bar
+     }
+ 
+     /// The pending bit array's byte offset into that BAR. A driver that maps the page this sits on
+     /// cannot aim an interrupt, but a caller may still deny the page, because the rule "never the
+     /// pages the interrupt message lives on" is easier to check whole.
+     #[must_use]
+     pub const fn pending_bit_array_offset(&self) -> u32 {
+-        self.pending_bit_array_offset
++        0 /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// **The capability's Message Control word** (PCI Local Bus Specification 3.0, section
+     /// 6.8.2.3): [`MSIX_ENABLE`], [`MSIX_FUNCTION_MASK`] and the table size.
+     #[must_use]
+     pub fn message_control<A: ConfigurationAccess + ?Sized>(
+         &self,
+         function: BusDeviceFunction,

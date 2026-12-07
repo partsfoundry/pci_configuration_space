@@ -1,0 +1,46 @@
+--- src/lib.rs
++++ replace <impl Iterator for CapabilityEntries<'_, A>>::next -> Option<CapabilityEntry> with None
+@@ -1426,42 +1426,17 @@
+     at: Option<u32>,
+     hops: usize,
+ }
+ 
+ impl<A: ConfigurationAccess + ?Sized> Iterator for CapabilityEntries<'_, A> {
+     type Item = CapabilityEntry;
+ 
+     fn next(&mut self) -> Option<CapabilityEntry> {
+-        let at = match self.at {
+-            Some(at) => at,
+-            None => {
+-                let status =
+-                    (self.access.read(self.bus_device_function, COMMAND_REGISTER) >> 16) as u16;
+-                if status & STATUS_CAPABILITIES_LIST == 0 {
+-                    self.at = Some(0);
+-                    return None;
+-                }
+-                self.access
+-                    .read(self.bus_device_function, CAPABILITIES_POINTER_REGISTER)
+-                    & 0xfc
+-            }
+-        };
+-        if at == 0 || self.hops >= CAPABILITY_HOPS {
+-            self.at = Some(0);
+-            return None;
+-        }
+-        self.hops += 1;
+-        let head = self.access.read(self.bus_device_function, at);
+-        self.at = Some((head >> 8) & 0xfc);
+-        Some(CapabilityEntry {
+-            offset: at,
+-            identifier: head as u8,
+-            first_dword: head,
+-        })
++        None /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ /// The PCI Express capability id (PCI Express Base Specification, section 7.5.3.1).
+ const CAPABILITY_ID_PCI_EXPRESS: u8 = 0x10;
+ 
+ /// The Device Control 2 register's offset in the PCI Express capability (PCI Express Base
+ /// Specification, section 7.5.3.16). A version 1 capability has no such register.

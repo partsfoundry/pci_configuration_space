@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace MsiCapability::message_data_register -> u32 with 1
+@@ -1697,17 +1697,17 @@
+         self.capability_offset + 4
+     }
+ 
+     /// Config-space offset of the Message Data register: 8 past the capability for a 32-bit
+     /// address, 12 for a 64-bit one (section 6.8.1.5). An offset, not the data it holds.
+     #[doc(alias = "Message Data")]
+     #[must_use]
+     pub const fn message_data_register(&self) -> u32 {
+-        self.capability_offset + if self.is_64_bit { 12 } else { 8 }
++        1 /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// **The capability's Message Control word** (PCI Local Bus Specification 3.0, section
+     /// 6.8.1.3): [`MSI_ENABLE`], [`MSI_64_BIT`] and the vector counts.
+     #[must_use]
+     pub fn message_control<A: ConfigurationAccess + ?Sized>(
+         &self,
+         function: BusDeviceFunction,

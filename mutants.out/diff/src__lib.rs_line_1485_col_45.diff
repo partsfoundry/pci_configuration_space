@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace >= with < in leads_to_one_device
+@@ -1477,17 +1477,17 @@
+ fn leads_to_one_device<A: ConfigurationAccess + ?Sized>(
+     bridge: BusDeviceFunction,
+     access: &mut A,
+ ) -> bool {
+     capabilities(bridge, access, |at, head, access| {
+         ((head & 0xff) as u8 == CAPABILITY_ID_PCI_EXPRESS).then(|| {
+             let is_downstream_port = matches!((head >> 20) & 0xf, 4 | 6 | 8);
+             let version = (head >> 16) & 0xf;
+-            let is_ari_forwarding = version >= 2
++            let is_ari_forwarding = version < /* ~ changed by cargo-mutants ~ */ 2
+                 && access.read(bridge, at + PCI_EXPRESS_DEVICE_CONTROL_2) & ARI_FORWARDING_ENABLE
+                     != 0;
+             is_downstream_port && !is_ari_forwarding
+         })
+     })
+     .unwrap_or(false)
+ }
+ 

@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace MsiCapability::message_address_low -> u32 with 1
+@@ -1689,17 +1689,17 @@
+     pub const fn is_64_bit(&self) -> bool {
+         self.is_64_bit
+     }
+ 
+     /// (`message_address_low`, PCI Local Bus Specification 3.0, section 6.8.1.4) Config-space offset
+     /// of the Message Address register's low dword.
+     #[doc(alias = "Message Address")]
+     pub const fn message_address_low(&self) -> u32 {
+-        self.capability_offset + 4
++        1 /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// Config-space offset of the Message Data register: 8 past the capability for a 32-bit
+     /// address, 12 for a 64-bit one (section 6.8.1.5). An offset, not the data it holds.
+     #[doc(alias = "Message Data")]
+     #[must_use]
+     pub const fn message_data_register(&self) -> u32 {
+         self.capability_offset + if self.is_64_bit { 12 } else { 8 }

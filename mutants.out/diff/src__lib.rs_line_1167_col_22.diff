@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace >= with < in <impl Iterator for Bars<'_, A>>::next
+@@ -1159,17 +1159,17 @@
+ 
+ impl<A: ConfigurationAccess + ?Sized> Iterator for Bars<'_, A> {
+     type Item = Result<BarSlot, BarError>;
+ 
+     fn next(&mut self) -> Option<Self::Item> {
+         let slots = *self
+             .slots
+             .get_or_insert_with(|| bar_slots(header_type(self.bus_device_function, self.access)));
+-        if self.slot >= slots {
++        if self.slot < /* ~ changed by cargo-mutants ~ */ slots {
+             return None;
+         }
+         let slot = self.slot;
+         self.slot += 1;
+         if core::mem::take(&mut self.upper_half) {
+             return Some(Ok(BarSlot::UpperHalf));
+         }
+         let (answer, is_64_bit) = probe_bar(self.bus_device_function, self.access, slot, slots);

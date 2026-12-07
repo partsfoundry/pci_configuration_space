@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace & with | in BusQueue::enqueue
+@@ -581,17 +581,17 @@
+             head: 0,
+             tail: 0,
+         }
+     }
+ 
+     /// Add `bus` unless it has been queued before. Idempotent per bus number, which is what bounds
+     /// the whole walk.
+     fn enqueue(&mut self, bus: u8) {
+-        let (word, bit) = (bus as usize >> 6, 1u64 << (bus & 63));
++        let (word, bit) = (bus as usize >> 6, 1u64 << (bus | /* ~ changed by cargo-mutants ~ */ 63));
+         if self.seen[word] & bit != 0 {
+             return;
+         }
+         self.seen[word] |= bit;
+         self.queue[self.tail] = bus;
+         self.tail += 1;
+     }
+ 

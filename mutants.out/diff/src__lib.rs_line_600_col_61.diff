@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace != with == in BusQueue::has_queued
+@@ -592,17 +592,17 @@
+         }
+         self.seen[word] |= bit;
+         self.queue[self.tail] = bus;
+         self.tail += 1;
+     }
+ 
+     /// Whether `bus` has ever been queued.
+     fn has_queued(&self, bus: u8) -> bool {
+-        self.seen[bus as usize >> 6] & (1u64 << (bus & 63)) != 0
++        self.seen[bus as usize >> 6] & (1u64 << (bus & 63)) == /* ~ changed by cargo-mutants ~ */ 0
+     }
+ 
+     fn next_bus(&mut self) -> Option<u8> {
+         (self.head < self.tail).then(|| {
+             let bus = self.queue[self.head];
+             self.head += 1;
+             bus
+         })

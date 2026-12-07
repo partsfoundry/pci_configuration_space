@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace Function::vendor_id -> u16 with 1
+@@ -497,17 +497,17 @@
+     #[must_use]
+     pub const fn bus_device_function(&self) -> BusDeviceFunction {
+         self.bus_device_function
+     }
+ 
+     /// The Vendor ID half of the first header dword (PCI Local Bus Specification 3.0, section 6.2.1).
+     #[must_use]
+     pub const fn vendor_id(&self) -> u16 {
+-        self.vendor_id
++        1 /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// The Device ID half of the first header dword.
+     #[must_use]
+     pub const fn device_id(&self) -> u16 {
+         self.device_id
+     }
+ 

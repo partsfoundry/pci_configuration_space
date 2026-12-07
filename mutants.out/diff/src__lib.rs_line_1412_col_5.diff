@@ -1,0 +1,26 @@
+--- src/lib.rs
++++ replace capability_entries -> CapabilityEntries<'_, A> with CapabilityEntries::new()
+@@ -1404,22 +1404,17 @@
+ /// assert_eq!(entries.next().map(|entry| entry.identifier()), Some(0x10));
+ /// assert!(entries.next().is_none());
+ /// ```
+ #[must_use = "the iterator reads nothing until it is iterated"]
+ pub fn capability_entries<A: ConfigurationAccess + ?Sized>(
+     bus_device_function: BusDeviceFunction,
+     access: &mut A,
+ ) -> CapabilityEntries<'_, A> {
+-    CapabilityEntries {
+-        access,
+-        bus_device_function,
+-        at: None,
+-        hops: 0,
+-    }
++    CapabilityEntries::new() /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ /// **The iterator [`capability_entries`] returns**. It holds the access for as long as it lives.
+ #[derive(Debug)]
+ pub struct CapabilityEntries<'a, A: ConfigurationAccess + ?Sized> {
+     access: &'a mut A,
+     bus_device_function: BusDeviceFunction,
+     /// The next entry's offset; `None` before the first step.

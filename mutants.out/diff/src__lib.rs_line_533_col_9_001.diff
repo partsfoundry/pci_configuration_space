@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace Function::is_multifunction -> bool with false
+@@ -525,17 +525,17 @@
+     pub const fn header_type(&self) -> u8 {
+         self.header_type
+     }
+ 
+     /// Whether this function's device reported itself multifunction, which is the bit that
+     /// decides whether functions 1 to 7 were probed at all.
+     #[must_use]
+     pub const fn is_multifunction(&self) -> bool {
+-        self.multifunction
++        false /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// The buses behind it, for a bridge; `None` for an endpoint.
+     #[must_use]
+     pub const fn bridge(&self) -> Option<BridgeBuses> {
+         self.bridge
+     }
+ }

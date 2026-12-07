@@ -1,0 +1,63 @@
+
+*** src/lib.rs:379:5: replace interrupt_pin -> Result<Option<InterruptPin>, InterruptPinError> with Ok(Some(Default::default()))
+
+*** mutation diff:
+--- src/lib.rs
++++ replace interrupt_pin -> Result<Option<InterruptPin>, InterruptPinError> with Ok(Some(Default::default()))
+@@ -371,24 +371,17 @@
+ /// # Errors
+ ///
+ /// [`InterruptPinError::Reserved`] when the register reads above 4, a value the specification
+ /// reserves.
+ pub fn interrupt_pin<A: ConfigurationAccess + ?Sized>(
+     function: BusDeviceFunction,
+     access: &mut A,
+ ) -> Result<Option<InterruptPin>, InterruptPinError> {
+-    match (access.read(function, INTERRUPT_DWORD) >> 8) as u8 {
+-        0 => Ok(None),
+-        1 => Ok(Some(InterruptPin::A)),
+-        2 => Ok(Some(InterruptPin::B)),
+-        3 => Ok(Some(InterruptPin::C)),
+-        4 => Ok(Some(InterruptPin::D)),
+-        value => Err(InterruptPinError::Reserved { value }),
+-    }
++    Ok(Some(Default::default())) /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ /// **Why [`interrupt_pin`] refused a function's Interrupt Pin register.**
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+ #[non_exhaustive]
+ pub enum InterruptPinError {
+     /// The register reads above 4, a value the specification reserves.
+     #[non_exhaustive]
+
+
+*** /home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo test --no-run --verbose --package=pci_configuration_space@0.1.0
+       Dirty pci_configuration_space v0.1.0 (/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp): the file `src/lib.rs` has changed (1796658241.806006410s, 531004746ns after last build at 1796658241.275001664s)
+   Compiling pci_configuration_space v0.1.0 (/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp)
+     Running `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name pci_configuration_space --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --emit=dep-info,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=733d4585a7028c56 -C extra-filename=-604139049d954f09 --out-dir /home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/build/pci_configuration_space/604139049d954f09/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/incremental --force-warn=unused_crate_dependencies`
+     Running `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name pci_configuration_space --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=63448aff6ec28ffe -C extra-filename=-40d2b7a454c77c3e --out-dir /home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/build/pci_configuration_space/40d2b7a454c77c3e/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/incremental --force-warn=unused_crate_dependencies`
+error[E0277]: the trait bound `InterruptPin: Default` is not satisfied
+   --> src/lib.rs:379:13
+    |
+379 |     Ok(Some(Default::default())) /* ~ changed by cargo-mutants ~ */
+    |             ^^^^^^^^^^^^^^^^^^ the trait `Default` is not implemented for `InterruptPin`
+    |
+help: consider annotating `InterruptPin` with `#[derive(Default)]`
+    |
+319 + #[derive(Default)]
+320 | pub enum InterruptPin {
+    |
+
+For more information about this error, try `rustc --explain E0277`.
+error: could not compile `pci_configuration_space` (lib) due to 1 previous error
+
+Caused by:
+  process didn't exit successfully: `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name pci_configuration_space --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=63448aff6ec28ffe -C extra-filename=-40d2b7a454c77c3e --out-dir /home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/build/pci_configuration_space/40d2b7a454c77c3e/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/incremental --force-warn=unused_crate_dependencies` (exit status: 1)
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `pci_configuration_space` (lib test) due to 1 previous error
+
+Caused by:
+  process didn't exit successfully: `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name pci_configuration_space --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --emit=dep-info,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=733d4585a7028c56 -C extra-filename=-604139049d954f09 --out-dir /home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/build/pci_configuration_space/604139049d954f09/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/incremental --force-warn=unused_crate_dependencies` (exit status: 1)
+
+*** result: Failure(101)

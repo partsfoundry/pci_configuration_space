@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace << with >>
+@@ -1655,17 +1655,17 @@
+ /// section 6.8.1).
+ pub const CAPABILITY_ID_MSI: u8 = 0x05;
+ 
+ /// MSI Message Control bit 0: **MSI Enable** (PCI Local Bus Specification 3.0, section 6.8.1.3).
+ pub const MSI_ENABLE: u16 = 1 << 0;
+ 
+ /// MSI Message Control bit 7: the function takes a 64-bit message address, which moves the data
+ /// register from offset 8 to offset 12 (PCI Local Bus Specification 3.0, section 6.8.1.3).
+-pub const MSI_64_BIT: u16 = 1 << 7;
++pub const MSI_64_BIT: u16 = 1 >> /* ~ changed by cargo-mutants ~ */ 7;
+ 
+ /// A function's **MSI capability** (PCI Local Bus Specification 3.0, section 6.8.1), decoded:
+ /// where it is, and where its message data register sits, which depends on whether the address is
+ /// 64-bit.
+ ///
+ /// **Why this exists beside [`MsixCapability`]:** some functions have MSI and no MSI-X; one that
+ /// made it matter is the xHCI controller of an Intel chipset. MSI keeps its address and data in
+ /// config space rather than in a BAR, so a driver that maps every page of its BAR still cannot

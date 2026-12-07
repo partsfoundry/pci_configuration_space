@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace & with | in <impl Iterator for CapabilityEntries<'_, A>>::next
+@@ -1446,17 +1446,17 @@
+             }
+         };
+         if at == 0 || self.hops >= CAPABILITY_HOPS {
+             self.at = Some(0);
+             return None;
+         }
+         self.hops += 1;
+         let head = self.access.read(self.bus_device_function, at);
+-        self.at = Some((head >> 8) & 0xfc);
++        self.at = Some((head >> 8) | /* ~ changed by cargo-mutants ~ */ 0xfc);
+         Some(CapabilityEntry {
+             offset: at,
+             identifier: head as u8,
+             first_dword: head,
+         })
+     }
+ }
+ 

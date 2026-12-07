@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace MsiCapability::message_control -> u16 with 1
+@@ -1708,17 +1708,17 @@
+     /// **The capability's Message Control word** (PCI Local Bus Specification 3.0, section
+     /// 6.8.1.3): [`MSI_ENABLE`], [`MSI_64_BIT`] and the vector counts.
+     #[must_use]
+     pub fn message_control<A: ConfigurationAccess + ?Sized>(
+         &self,
+         function: BusDeviceFunction,
+         access: &mut A,
+     ) -> u16 {
+-        message_control(function, access, self.capability_offset)
++        1 /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// **Write the capability's Message Control word.** It is the upper half of the capability's
+     /// first dword, so the write rewrites the read-only id and next-pointer bytes with what they
+     /// hold, which is what the hardware expects.
+     pub fn write_message_control<A: ConfigurationAccess + ?Sized>(
+         &self,
+         function: BusDeviceFunction,

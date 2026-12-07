@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace Function::device_id -> u16 with 0
+@@ -503,17 +503,17 @@
+     #[must_use]
+     pub const fn vendor_id(&self) -> u16 {
+         self.vendor_id
+     }
+ 
+     /// The Device ID half of the first header dword.
+     #[must_use]
+     pub const fn device_id(&self) -> u16 {
+-        self.device_id
++        0 /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// Class over subclass over programming interface, 24 bits: the dword at
+     /// [`CLASS_REVISION_REGISTER`] shifted right by 8. The one thing on the bus that says what a
+     /// function *is* rather than who made it.
+     #[must_use]
+     pub const fn class(&self) -> u32 {
+         self.class

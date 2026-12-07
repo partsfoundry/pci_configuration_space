@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace != with == in size_from_mask
+@@ -987,17 +987,17 @@
+ /// the width is writable, so any other mask is refused rather than sized: `!mask + 1` gives a
+ /// size that is not a power of two for a mask with a hole, and one near `u64::MAX` for a 64-bit
+ /// BAR whose upper half reads zero.
+ fn size_from_mask(mask: u64, decode_bits: u64) -> Result<u64, MaskCause> {
+     if mask == 0 {
+         return Err(MaskCause::NoWritableBits);
+     }
+     let size = 1 << mask.trailing_zeros();
+-    if mask != decode_bits & !(size - 1) {
++    if mask == /* ~ changed by cargo-mutants ~ */ decode_bits & !(size - 1) {
+         return Err(MaskCause::NotContiguous);
+     }
+     Ok(size)
+ }
+ 
+ /// **What one BAR slot holds**, as [`read_bar`] and [`read_bars`] answer it when the slot is not
+ /// refused.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]

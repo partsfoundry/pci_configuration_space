@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace CapabilityEntry::offset -> u32 with 1
+@@ -1351,17 +1351,17 @@
+     identifier: u8,
+     first_dword: u32,
+ }
+ 
+ impl CapabilityEntry {
+     /// The entry's byte offset in configuration space: nonzero and a multiple of four.
+     #[must_use]
+     pub const fn offset(self) -> u32 {
+-        self.offset
++        1 /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// The capability identifier, the entry's first byte.
+     #[must_use]
+     pub const fn identifier(self) -> u8 {
+         self.identifier
+     }
+ 

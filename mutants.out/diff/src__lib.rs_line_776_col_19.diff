@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace & with | in <impl Iterator for Walk<'_, A>>::next
+@@ -768,17 +768,17 @@
+                 continue;
+             };
+             let bus_device_function = BusDeviceFunction {
+                 bus,
+                 device: self.device,
+                 function,
+             };
+             let id = self.access.read(bus_device_function, VENDOR_ID_REGISTER);
+-            if id & 0xffff == 0xffff {
++            if id | /* ~ changed by cargo-mutants ~ */ 0xffff == 0xffff {
+                 continue;
+             }
+             let header_type = header_type(bus_device_function, self.access);
+             let bridge = (header_type == HEADER_TYPE_BRIDGE).then(|| {
+                 let behind = bridge_buses(bus_device_function, self.access);
+                 // Bus numbers grow away from the root, so a secondary bus at or below the bridge's
+                 // own is a firmware error, not a subtree: secondary 0 is a bridge never
+                 // configured, and a lower bus belongs to another part of the tree.

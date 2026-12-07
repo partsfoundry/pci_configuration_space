@@ -1,0 +1,29 @@
+--- src/lib.rs
++++ replace BusQueue::starting_at -> Self with Default::default()
+@@ -557,25 +557,17 @@
+     head: usize,
+     tail: usize,
+ }
+ 
+ impl BusQueue {
+     /// A queue holding `root` alone, marked seen so a bridge that names it (a firmware bug, or a
+     /// cycle back to the top of the tree) cannot put it in twice.
+     fn starting_at(root: u8) -> Self {
+-        let mut q = BusQueue {
+-            queue: [0; 256],
+-            seen: [0; 4],
+-            head: 0,
+-            tail: 1,
+-        };
+-        q.queue[0] = root;
+-        q.seen[root as usize >> 6] = 1 << (root & 63);
+-        q
++        Default::default() /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// A queue holding nothing, for a walk whose root bus is at or above its ceiling.
+     fn empty() -> Self {
+         BusQueue {
+             queue: [0; 256],
+             seen: [0; 4],
+             head: 0,

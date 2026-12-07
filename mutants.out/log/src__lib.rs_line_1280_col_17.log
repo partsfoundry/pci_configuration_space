@@ -1,0 +1,201 @@
+
+*** src/lib.rs:1280:17: replace == with != in probe_bar
+
+*** mutation diff:
+--- src/lib.rs
++++ replace == with != in probe_bar
+@@ -1272,17 +1272,17 @@
+     };
+ 
+     if decoding {
+         write_command(bus_device_function, access, command_before);
+     }
+ 
+     // An unimplemented BAR is hardwired to zero and reads back zero, type bits included.
+     // That is an empty slot, not a malformed one.
+-    if original == 0 && mask_lo == 0 {
++    if original != /* ~ changed by cargo-mutants ~ */ 0 && mask_lo == 0 {
+         return (Ok(BarSlot::Unimplemented), is_64_bit);
+     }
+     let sized = match size_from_mask(mask, decode_bits) {
+         Ok(size) => base
+             .checked_add(size)
+             .map(|_| size)
+             .ok_or(BarError::EndOverflows { offset }),
+         Err(MaskCause::NoWritableBits) => Err(BarError::NoWritableBits { offset }),
+
+
+*** /home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo test --no-run --verbose --package=pci_configuration_space@0.1.0
+       Dirty pci_configuration_space v0.1.0 (/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp): the file `src/lib.rs` has changed (1796658312.153635197s, 1s after last build at 1796658311.513629476s)
+   Compiling pci_configuration_space v0.1.0 (/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp)
+     Running `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name pci_configuration_space --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --emit=dep-info,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=733d4585a7028c56 -C extra-filename=-604139049d954f09 --out-dir /home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/build/pci_configuration_space/604139049d954f09/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/incremental --force-warn=unused_crate_dependencies`
+     Running `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name pci_configuration_space --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=63448aff6ec28ffe -C extra-filename=-40d2b7a454c77c3e --out-dir /home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/build/pci_configuration_space/40d2b7a454c77c3e/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/incremental --force-warn=unused_crate_dependencies`
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.48s
+  Executable `prlimit --as=1073741824 -- /home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/build/pci_configuration_space/604139049d954f09/out/pci_configuration_space-604139049d954f09`
+
+*** result: Success
+
+*** /home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo test --verbose --package=pci_configuration_space@0.1.0
+       Fresh pci_configuration_space v0.1.0 (/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.02s
+     Running `prlimit --as=1073741824 -- /home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/build/pci_configuration_space/604139049d954f09/out/pci_configuration_space-604139049d954f09`
+
+running 66 tests
+test tests::a_64_bit_bar_in_the_last_slot_is_refused_without_probing_past_it ... FAILED
+test tests::a_64_bit_bar_in_the_first_slot_keeps_its_high_half ... FAILED
+test tests::a_64_bit_bar_whose_upper_half_reads_zero_is_refused ... FAILED
+test tests::a_bar_mask_with_a_hole_is_refused ... FAILED
+test tests::a_bar_refusal_prints_its_register ... ok
+test tests::a_bar_whose_end_overflows_is_refused ... FAILED
+test tests::a_bridge_has_two_bar_slots ... ok
+test tests::a_bar_with_no_writable_bits_is_refused ... FAILED
+test tests::a_bridge_naming_a_lower_bus_is_not_entered ... ok
+test tests::a_bus_above_the_ceiling_is_reported_but_never_read ... ok
+test tests::a_caller_stopping_at_a_64_bit_bar_probes_its_pair_alone ... ok
+test tests::a_command_write_carries_zeros_in_the_status_half ... ok
+test tests::a_bus_that_is_not_a_link_is_scanned_in_full ... ok
+test tests::a_cycle_in_the_bus_numbering_terminates ... ok
+test tests::a_cyclic_capability_list_terminates_instead_of_hanging ... ok
+test tests::a_device_behind_a_downstream_port_is_found_once ... ok
+test tests::a_cyclic_capability_list_terminates ... ok
+test tests::a_device_or_function_past_its_field_is_refused ... ok
+test tests::a_function_prints_in_the_form_lspci_uses_and_orders_by_bus_first ... ok
+test tests::a_function_without_a_capability_list_declares_no_msix ... ok
+test tests::a_function_without_a_capability_list_is_not_walked ... ok
+test tests::a_port_that_forwards_ari_functions_is_scanned_in_full ... ok
+test tests::a_refused_64_bit_bar_keeps_its_upper_half ... ok
+test tests::a_prefetchable_bar_says_so ... FAILED
+test tests::a_root_bus_is_queued_once ... ok
+test tests::a_root_bus_at_the_ceiling_reads_nothing ... ok
+test tests::a_second_bridge_cannot_narrow_a_bus_already_queued ... ok
+test tests::a_status_without_the_list_bit_hides_a_capability_that_is_there ... ok
+test tests::a_switch_behind_a_root_port_has_its_bus_scanned_in_full ... ok
+test tests::a_walk_from_another_root_bus_reads_only_behind_it ... ok
+test tests::an_input_output_bar_is_decoded_and_sized ... FAILED
+test tests::an_empty_slot_costs_one_configuration_read ... ok
+test tests::an_msi_only_function_decodes_and_places_its_data_by_width ... ok
+test tests::an_msix_bar_index_above_five_is_refused ... ok
+test tests::an_unconfigured_bridge_states_no_subtree ... ok
+test tests::an_unknown_header_layout_has_no_bars ... ok
+test tests::an_upper_half_is_found_without_a_probe ... ok
+test tests::capability_entries_end_on_a_list_that_points_at_itself ... ok
+test tests::capability_entries_are_empty_without_the_status_bit ... ok
+test tests::bars_are_sized_and_restored ... FAILED
+test tests::capability_entries_yield_every_entry_in_list_order ... ok
+test tests::each_accessor_answers_its_own_field ... ok
+test tests::ecam_offsets_have_the_specified_strides ... ok
+test tests::each_slot_says_what_it_holds ... FAILED
+test tests::every_bus_number_is_its_own_bit_in_the_seen_set ... ok
+test tests::enumeration_follows_the_multifunction_bit_and_skips_what_does_not_answer ... ok
+test tests::requester_id_packs_bus_dev_fn ... ok
+test tests::the_bar_iterator_probes_nothing_past_where_the_caller_stops ... ok
+test tests::sizing_a_register_clears_decoding_for_the_probe_and_restores_it ... ok
+test tests::read_bar_agrees_with_read_bars_on_every_slot ... ok
+test tests::sizing_a_register_leaves_the_command_alone_when_decoding_is_off ... ok
+test tests::the_command_bits_are_the_specified_positions ... ok
+test tests::the_header_type_and_the_multifunction_bit_are_read_apart ... ok
+test tests::the_interrupt_pin_register_reads_as_a_pin ... ok
+test tests::the_iterators_describe_themselves ... ok
+test tests::the_iterators_keep_the_standard_contract ... ok
+test tests::the_largest_regions_are_sized ... FAILED
+test tests::the_message_control_word_is_read_and_written_in_place ... ok
+test tests::the_message_signaled_interrupt_walk_ends_on_a_cyclic_list ... ok
+test tests::the_msix_control_bits_are_the_specifications ... ok
+test tests::the_msix_capability_decodes_with_its_table_size_off_by_one_corrected ... ok
+test tests::the_swizzle_matches_the_routing_tables_of_the_virt_machines ... ok
+test tests::the_swizzle_rotates_by_device ... ok
+test tests::the_walk_moves_past_empty_slots ... ok
+test tests::the_walk_follows_a_root_port_onto_the_bus_behind_it ... ok
+test tests::the_walk_reads_nothing_past_where_the_caller_stops ... ok
+
+failures:
+
+---- tests::a_64_bit_bar_in_the_last_slot_is_refused_without_probing_past_it stdout ----
+
+thread 'tests::a_64_bit_bar_in_the_last_slot_is_refused_without_probing_past_it' (1669779) panicked at src/tests.rs:715:5:
+assertion `left == right` failed
+  left: [(0, NoWritableBits { offset: 16 }), (1, NoWritableBits { offset: 20 }), (2, NoWritableBits { offset: 24 }), (3, NoWritableBits { offset: 28 }), (4, NoWritableBits { offset: 32 }), (5, SixtyFourBitInLastSlot { offset: 36 })]
+ right: [(5, SixtyFourBitInLastSlot { offset: 36 })]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::a_64_bit_bar_in_the_first_slot_keeps_its_high_half stdout ----
+
+thread 'tests::a_64_bit_bar_in_the_first_slot_keeps_its_high_half' (1669778) panicked at src/tests.rs:54:5:
+refused: [(2, NoWritableBits { offset: 24 }), (3, NoWritableBits { offset: 28 }), (4, NoWritableBits { offset: 32 }), (5, NoWritableBits { offset: 36 })]
+
+---- tests::a_64_bit_bar_whose_upper_half_reads_zero_is_refused stdout ----
+
+thread 'tests::a_64_bit_bar_whose_upper_half_reads_zero_is_refused' (1669780) panicked at src/tests.rs:645:5:
+assertion `left == right` failed
+  left: [(0, MaskNotContiguous { offset: 16 }), (2, NoWritableBits { offset: 24 }), (3, NoWritableBits { offset: 28 }), (4, NoWritableBits { offset: 32 }), (5, NoWritableBits { offset: 36 })]
+ right: [(0, MaskNotContiguous { offset: 16 })]
+
+---- tests::a_bar_mask_with_a_hole_is_refused stdout ----
+
+thread 'tests::a_bar_mask_with_a_hole_is_refused' (1669781) panicked at src/tests.rs:625:5:
+assertion `left == right` failed
+  left: [(0, MaskNotContiguous { offset: 16 }), (1, NoWritableBits { offset: 20 }), (2, NoWritableBits { offset: 24 }), (3, NoWritableBits { offset: 28 }), (4, NoWritableBits { offset: 32 }), (5, NoWritableBits { offset: 36 })]
+ right: [(0, MaskNotContiguous { offset: 16 })]
+
+---- tests::a_bar_whose_end_overflows_is_refused stdout ----
+
+thread 'tests::a_bar_whose_end_overflows_is_refused' (1669783) panicked at src/tests.rs:695:5:
+assertion `left == right` failed
+  left: [(0, EndOverflows { offset: 16 }), (2, NoWritableBits { offset: 24 }), (3, NoWritableBits { offset: 28 }), (4, NoWritableBits { offset: 32 }), (5, NoWritableBits { offset: 36 })]
+ right: [(0, EndOverflows { offset: 16 })]
+
+---- tests::a_bar_with_no_writable_bits_is_refused stdout ----
+
+thread 'tests::a_bar_with_no_writable_bits_is_refused' (1669784) panicked at src/tests.rs:667:5:
+assertion `left == right` failed
+  left: [(0, NoWritableBits { offset: 16 }), (2, NoWritableBits { offset: 24 }), (3, NoWritableBits { offset: 28 }), (4, NoWritableBits { offset: 32 }), (5, NoWritableBits { offset: 36 })]
+ right: [(0, NoWritableBits { offset: 16 }), (2, NoWritableBits { offset: 24 })]
+
+---- tests::a_prefetchable_bar_says_so stdout ----
+
+thread 'tests::a_prefetchable_bar_says_so' (1669800) panicked at src/tests.rs:832:5:
+[(3, NoWritableBits { offset: 28 }), (4, NoWritableBits { offset: 32 }), (5, NoWritableBits { offset: 36 })]
+
+---- tests::an_input_output_bar_is_decoded_and_sized stdout ----
+
+thread 'tests::an_input_output_bar_is_decoded_and_sized' (1669809) panicked at src/tests.rs:813:5:
+assertion `left == right` failed
+  left: [(3, MaskNotContiguous { offset: 28 }), (4, NoWritableBits { offset: 32 }), (5, NoWritableBits { offset: 36 })]
+ right: [(3, MaskNotContiguous { offset: 28 })]
+
+---- tests::bars_are_sized_and_restored stdout ----
+
+thread 'tests::bars_are_sized_and_restored' (1669815) panicked at src/tests.rs:54:5:
+refused: [(1, NoWritableBits { offset: 20 }), (2, NoWritableBits { offset: 24 }), (3, NoWritableBits { offset: 28 })]
+
+---- tests::each_slot_says_what_it_holds stdout ----
+
+thread 'tests::each_slot_says_what_it_holds' (1669820) panicked at src/tests.rs:1476:5:
+assertion `left == right` failed
+  left: [Ok(Bar(Bar { base_physical_address: 18253611008, size_bytes: 4096, space: Memory, is_64_bit: true, is_prefetchable: false })), Ok(UpperHalf), Ok(Bar(Bar { base_physical_address: 1342177280, size_bytes: 4096, space: Memory, is_64_bit: false, is_prefetchable: false })), Err(NoWritableBits { offset: 28 }), Err(NoWritableBits { offset: 32 }), Err(NoWritableBits { offset: 36 })]
+ right: [Ok(Bar(Bar { base_physical_address: 18253611008, size_bytes: 4096, space: Memory, is_64_bit: true, is_prefetchable: false })), Ok(UpperHalf), Ok(Bar(Bar { base_physical_address: 1342177280, size_bytes: 4096, space: Memory, is_64_bit: false, is_prefetchable: false })), Ok(Unimplemented), Ok(Unimplemented), Ok(Unimplemented)]
+
+---- tests::the_largest_regions_are_sized stdout ----
+
+thread 'tests::the_largest_regions_are_sized' (1669834) panicked at src/tests.rs:784:5:
+[(3, NoWritableBits { offset: 28 }), (4, NoWritableBits { offset: 32 }), (5, NoWritableBits { offset: 36 })]
+
+
+failures:
+    tests::a_64_bit_bar_in_the_first_slot_keeps_its_high_half
+    tests::a_64_bit_bar_in_the_last_slot_is_refused_without_probing_past_it
+    tests::a_64_bit_bar_whose_upper_half_reads_zero_is_refused
+    tests::a_bar_mask_with_a_hole_is_refused
+    tests::a_bar_whose_end_overflows_is_refused
+    tests::a_bar_with_no_writable_bits_is_refused
+    tests::a_prefetchable_bar_says_so
+    tests::an_input_output_bar_is_decoded_and_sized
+    tests::bars_are_sized_and_restored
+    tests::each_slot_says_what_it_holds
+    tests::the_largest_regions_are_sized
+
+test result: FAILED. 55 passed; 11 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p pci_configuration_space --lib`
+
+*** result: Failure(101)

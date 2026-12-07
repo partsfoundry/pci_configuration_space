@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace MsiCapability::capability_offset -> u32 with 0
+@@ -1676,17 +1676,17 @@
+     capability_offset: u32,
+     is_64_bit: bool,
+ }
+ 
+ impl MsiCapability {
+     /// Where the capability starts in config space: nonzero, a multiple of four.
+     #[must_use]
+     pub const fn capability_offset(&self) -> u32 {
+-        self.capability_offset
++        0 /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// Whether the message address is 64 bits.
+     #[must_use]
+     pub const fn is_64_bit(&self) -> bool {
+         self.is_64_bit
+     }
+ 

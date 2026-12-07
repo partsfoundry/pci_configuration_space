@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace == with != in probe_bar
+@@ -1272,17 +1272,17 @@
+     };
+ 
+     if decoding {
+         write_command(bus_device_function, access, command_before);
+     }
+ 
+     // An unimplemented BAR is hardwired to zero and reads back zero, type bits included.
+     // That is an empty slot, not a malformed one.
+-    if original == 0 && mask_lo == 0 {
++    if original != /* ~ changed by cargo-mutants ~ */ 0 && mask_lo == 0 {
+         return (Ok(BarSlot::Unimplemented), is_64_bit);
+     }
+     let sized = match size_from_mask(mask, decode_bits) {
+         Ok(size) => base
+             .checked_add(size)
+             .map(|_| size)
+             .ok_or(BarError::EndOverflows { offset }),
+         Err(MaskCause::NoWritableBits) => Err(BarError::NoWritableBits { offset }),

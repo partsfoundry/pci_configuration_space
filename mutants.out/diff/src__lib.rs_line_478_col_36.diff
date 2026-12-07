@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace & with | in bridge_buses
+@@ -470,17 +470,17 @@
+ pub fn bridge_buses<A: ConfigurationAccess + ?Sized>(
+     bus_device_function: BusDeviceFunction,
+     access: &mut A,
+ ) -> BridgeBuses {
+     let word = access.read(bus_device_function, BUS_NUMBERS_REGISTER);
+     BridgeBuses {
+         primary: (word & 0xff) as u8,
+         secondary: ((word >> 8) & 0xff) as u8,
+-        subordinate: ((word >> 16) & 0xff) as u8,
++        subordinate: ((word >> 16) | /* ~ changed by cargo-mutants ~ */ 0xff) as u8,
+     }
+ }
+ 
+ /// **One function the walk met**, with everything a census needs to print and everything the
+ /// walk itself needs to decide where to go next.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub struct Function {
+     bus_device_function: BusDeviceFunction,

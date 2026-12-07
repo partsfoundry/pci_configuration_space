@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace && with || in <impl Iterator for Walk<'_, A>>::next
+@@ -784,17 +784,17 @@
+                 // configured, and a lower bus belongs to another part of the tree.
+                 if behind.secondary > bus_device_function.bus()
+                     && u16::from(behind.secondary) < self.ceiling
+                 {
+                     let secondary = behind.secondary;
+                     // A second bridge naming a queued bus is a firmware error, and must not narrow
+                     // the scan the first one asked for.
+                     if !self.buses.has_queued(secondary)
+-                        && leads_to_one_device(bus_device_function, self.access)
++                        || /* ~ changed by cargo-mutants ~ */ leads_to_one_device(bus_device_function, self.access)
+                     {
+                         self.one_device_buses[secondary as usize >> 6] |= 1u64 << (secondary & 63);
+                     }
+                     self.buses.enqueue(secondary);
+                 }
+                 behind
+             });
+             return Some(Function {

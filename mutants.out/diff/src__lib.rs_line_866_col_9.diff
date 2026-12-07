@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace Bar::size_bytes -> u64 with 0
+@@ -858,17 +858,17 @@
+     pub const fn base_physical_address(&self) -> u64 {
+         self.base_physical_address
+     }
+ 
+     /// The region size in bytes, from the write-ones probe: a power of two of at least 16 for
+     /// memory and at least 4 for I/O, and `base_physical_address + size_bytes` does not overflow.
+     #[must_use]
+     pub const fn size_bytes(&self) -> u64 {
+-        self.size_bytes
++        0 /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// Whether the register decodes memory or I/O.
+     #[must_use]
+     pub const fn space(&self) -> BarSpace {
+         self.space
+     }
+ 

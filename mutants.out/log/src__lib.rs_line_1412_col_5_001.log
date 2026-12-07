@@ -1,0 +1,62 @@
+
+*** src/lib.rs:1412:5: replace capability_entries -> CapabilityEntries<'_, A> with CapabilityEntries::from_iter([Default::default()])
+
+*** mutation diff:
+--- src/lib.rs
++++ replace capability_entries -> CapabilityEntries<'_, A> with CapabilityEntries::from_iter([Default::default()])
+@@ -1404,22 +1404,17 @@
+ /// assert_eq!(entries.next().map(|entry| entry.identifier()), Some(0x10));
+ /// assert!(entries.next().is_none());
+ /// ```
+ #[must_use = "the iterator reads nothing until it is iterated"]
+ pub fn capability_entries<A: ConfigurationAccess + ?Sized>(
+     bus_device_function: BusDeviceFunction,
+     access: &mut A,
+ ) -> CapabilityEntries<'_, A> {
+-    CapabilityEntries {
+-        access,
+-        bus_device_function,
+-        at: None,
+-        hops: 0,
+-    }
++    CapabilityEntries::from_iter([Default::default()]) /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ /// **The iterator [`capability_entries`] returns**. It holds the access for as long as it lives.
+ #[derive(Debug)]
+ pub struct CapabilityEntries<'a, A: ConfigurationAccess + ?Sized> {
+     access: &'a mut A,
+     bus_device_function: BusDeviceFunction,
+     /// The next entry's offset; `None` before the first step.
+
+
+*** /home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo test --no-run --verbose --package=pci_configuration_space@0.1.0
+       Dirty pci_configuration_space v0.1.0 (/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp): the file `src/lib.rs` has changed (1796658318.913695620s, 583005211ns after last build at 1796658318.330690409s)
+   Compiling pci_configuration_space v0.1.0 (/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp)
+     Running `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name pci_configuration_space --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --emit=dep-info,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=733d4585a7028c56 -C extra-filename=-604139049d954f09 --out-dir /home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/build/pci_configuration_space/604139049d954f09/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/incremental --force-warn=unused_crate_dependencies`
+     Running `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name pci_configuration_space --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=63448aff6ec28ffe -C extra-filename=-40d2b7a454c77c3e --out-dir /home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/build/pci_configuration_space/40d2b7a454c77c3e/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/incremental --force-warn=unused_crate_dependencies`
+error[E0599]: no associated function or constant named `from_iter` found for struct `CapabilityEntries<'a, A>` in the current scope
+    --> src/lib.rs:1412:24
+     |
+1412 |     CapabilityEntries::from_iter([Default::default()]) /* ~ changed by cargo-mutants ~ */
+     |                        ^^^^^^^^^ associated function or constant not found in `CapabilityEntries<'_, _>`
+...
+1417 | pub struct CapabilityEntries<'a, A: ConfigurationAccess + ?Sized> {
+     | ----------------------------------------------------------------- associated function or constant `from_iter` not found for this struct
+     |
+     = help: items from traits can only be used if the trait is implemented and in scope
+     = note: the following trait defines an item `from_iter`, perhaps you need to implement it:
+             candidate #1: `FromIterator`
+
+For more information about this error, try `rustc --explain E0599`.
+error: could not compile `pci_configuration_space` (lib) due to 1 previous error
+
+Caused by:
+  process didn't exit successfully: `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name pci_configuration_space --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=63448aff6ec28ffe -C extra-filename=-40d2b7a454c77c3e --out-dir /home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/build/pci_configuration_space/40d2b7a454c77c3e/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/incremental --force-warn=unused_crate_dependencies` (exit status: 1)
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `pci_configuration_space` (lib test) due to 1 previous error
+
+Caused by:
+  process didn't exit successfully: `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name pci_configuration_space --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --emit=dep-info,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=733d4585a7028c56 -C extra-filename=-604139049d954f09 --out-dir /home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/build/pci_configuration_space/604139049d954f09/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-emtwBL.tmp/target/debug/incremental --force-warn=unused_crate_dependencies` (exit status: 1)
+
+*** result: Failure(101)

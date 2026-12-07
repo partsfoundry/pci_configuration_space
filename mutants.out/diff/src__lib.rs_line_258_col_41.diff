@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace << with >>
+@@ -250,17 +250,17 @@
+ pub const COMMAND_INPUT_OUTPUT_SPACE_ENABLE: u16 = 1;
+ /// Command register bit 2, Bus Master Enable (section 6.2.2). Bus mastering is direct memory access (DMA) permission at
+ /// the PCI level: without it the function cannot issue a single memory transaction. A caller that
+ /// polices where the DMA goes sets this bit last, after its own checks are in place.
+ pub const COMMAND_BUS_MASTER_ENABLE: u16 = 1 << 2;
+ 
+ /// Status register bit 4, Capabilities List (PCI Local Bus Specification 3.0, section 6.2.3): this
+ /// function has a capability list.
+-const STATUS_CAPABILITIES_LIST: u16 = 1 << 4;
++const STATUS_CAPABILITIES_LIST: u16 = 1 >> /* ~ changed by cargo-mutants ~ */ 4;
+ 
+ /// **The header layout code of `function`**, with the multifunction bit masked off: 0 an
+ /// endpoint, [`HEADER_TYPE_BRIDGE`] a bridge (PCI Local Bus Specification 3.0, section 6.2.1).
+ /// Masked here rather than at every call site, because an unmasked comparison against 1 misses
+ /// every multifunction bridge, which is what a switch's upstream port is.
+ #[must_use]
+ pub fn header_type<A: ConfigurationAccess + ?Sized>(
+     function: BusDeviceFunction,

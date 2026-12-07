@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace && with || in read_bar
+@@ -1075,17 +1075,17 @@
+         return Err(BarError::SlotOutOfRange { slot });
+     }
+     // The slot is an upper half when the slot before is the lower half of a 64-bit BAR, and the
+     // slot before is a lower half only when it is not itself an upper half, so the registers are
+     // read from slot 0. At most five reads, and no writes.
+     let mut upper_half = false;
+     for before in 0..slot {
+         upper_half = !upper_half
+-            && states_64_bit_memory(
++            || /* ~ changed by cargo-mutants ~ */ states_64_bit_memory(
+                 access.read(bus_device_function, BAR0_REGISTER + before as u32 * 4),
+             );
+     }
+     if upper_half {
+         return Ok(BarSlot::UpperHalf);
+     }
+     probe_bar(bus_device_function, access, slot as u8, slots).0
+ }

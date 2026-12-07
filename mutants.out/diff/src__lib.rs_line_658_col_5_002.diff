@@ -1,0 +1,39 @@
+--- src/lib.rs
++++ replace walk -> Walk<'_, A> with Walk::new(Default::default())
+@@ -650,35 +650,17 @@
+ /// assert_eq!((first.vendor_id(), first.device_id()), (0x1af4, 0x1042));
+ /// ```
+ #[must_use = "the walk reads nothing until it is iterated"]
+ pub fn walk<A: ConfigurationAccess + ?Sized>(
+     access: &mut A,
+     root_bus: u8,
+     ceiling: u16,
+ ) -> Walk<'_, A> {
+-    let ceiling = ceiling.min(256);
+-    let buses = if u16::from(root_bus) < ceiling {
+-        BusQueue::starting_at(root_bus)
+-    } else {
+-        BusQueue::empty()
+-    };
+-    Walk {
+-        access,
+-        ceiling,
+-        buses,
+-        buses_scanned: 0,
+-        bus: None,
+-        device: 0,
+-        one_device_buses: [0; 4],
+-        later_devices: 1..32,
+-        functions_left: 0..0,
+-        functions: 0,
+-        multifunction: false,
+-    }
++    Walk::new(Default::default()) /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ /// **The iterator [`walk`] returns**: each function of a PCI topology, bus by bus in the order
+ /// the bridges name them. It holds the access for as long as it lives.
+ ///
+ /// **A bus behind a PCI Express downstream port holds device 0 alone**, so the walk reads no other
+ /// device number there. The port is a root port, a downstream port of a switch, or a bridge from
+ /// PCI to PCI Express, as its PCI Express capability says. A conforming port rejects a request for

@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace & with ^ in capabilities
+@@ -1320,17 +1320,17 @@
+     bus_device_function: BusDeviceFunction,
+     access: &mut A,
+     mut visit: impl FnMut(u32, u32, &mut A) -> Option<T>,
+ ) -> Option<T> {
+     let status = (access.read(bus_device_function, COMMAND_REGISTER) >> 16) as u16;
+     if status & STATUS_CAPABILITIES_LIST == 0 {
+         return None;
+     }
+-    let mut at = access.read(bus_device_function, CAPABILITIES_POINTER_REGISTER) & 0xfc;
++    let mut at = access.read(bus_device_function, CAPABILITIES_POINTER_REGISTER) ^ /* ~ changed by cargo-mutants ~ */ 0xfc;
+     for _ in 0..CAPABILITY_HOPS {
+         if at == 0 {
+             return None;
+         }
+         let head = access.read(bus_device_function, at);
+         if let Some(answer) = visit(at, head, access) {
+             return Some(answer);
+         }

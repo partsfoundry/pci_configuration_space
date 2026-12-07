@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace >> with << in capabilities
+@@ -1316,17 +1316,17 @@
+ /// reserved. `visit` gets the entry's offset (nonzero, a multiple of four), its first dword and
+ /// the access for the rest of the entry; it returns `Some` to stop with that answer. At most
+ /// [`CAPABILITY_HOPS`] entries are visited, so a cycle ends the walk.
+ fn capabilities<A: ConfigurationAccess + ?Sized, T>(
+     bus_device_function: BusDeviceFunction,
+     access: &mut A,
+     mut visit: impl FnMut(u32, u32, &mut A) -> Option<T>,
+ ) -> Option<T> {
+-    let status = (access.read(bus_device_function, COMMAND_REGISTER) >> 16) as u16;
++    let status = (access.read(bus_device_function, COMMAND_REGISTER) << /* ~ changed by cargo-mutants ~ */ 16) as u16;
+     if status & STATUS_CAPABILITIES_LIST == 0 {
+         return None;
+     }
+     let mut at = access.read(bus_device_function, CAPABILITIES_POINTER_REGISTER) & 0xfc;
+     for _ in 0..CAPABILITY_HOPS {
+         if at == 0 {
+             return None;
+         }

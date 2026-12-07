@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ delete match arm 0 in InterruptPin::swizzle
+@@ -351,17 +351,17 @@
+     /// // The rotation wraps, which is what makes it a swizzle rather than an offset.
+     /// let fifth = BusDeviceFunction::new(0, 4, 0).unwrap();
+     /// assert_eq!(InterruptPin::A.swizzle(fifth), InterruptPin::A);
+     /// ```
+     #[doc(alias = "irq")]
+     #[must_use]
+     pub const fn swizzle(self, function: BusDeviceFunction) -> InterruptPin {
+         match (self as u8 - 1 + function.device()) % 4 {
+-            0 => InterruptPin::A,
++             /* ~ changed by cargo-mutants ~ */
+             1 => InterruptPin::B,
+             2 => InterruptPin::C,
+             _ => InterruptPin::D,
+         }
+     }
+ }
+ 
+ /// **`function`'s legacy interrupt pin**, from its Interrupt Pin register (PCI Local Bus

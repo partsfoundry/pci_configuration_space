@@ -1,0 +1,30 @@
+--- src/lib.rs
++++ replace <impl fmt::Display for MsixCapabilityError>::fmt -> fmt::Result with Ok(Default::default())
+@@ -1627,26 +1627,17 @@
+         offset: u32,
+         /// The index the capability states.
+         bar: u8,
+     },
+ }
+ 
+ impl fmt::Display for MsixCapabilityError {
+     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+-        match *self {
+-            MsixCapabilityError::TableBarOutOfRange { offset, bar } => write!(
+-                f,
+-                "MSI-X capability at {offset:#x} puts its table in base address register {bar}, which does not exist"
+-            ),
+-            MsixCapabilityError::PendingBitArrayBarOutOfRange { offset, bar } => write!(
+-                f,
+-                "MSI-X capability at {offset:#x} puts its pending bit array in base address register {bar}, which does not exist"
+-            ),
+-        }
++        Ok(Default::default()) /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ impl core::error::Error for MsixCapabilityError {}
+ 
+ /// The MSI-X capability id in a config-space capability list (PCI Local Bus Specification 3.0,
+ /// section 6.8.2).
+ pub const CAPABILITY_ID_MSIX: u8 = 0x11;

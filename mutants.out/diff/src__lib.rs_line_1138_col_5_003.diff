@@ -1,0 +1,27 @@
+--- src/lib.rs
++++ replace read_bars -> Bars<'_, A> with Bars::from(Default::default())
+@@ -1130,23 +1130,17 @@
+ ///
+ /// An item is an `Err` for any [`BarError`] that [`read_bar`] answers for its slot, except
+ /// [`BarError::SlotOutOfRange`]: the iterator stops at the header's last slot.
+ #[must_use = "the iterator reads nothing until it is iterated"]
+ pub fn read_bars<A: ConfigurationAccess + ?Sized>(
+     bus_device_function: BusDeviceFunction,
+     access: &mut A,
+ ) -> Bars<'_, A> {
+-    Bars {
+-        access,
+-        bus_device_function,
+-        slots: None,
+-        slot: 0,
+-        upper_half: false,
+-    }
++    Bars::from(Default::default()) /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ /// **The iterator [`read_bars`] returns**: one `Result<BarSlot, BarError>` per BAR slot of the
+ /// header. It holds the access for as long as it lives.
+ pub struct Bars<'a, A: ConfigurationAccess + ?Sized> {
+     access: &'a mut A,
+     bus_device_function: BusDeviceFunction,
+     /// How many slots the header has; `None` until the first step reads the header type.

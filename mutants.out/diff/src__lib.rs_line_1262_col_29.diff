@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace & with | in probe_bar
+@@ -1254,17 +1254,17 @@
+         )
+     } else if space == BarSpace::InputOutput {
+         let decode_bits = if mask_lo & 0xffff_0000 == 0 {
+             BAR_DECODE_BITS_INPUT_OUTPUT_16
+         } else {
+             BAR_DECODE_BITS_INPUT_OUTPUT
+         };
+         (
+-            original as u64 & decode_bits,
++            original as u64 | /* ~ changed by cargo-mutants ~ */ decode_bits,
+             mask_lo as u64 & decode_bits,
+             decode_bits,
+         )
+     } else {
+         (
+             original as u64 & BAR_DECODE_BITS_32,
+             mask_lo as u64 & BAR_DECODE_BITS_32,
+             BAR_DECODE_BITS_32,

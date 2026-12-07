@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace << with >>
+@@ -1463,17 +1463,17 @@
+ /// The PCI Express capability id (PCI Express Base Specification, section 7.5.3.1).
+ const CAPABILITY_ID_PCI_EXPRESS: u8 = 0x10;
+ 
+ /// The Device Control 2 register's offset in the PCI Express capability (PCI Express Base
+ /// Specification, section 7.5.3.16). A version 1 capability has no such register.
+ const PCI_EXPRESS_DEVICE_CONTROL_2: u32 = 0x28;
+ 
+ /// Device Control 2 bit 5, Alternative Routing-ID Interpretation Forwarding Enable.
+-const ARI_FORWARDING_ENABLE: u32 = 1 << 5;
++const ARI_FORWARDING_ENABLE: u32 = 1 >> /* ~ changed by cargo-mutants ~ */ 5;
+ 
+ /// Whether the bus behind `bridge` can hold device 0 alone: its PCI Express capability says it is a
+ /// root port (4), a switch's downstream port (6) or a PCI-to-PCI-Express bridge (8), and
+ /// Alternative Routing-ID Interpretation forwarding is off. A bridge with no such capability is a
+ /// conventional one, with 32 devices behind it.
+ fn leads_to_one_device<A: ConfigurationAccess + ?Sized>(
+     bridge: BusDeviceFunction,
+     access: &mut A,

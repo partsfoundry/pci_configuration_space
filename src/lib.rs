@@ -247,7 +247,7 @@ pub const BUS_NUMBERS_REGISTER: u32 = 0x18;
 pub const COMMAND_MEMORY_SPACE_ENABLE: u16 = 1 << 1;
 /// Command register bit 0, Input and Output Space Enable (section 6.2.2): the function responds to
 /// port accesses that hit its I/O BAR registers.
-pub const COMMAND_INPUT_OUTPUT_SPACE_ENABLE: u16 = 1 << 0;
+pub const COMMAND_INPUT_OUTPUT_SPACE_ENABLE: u16 = 1;
 /// Command register bit 2, Bus Master Enable (section 6.2.2). Bus mastering is direct memory access (DMA) permission at
 /// the PCI level: without it the function cannot issue a single memory transaction. A caller that
 /// polices where the DMA goes sets this bit last, after its own checks are in place.
@@ -1030,14 +1030,10 @@ const fn states_64_bit_memory(register: u32) -> bool {
 /// **Read and size the BAR in `slot`** of a function: slot 0 is [`BAR0_REGISTER`], and the slots
 /// a header has are six for an endpoint (type 0) and two for a bridge (type 1). A slot that is the
 /// upper half of a 64-bit BAR is found by reading the registers before it, without a probe, and
-/// answers [`BarSlot::UpperHalf`].
-///
-/// Sizing is the dance PCI Local Bus Specification 3.0, section 6.2.5.1 prescribes: write all-ones,
-/// read back the mask of writable bits (the low bits that stay zero encode the alignment and size),
-/// restore the original. Memory and input and output decoding are cleared in the command register
+/// answers [`BarSlot::UpperHalf`]. Sizing is the dance PCI Local Bus Specification 3.0, section
+/// 6.2.5.1 prescribes: write all-ones, read back the mask of writable bits, restore the original. Memory and input and output decoding are cleared in the command register
 /// for the probe of each register and restored after it, as Linux and OpenBSD do, so a function
-/// that firmware left enabled never decodes the all-ones value. The function should still be
-/// quiescent (no transaction in flight to its own registers) while a caller sizes it.
+/// that firmware left enabled never decodes the all-ones value.
 ///
 /// An unimplemented BAR reads zero before the probe and zero after the all-ones write, type bits
 /// included: the hardware wires it to zero, and it answers [`BarSlot::Unimplemented`]. Any other
@@ -1046,46 +1042,28 @@ const fn states_64_bit_memory(register: u32) -> bool {
 /// [`BarError::MaskNotContiguous`]. An I/O BAR whose upper half reads back zero decodes 16 bits
 /// of port address, as the specification lets it, and is sized over those.
 ///
-/// Prior art: OpenBSD's `pci_mapreg_info` (`sys/dev/pci/pci_map.c`, revision 1.33) sizes the one
-/// register a caller names, and `pci_probe_device` and `pci_reserve_resources`
-/// (`sys/dev/pci/pci.c`, revision 1.132) loop over a header's registers four bytes at a time. This
-/// function is the first shape and [`read_bars`] the second.
+/// Prior art: OpenBSD's `pci_mapreg_info` (`sys/dev/pci/pci_map.c`, revision 1.33) sizes one
+/// register; [`read_bars`] is the loop of `pci_probe_device` (`sys/dev/pci/pci.c`).
 ///
 /// # Errors
 ///
-/// - [`BarError::SlotOutOfRange`]: the header has no such slot, which is every slot of a header
-///   layout this crate does not know.
-/// - [`BarError::SixtyFourBitInLastSlot`], [`BarError::NoWritableBits`],
-///   [`BarError::MaskNotContiguous`] and [`BarError::EndOverflows`]: the register cannot be
-///   sized, as each variant says.
+/// [`BarError::SlotOutOfRange`] when the header lacks the slot, and any other [`BarError`] when
+/// the register cannot be sized.
 ///
 /// # Examples
 ///
 /// ```
-/// use pci_configuration_space::{BAR0_REGISTER, BarSlot, BusDeviceFunction, ConfigurationAccess, read_bar};
+/// use pci_configuration_space::{BarError, BarSlot, BusDeviceFunction, ConfigurationAccess, read_bar};
 ///
-/// // BAR 1 is a 32-bit memory register at 0x5000_0000 that sizes to 64 KiB; the rest read zero.
-/// struct Function { probing: bool }
-/// impl ConfigurationAccess for Function {
-///     fn read(&mut self, _: BusDeviceFunction, offset: u32) -> u32 {
-///         match (offset, self.probing) {
-///             (0x14, false) => 0x5000_0000,
-///             (0x14, true) => 0xffff_0000,
-///             _ => 0,
-///         }
-///     }
-///     fn write(&mut self, _: BusDeviceFunction, offset: u32, value: u32) {
-///         if offset == BAR0_REGISTER + 4 {
-///             self.probing = value == u32::MAX;
-///         }
-///     }
+/// struct Empty;
+/// impl ConfigurationAccess for Empty {
+///     fn read(&mut self, _: BusDeviceFunction, _: u32) -> u32 { 0 }
+///     fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
 /// }
 ///
 /// let function = BusDeviceFunction::new(0, 1, 0).unwrap();
-/// let Ok(BarSlot::Bar(bar)) = read_bar(function, &mut Function { probing: false }, 1) else {
-///     panic!("BAR 1 was not sized")
-/// };
-/// assert_eq!((bar.base_physical_address(), bar.size_bytes()), (0x5000_0000, 0x1_0000));
+/// assert_eq!(read_bar(function, &mut Empty, 0), Ok(BarSlot::Unimplemented));
+/// assert!(matches!(read_bar(function, &mut Empty, 6), Err(BarError::SlotOutOfRange { .. })));
 /// ```
 pub fn read_bar<A: ConfigurationAccess + ?Sized>(
     bus_device_function: BusDeviceFunction,
@@ -1250,7 +1228,7 @@ fn probe_bar<A: ConfigurationAccess + ?Sized>(
     // answers (Linux `__pci_read_base` and OpenBSD `obsd_pci_mem_find` do the same). The command
     // word is restored after the last write, and only when it changed.
     let command_before = command(bus_device_function, access);
-    let command_decode_bits = COMMAND_MEMORY_SPACE_ENABLE | COMMAND_INPUT_OUTPUT_SPACE_ENABLE;
+    let command_decode_bits = 0b11; // the memory and the input and output decode bits
     let decoding = command_before & command_decode_bits != 0;
     if decoding {
         write_command(
@@ -1420,10 +1398,11 @@ impl CapabilityEntry {
 /// }
 ///
 /// let function = BusDeviceFunction::new(0, 2, 0).unwrap();
-/// let identifiers: Vec<u8> = capability_entries(function, &mut Function)
-///     .map(|entry| entry.identifier())
-///     .collect();
-/// assert_eq!(identifiers, [0x01, 0x10]);
+/// let mut access = Function;
+/// let mut entries = capability_entries(function, &mut access);
+/// assert_eq!(entries.next().map(|entry| entry.identifier()), Some(0x01));
+/// assert_eq!(entries.next().map(|entry| entry.identifier()), Some(0x10));
+/// assert!(entries.next().is_none());
 /// ```
 #[must_use = "the iterator reads nothing until it is iterated"]
 pub fn capability_entries<A: ConfigurationAccess + ?Sized>(

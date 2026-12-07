@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace MsixCapability::table_offset -> u32 with 1
+@@ -1535,17 +1535,17 @@
+     #[must_use]
+     pub const fn table_bar(&self) -> u8 {
+         self.table_bar
+     }
+ 
+     /// The table's byte offset into that BAR. Eight-byte aligned by the field's encoding.
+     #[must_use]
+     pub const fn table_offset(&self) -> u32 {
+-        self.table_offset
++        1 /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// Which BAR the pending bit array lives in, 0 to 5. Often the table's, sometimes not.
+     #[must_use]
+     pub const fn pending_bit_array_bar(&self) -> u8 {
+         self.pending_bit_array_bar
+     }
+ 

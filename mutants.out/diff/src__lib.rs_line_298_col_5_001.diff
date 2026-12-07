@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace command -> u16 with 1
+@@ -290,17 +290,17 @@
+ 
+ /// **`function`'s command register** (PCI Local Bus Specification 3.0, section 6.2.2): the low
+ /// half of the dword at [`COMMAND_REGISTER`].
+ #[must_use]
+ pub fn command<A: ConfigurationAccess + ?Sized>(
+     function: BusDeviceFunction,
+     access: &mut A,
+ ) -> u16 {
+-    access.read(function, COMMAND_REGISTER) as u16
++    1 /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ /// **Write `function`'s command register.** The status register shares the dword, and its error
+ /// bits clear when a one is written to them, so the write carries zeros in the status half and
+ /// leaves every status bit as it was.
+ pub fn write_command<A: ConfigurationAccess + ?Sized>(
+     function: BusDeviceFunction,
+     access: &mut A,

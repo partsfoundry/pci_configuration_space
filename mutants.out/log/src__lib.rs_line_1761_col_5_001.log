@@ -1,0 +1,64 @@
+
+*** src/lib.rs:1761:5: replace msi_capability -> Option<MsiCapability> with Some(Default::default())
+
+*** mutation diff:
+--- src/lib.rs
++++ replace msi_capability -> Option<MsiCapability> with Some(Default::default())
+@@ -1753,25 +1753,17 @@
+ /// assert_eq!(msi.capability_offset(), 0x40);
+ /// assert!(msi.is_64_bit());
+ /// ```
+ #[must_use]
+ pub fn msi_capability<A: ConfigurationAccess + ?Sized>(
+     bus_device_function: BusDeviceFunction,
+     access: &mut A,
+ ) -> Option<MsiCapability> {
+-    capabilities(bus_device_function, access, |at, head, _| {
+-        ((head & 0xff) as u8 == CAPABILITY_ID_MSI).then(|| {
+-            let control = (head >> 16) as u16;
+-            MsiCapability {
+-                capability_offset: at,
+-                is_64_bit: control & MSI_64_BIT != 0,
+-            }
+-        })
+-    })
++    Some(Default::default()) /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ /// Message Control bit 15: **MSI-X Enable** (PCI Local Bus Specification 3.0, section 6.8.2.3).
+ /// Until it is set the function delivers its legacy interrupt pins.
+ pub const MSIX_ENABLE: u16 = 1 << 15;
+ 
+ /// Message Control bit 14: **Function Mask** (section 6.8.2.3). Set, every vector is masked
+ /// whatever its own per-entry control bit says. It is set at reset on some parts, so a driver
+
+
+*** /home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo test --no-run --verbose --package=pci_configuration_space@0.1.0
+       Dirty pci_configuration_space v0.1.0 (/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-KNtCpY.tmp): the file `src/lib.rs` has changed (1796658345.810936035s, 584005220ns after last build at 1796658345.226930815s)
+   Compiling pci_configuration_space v0.1.0 (/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-KNtCpY.tmp)
+     Running `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name pci_configuration_space --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=63448aff6ec28ffe -C extra-filename=-40d2b7a454c77c3e --out-dir /home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-KNtCpY.tmp/target/debug/build/pci_configuration_space/40d2b7a454c77c3e/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-KNtCpY.tmp/target/debug/incremental --force-warn=unused_crate_dependencies`
+     Running `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name pci_configuration_space --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --emit=dep-info,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=733d4585a7028c56 -C extra-filename=-604139049d954f09 --out-dir /home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-KNtCpY.tmp/target/debug/build/pci_configuration_space/604139049d954f09/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-KNtCpY.tmp/target/debug/incremental --force-warn=unused_crate_dependencies`
+error[E0277]: the trait bound `MsiCapability: Default` is not satisfied
+    --> src/lib.rs:1761:10
+     |
+1761 |     Some(Default::default()) /* ~ changed by cargo-mutants ~ */
+     |          ^^^^^^^^^^^^^^^^^^ the trait `Default` is not implemented for `MsiCapability`
+     |
+help: consider annotating `MsiCapability` with `#[derive(Default)]`
+     |
+1675 + #[derive(Default)]
+1676 | pub struct MsiCapability {
+     |
+
+For more information about this error, try `rustc --explain E0277`.
+error: could not compile `pci_configuration_space` (lib) due to 1 previous error
+
+Caused by:
+  process didn't exit successfully: `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name pci_configuration_space --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=63448aff6ec28ffe -C extra-filename=-40d2b7a454c77c3e --out-dir /home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-KNtCpY.tmp/target/debug/build/pci_configuration_space/40d2b7a454c77c3e/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-KNtCpY.tmp/target/debug/incremental --force-warn=unused_crate_dependencies` (exit status: 1)
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `pci_configuration_space` (lib test) due to 1 previous error
+
+Caused by:
+  process didn't exit successfully: `/home/calef/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc --crate-name pci_configuration_space --edition=2024 src/lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat,unused-externs-silent --emit=dep-info,link -C embed-bitcode=no -C debuginfo=2 --warn=unsafe_op_in_unsafe_fn --warn=unexpected_cfgs '--warn=clippy::undocumented_unsafe_blocks' '--warn=clippy::semicolon_if_nothing_returned' '--warn=clippy::ptr_as_ptr' --warn=missing_docs '--warn=clippy::manual_let_else' '--warn=clippy::doc_markdown' '--warn=clippy::cast_ptr_alignment' --check-cfg 'cfg(kani)' --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=733d4585a7028c56 -C extra-filename=-604139049d954f09 --out-dir /home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-KNtCpY.tmp/target/debug/build/pci_configuration_space/604139049d954f09/out -C incremental=/home/calef/.cache/tmp/cargo-mutants-1211-p1-before-pre-release-KNtCpY.tmp/target/debug/incremental --force-warn=unused_crate_dependencies` (exit status: 1)
+
+*** result: Failure(101)

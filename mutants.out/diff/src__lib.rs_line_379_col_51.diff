@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace >> with << in interrupt_pin
+@@ -371,17 +371,17 @@
+ /// # Errors
+ ///
+ /// [`InterruptPinError::Reserved`] when the register reads above 4, a value the specification
+ /// reserves.
+ pub fn interrupt_pin<A: ConfigurationAccess + ?Sized>(
+     function: BusDeviceFunction,
+     access: &mut A,
+ ) -> Result<Option<InterruptPin>, InterruptPinError> {
+-    match (access.read(function, INTERRUPT_DWORD) >> 8) as u8 {
++    match (access.read(function, INTERRUPT_DWORD) << /* ~ changed by cargo-mutants ~ */ 8) as u8 {
+         0 => Ok(None),
+         1 => Ok(Some(InterruptPin::A)),
+         2 => Ok(Some(InterruptPin::B)),
+         3 => Ok(Some(InterruptPin::C)),
+         4 => Ok(Some(InterruptPin::D)),
+         value => Err(InterruptPinError::Reserved { value }),
+     }
+ }

@@ -870,7 +870,7 @@ fn a_cyclic_capability_list_terminates() {
     // Point the second cap's `next` back at the first.
     cfg.space
         .insert((0, 1, 0, 0x50), u32::from_le_bytes([0x09, 0x40, 20, 2]));
-    let n = capability_entries(at(0, 1, 0), &mut cfg).count();
+    let n = capability_entries(at(0, 1, 0), &mut cfg).take(100).count();
     assert!(n <= 64, "the walk did not terminate promptly on a cycle");
 }
 
@@ -1725,7 +1725,9 @@ fn sizing_a_register_leaves_the_command_alone_when_decoding_is_off() {
 #[test]
 fn capability_entries_yield_every_entry_in_list_order() {
     let mut cfg = FakeCfg::new();
-    let entries: Vec<_> = capability_entries(at(0, 1, 0), &mut cfg).collect();
+    let entries: Vec<_> = capability_entries(at(0, 1, 0), &mut cfg)
+        .take(100)
+        .collect();
     let offsets: Vec<u32> = entries.iter().map(|entry| entry.offset()).collect();
     assert_eq!(offsets, [0x40, 0x50, 0x70]);
     assert_eq!(entries[0].identifier(), 0x09);
@@ -1746,14 +1748,20 @@ fn capability_entries_end_on_a_list_that_points_at_itself() {
         }
         fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
     }
-    assert_eq!(capability_entries(at(0, 1, 0), &mut Loop).count(), 64);
+    assert_eq!(
+        capability_entries(at(0, 1, 0), &mut Loop).take(100).count(),
+        64
+    );
 }
 
 #[test]
 fn capability_entries_are_empty_without_the_status_bit() {
     let mut cfg = FakeCfg::new();
     cfg.space.insert((0, 1, 0, 0x04), 0);
-    assert_eq!(capability_entries(at(0, 1, 0), &mut cfg).count(), 0);
+    assert_eq!(
+        capability_entries(at(0, 1, 0), &mut cfg).take(100).count(),
+        0
+    );
 }
 
 #[test]

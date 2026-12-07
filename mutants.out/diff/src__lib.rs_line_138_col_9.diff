@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace BusDeviceFunction::function -> u8 with 0
+@@ -130,17 +130,17 @@
+     #[must_use]
+     pub const fn device(self) -> u8 {
+         self.device
+     }
+ 
+     /// The function number in the device, 0 to 7.
+     #[must_use]
+     pub const fn function(self) -> u8 {
+-        self.function
++        0 /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// The function's byte offset inside the ECAM window: 4 KiB per function, laid out
+     /// `bus:8 | device:5 | function:3 | offset:12`. This shift-and-or is the ECAM layout, and the
+     /// result is below `0x1000_0000`, the size of a 256-bus window.
+     #[doc(alias = "enhanced configuration access mechanism")]
+     #[must_use]
+     pub const fn ecam_offset(self) -> u32 {

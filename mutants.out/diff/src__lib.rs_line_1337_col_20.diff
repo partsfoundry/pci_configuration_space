@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace >> with << in capabilities
+@@ -1329,17 +1329,17 @@
+     for _ in 0..CAPABILITY_HOPS {
+         if at == 0 {
+             return None;
+         }
+         let head = access.read(bus_device_function, at);
+         if let Some(answer) = visit(at, head, access) {
+             return Some(answer);
+         }
+-        at = (head >> 8) & 0xfc;
++        at = (head << /* ~ changed by cargo-mutants ~ */ 8) & 0xfc;
+     }
+     None
+ }
+ 
+ /// **One entry of a function's capability list** (PCI Local Bus Specification 3.0, section 6.7): where
+ /// it sits, which capability it is and its first dword. [`capability_entries`] yields one for every
+ /// entry, whatever its identifier, so a caller can find the capabilities this crate does not decode
+ /// (PCI Express, power management, another vendor's). The decoded capabilities are

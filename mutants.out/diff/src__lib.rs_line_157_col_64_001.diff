@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace | with ^ in BusDeviceFunction::requester_id
+@@ -149,17 +149,17 @@
+ 
+     /// The **PCI Express (PCIe) requester id**: the 16-bit `bus:8 | device:5 | function:3` a function stamps on
+     /// every memory transaction it issues (PCI Express Base Specification, "Requester ID"), and
+     /// the key an input and output memory management unit looks a device up by: the Arm System Memory Management Unit version 3 (SMMUv3)
+     /// `StreamID` and the RISC-V input and output memory management unit (IOMMU) `device_id` are both this number when the machine's
+     /// `iommu-map` is the identity.
+     #[must_use]
+     pub const fn requester_id(self) -> u16 {
+-        ((self.bus as u16) << 8) | ((self.device as u16) << 3) | (self.function as u16)
++        ((self.bus as u16) << 8) | ((self.device as u16) << 3) ^ /* ~ changed by cargo-mutants ~ */ (self.function as u16)
+     }
+ }
+ 
+ /// Prints the function as `bus:device.function` in lowercase hexadecimal, `00:01.0`, the form
+ /// `lspci` and the kernels' logs use.
+ impl fmt::Display for BusDeviceFunction {
+     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+         write!(

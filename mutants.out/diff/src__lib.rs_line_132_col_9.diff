@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace BusDeviceFunction::device -> u8 with 0
+@@ -124,17 +124,17 @@
+     #[must_use]
+     pub const fn bus(self) -> u8 {
+         self.bus
+     }
+ 
+     /// The device number on the bus, 0 to 31.
+     #[must_use]
+     pub const fn device(self) -> u8 {
+-        self.device
++        0 /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     /// The function number in the device, 0 to 7.
+     #[must_use]
+     pub const fn function(self) -> u8 {
+         self.function
+     }
+ 

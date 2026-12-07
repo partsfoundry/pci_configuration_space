@@ -1,0 +1,26 @@
+--- src/lib.rs
++++ replace write_message_control with ()
+@@ -1594,22 +1594,17 @@
+ /// Write the Message Control word of the MSI or MSI-X capability at `capability_offset`, with the
+ /// id and next-pointer bytes rewritten as they read.
+ fn write_message_control<A: ConfigurationAccess + ?Sized>(
+     function: BusDeviceFunction,
+     access: &mut A,
+     capability_offset: u32,
+     control: u16,
+ ) {
+-    let head = access.read(function, capability_offset);
+-    access.write(
+-        function,
+-        capability_offset,
+-        (u32::from(control) << 16) | (head & 0xffff),
+-    );
++    () /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ /// **Why [`msix_capability`] refused the capability it found.** `offset` is where the capability
+ /// starts in configuration space.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+ #[non_exhaustive]
+ pub enum MsixCapabilityError {
+     /// The table's BAR index is above 5, so it names no base address register.

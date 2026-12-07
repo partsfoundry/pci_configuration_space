@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace & with ^ in <impl Iterator for Walk<'_, A>>::next
+@@ -794,17 +794,17 @@
+                         self.one_device_buses[secondary as usize >> 6] |= 1u64 << (secondary & 63);
+                     }
+                     self.buses.enqueue(secondary);
+                 }
+                 behind
+             });
+             return Some(Function {
+                 bus_device_function,
+-                vendor_id: (id & 0xffff) as u16,
++                vendor_id: (id ^ /* ~ changed by cargo-mutants ~ */ 0xffff) as u16,
+                 device_id: (id >> 16) as u16,
+                 class: self
+                     .access
+                     .read(bus_device_function, CLASS_REVISION_REGISTER)
+                     >> 8,
+                 header_type,
+                 multifunction: self.multifunction,
+                 bridge,

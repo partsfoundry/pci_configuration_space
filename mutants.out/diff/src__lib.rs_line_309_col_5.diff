@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace write_command with ()
+@@ -301,17 +301,17 @@
+ /// **Write `function`'s command register.** The status register shares the dword, and its error
+ /// bits clear when a one is written to them, so the write carries zeros in the status half and
+ /// leaves every status bit as it was.
+ pub fn write_command<A: ConfigurationAccess + ?Sized>(
+     function: BusDeviceFunction,
+     access: &mut A,
+     command: u16,
+ ) {
+-    access.write(function, COMMAND_REGISTER, u32::from(command));
++    () /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ /// **A legacy interrupt pin**, interrupt A to interrupt D (PCI Local Bus
+ /// Specification 3.0, section 6.2.4).
+ /// The discriminant is the Interrupt Pin register's own encoding, 1 to 4, so `pin as u8` is what
+ /// the register reads.
+ #[doc(alias = "INTx")]
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

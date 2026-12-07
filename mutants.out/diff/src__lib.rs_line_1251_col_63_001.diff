@@ -1,0 +1,21 @@
+--- src/lib.rs
++++ replace & with ^ in probe_bar
+@@ -1243,17 +1243,17 @@
+ 
+     let (base, mask, decode_bits) = if is_64_bit {
+         let offset_high = offset + 4;
+         let original_high = access.read(bus_device_function, offset_high);
+         access.write(bus_device_function, offset_high, u32::MAX);
+         let mask_hi = access.read(bus_device_function, offset_high);
+         access.write(bus_device_function, offset_high, original_high);
+         (
+-            ((original_high as u64) << 32) | (original as u64 & BAR_DECODE_BITS_32),
++            ((original_high as u64) << 32) | (original as u64 ^ /* ~ changed by cargo-mutants ~ */ BAR_DECODE_BITS_32),
+             (((mask_hi as u64) << 32) | mask_lo as u64) & BAR_DECODE_BITS_64,
+             BAR_DECODE_BITS_64,
+         )
+     } else if space == BarSpace::InputOutput {
+         let decode_bits = if mask_lo & 0xffff_0000 == 0 {
+             BAR_DECODE_BITS_INPUT_OUTPUT_16
+         } else {
+             BAR_DECODE_BITS_INPUT_OUTPUT

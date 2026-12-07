@@ -1,0 +1,31 @@
+--- src/lib.rs
++++ replace leads_to_one_device -> bool with false
+@@ -1473,27 +1473,17 @@
+ /// Whether the bus behind `bridge` can hold device 0 alone: its PCI Express capability says it is a
+ /// root port (4), a switch's downstream port (6) or a PCI-to-PCI-Express bridge (8), and
+ /// Alternative Routing-ID Interpretation forwarding is off. A bridge with no such capability is a
+ /// conventional one, with 32 devices behind it.
+ fn leads_to_one_device<A: ConfigurationAccess + ?Sized>(
+     bridge: BusDeviceFunction,
+     access: &mut A,
+ ) -> bool {
+-    capabilities(bridge, access, |at, head, access| {
+-        ((head & 0xff) as u8 == CAPABILITY_ID_PCI_EXPRESS).then(|| {
+-            let is_downstream_port = matches!((head >> 20) & 0xf, 4 | 6 | 8);
+-            let version = (head >> 16) & 0xf;
+-            let is_ari_forwarding = version >= 2
+-                && access.read(bridge, at + PCI_EXPRESS_DEVICE_CONTROL_2) & ARI_FORWARDING_ENABLE
+-                    != 0;
+-            is_downstream_port && !is_ari_forwarding
+-        })
+-    })
+-    .unwrap_or(false)
++    false /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ /// A function has six base address registers, so an index read from a capability names one of
+ /// 0 to 5.
+ const BAR_SLOTS: u8 = 6;
+ 
+ /// A function's **MSI-X capability**, decoded (PCI Local Bus Specification 3.0, section 6.8.2).
+ /// Where its vector table lives, as a (BAR index, byte offset into that BAR) pair, how many

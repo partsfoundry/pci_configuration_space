@@ -1,0 +1,114 @@
+--- src/lib.rs
++++ replace <impl Iterator for Walk<'_, A>>::next -> Option<Function> with Some(Default::default())
+@@ -711,110 +711,17 @@
+     /// Whether `device` sets the multifunction bit.
+     multifunction: bool,
+ }
+ 
+ impl<A: ConfigurationAccess + ?Sized> Iterator for Walk<'_, A> {
+     type Item = Function;
+ 
+     fn next(&mut self) -> Option<Function> {
+-        loop {
+-            let bus = match self.bus {
+-                Some(bus) => bus,
+-                None => {
+-                    // At most 256 buses can ever be queued, so the queue runs dry within 256
+-                    // turns. The bound states that rather than trusting it: a queue that stopped
+-                    // advancing would scan the same bus again and again, and this makes such a
+-                    // fault a wrong answer instead of a hang.
+-                    if self.buses_scanned == 256 {
+-                        return None;
+-                    }
+-                    let bus = self.buses.next_bus()?;
+-                    self.buses_scanned += 1;
+-                    self.bus = Some(bus);
+-                    self.device = 0;
+-                    let one_device =
+-                        self.one_device_buses[bus as usize >> 6] & (1u64 << (bus & 63));
+-                    self.later_devices = 1..if one_device == 0 { 32 } else { 1 };
+-                    self.functions = 0;
+-                    bus
+-                }
+-            };
+-            if self.device == 32 {
+-                self.bus = None;
+-                continue;
+-            }
+-            if self.functions == 0 {
+-                let bus_device_function_zero = BusDeviceFunction {
+-                    bus,
+-                    device: self.device,
+-                    function: 0,
+-                };
+-                if self
+-                    .access
+-                    .read(bus_device_function_zero, VENDOR_ID_REGISTER)
+-                    & 0xffff
+-                    == 0xffff
+-                {
+-                    // An empty slot: one config read, which is the whole point.
+-                    self.device = self.later_devices.next().unwrap_or(32);
+-                    continue;
+-                }
+-                self.multifunction = is_multifunction(bus_device_function_zero, self.access);
+-                self.functions = if self.multifunction { 8 } else { 1 };
+-                self.functions_left = 0..self.functions;
+-            }
+-            let Some(function) = self.functions_left.next() else {
+-                self.device = self.later_devices.next().unwrap_or(32);
+-                self.functions = 0;
+-                continue;
+-            };
+-            let bus_device_function = BusDeviceFunction {
+-                bus,
+-                device: self.device,
+-                function,
+-            };
+-            let id = self.access.read(bus_device_function, VENDOR_ID_REGISTER);
+-            if id & 0xffff == 0xffff {
+-                continue;
+-            }
+-            let header_type = header_type(bus_device_function, self.access);
+-            let bridge = (header_type == HEADER_TYPE_BRIDGE).then(|| {
+-                let behind = bridge_buses(bus_device_function, self.access);
+-                // Bus numbers grow away from the root, so a secondary bus at or below the bridge's
+-                // own is a firmware error, not a subtree: secondary 0 is a bridge never
+-                // configured, and a lower bus belongs to another part of the tree.
+-                if behind.secondary > bus_device_function.bus()
+-                    && u16::from(behind.secondary) < self.ceiling
+-                {
+-                    let secondary = behind.secondary;
+-                    // A second bridge naming a queued bus is a firmware error, and must not narrow
+-                    // the scan the first one asked for.
+-                    if !self.buses.has_queued(secondary)
+-                        && leads_to_one_device(bus_device_function, self.access)
+-                    {
+-                        self.one_device_buses[secondary as usize >> 6] |= 1u64 << (secondary & 63);
+-                    }
+-                    self.buses.enqueue(secondary);
+-                }
+-                behind
+-            });
+-            return Some(Function {
+-                bus_device_function,
+-                vendor_id: (id & 0xffff) as u16,
+-                device_id: (id >> 16) as u16,
+-                class: self
+-                    .access
+-                    .read(bus_device_function, CLASS_REVISION_REGISTER)
+-                    >> 8,
+-                header_type,
+-                multifunction: self.multifunction,
+-                bridge,
+-            });
+-        }
++        Some(Default::default()) /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ impl<A: ConfigurationAccess + ?Sized> core::iter::FusedIterator for Walk<'_, A> {}
+ 
+ impl<A: ConfigurationAccess + ?Sized> fmt::Debug for Walk<'_, A> {
+     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+         f.debug_struct("Walk")

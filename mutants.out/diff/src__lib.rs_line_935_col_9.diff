@@ -1,0 +1,41 @@
+--- src/lib.rs
++++ replace <impl fmt::Display for BarError>::fmt -> fmt::Result with Ok(Default::default())
+@@ -927,37 +927,17 @@
+     SlotOutOfRange {
+         /// The slot the caller asked for.
+         slot: usize,
+     },
+ }
+ 
+ impl fmt::Display for BarError {
+     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+-        match *self {
+-            BarError::NoWritableBits { offset } => write!(
+-                f,
+-                "base address register at {offset:#x} keeps no address bit after the size probe"
+-            ),
+-            BarError::MaskNotContiguous { offset } => write!(
+-                f,
+-                "base address register at {offset:#x} has writable address bits that are not contiguous"
+-            ),
+-            BarError::EndOverflows { offset } => write!(
+-                f,
+-                "base address register at {offset:#x} ends past the top of the address space"
+-            ),
+-            BarError::SixtyFourBitInLastSlot { offset } => write!(
+-                f,
+-                "base address register at {offset:#x} is 64-bit in the header's last slot"
+-            ),
+-            BarError::SlotOutOfRange { slot } => {
+-                write!(f, "the header has no base address register slot {slot}")
+-            }
+-        }
++        Ok(Default::default()) /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ impl core::error::Error for BarError {}
+ 
+ /// A probe's mask was not one [`size_from_mask`] can size; [`probe_bar`] adds the register's
+ /// offset to make it a [`BarError`].
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
