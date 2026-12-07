@@ -1972,8 +1972,8 @@ fn narrow_writes_change_their_own_bytes_alone() {
     assert_eq!(space.0[0x3c / 4], 0x44aa_2211);
     write(function, &mut space, Register::<u16>::new(0x3c), 0xbbcc);
     assert_eq!(space.0[0x3c / 4], 0x44aa_bbcc);
-    write(function, &mut space, Register::<u16>::new(0x3e), 0xddee);
-    assert_eq!(space.0[0x3c / 4], 0xddee_bbcc);
+    write(function, &mut space, Register::<u16>::new(0x3e), 0x1234);
+    assert_eq!(space.0[0x3c / 4], 0x1234_bbcc);
     write(
         function,
         &mut space,
