@@ -8,10 +8,10 @@ and ORs the new value over the old one.
 Expected to fail: the harness's assertion that the bytes outside the register keep their value,
 at any offset that is not a multiple of four.
 
-diff --git a/src/lib.rs b/src/lib.rs
---- a/src/lib.rs
-+++ b/src/lib.rs
-@@ -140,7 +140,7 @@
+diff --git a/src/register.rs b/src/register.rs
+--- a/src/register.rs
++++ b/src/register.rs
+@@ -83,7 +83,7 @@
      /// they were read, with the hazard the trait's documentation names.
      fn write8(&mut self, function: BusDeviceFunction, register: Register<u8>, value: u8) {
          let dword = register.dword();

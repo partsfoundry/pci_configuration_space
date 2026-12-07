@@ -8,10 +8,10 @@ at 0x0c pass; the Interrupt Pin byte at 0x3d then reads the Interrupt Line byte 
 Expected to fail: the harness's assertion that the byte read equals `(value >> shift) as u8`, at
 any odd offset whose two bytes differ.
 
-diff --git a/src/lib.rs b/src/lib.rs
---- a/src/lib.rs
-+++ b/src/lib.rs
-@@ -132,7 +132,7 @@
+diff --git a/src/register.rs b/src/register.rs
+--- a/src/register.rs
++++ b/src/register.rs
+@@ -75,7 +75,7 @@
      /// Read the byte `register`: by default, its byte of the dword that holds it, read with
      /// [`read32`](Self::read32).
      fn read8(&mut self, function: BusDeviceFunction, register: Register<u8>) -> u8 {

@@ -8,10 +8,10 @@ the next function's page of the ECAM window.
 Expected to fail: the harness's `Ok` arm, which asserts the register ends inside the 4 KiB, at
 offset 4096 for each width.
 
-diff --git a/src/lib.rs b/src/lib.rs
---- a/src/lib.rs
-+++ b/src/lib.rs
-@@ -327,7 +327,7 @@
+diff --git a/src/register.rs b/src/register.rs
+--- a/src/register.rs
++++ b/src/register.rs
+@@ -272,7 +272,7 @@
                  width_bytes: T::BYTES as u8,
              });
          }

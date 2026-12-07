@@ -37,419 +37,9 @@ struct ReadmeDoctests;
 
 use core::fmt;
 
-/// **How the crate reaches a function's configuration space**: one dword read and one dword
-/// write, at a [`Register<u32>`] of the function's 4 KiB. The byte and word accesses are provided
-/// on top of those two.
-///
-/// A host operating system implements it over volatile accessors into its mapped ECAM window, at
-/// `ecam_base + function.ecam_offset() + register.offset()`; a test implements it over an array.
-/// A [`Register`] is aligned to its width and inside the 4 KiB by construction, so an
-/// implementation needs no alignment fix-up and no bounds check of its own.
-///
-/// **The narrow accesses.** [`read8`](Self::read8) and [`read16`](Self::read16) read the dword
-/// that holds the register and shift the register's bytes out of it. [`write8`](Self::write8) and
-/// [`write16`](Self::write16) read that dword, replace the register's bytes and write the whole
-/// dword back. A host with native byte and word access (port input and output on x86, or an ECAM
-/// window that accepts narrow loads and stores) overrides the four, and then each touches its own
-/// bytes alone.
-///
-/// The derived write has one hazard, and it is the hardware's: the bytes beside the register are
-/// written back as they were read. A bit that clears when a one is written to it (a
-/// write-one-to-clear bit) and reads one at that moment is cleared by the write-back. The Status
-/// register shares a dword with the Command register and holds such bits, so a derived 16-bit write
-/// of [`COMMAND_REGISTER`] clears every error bit the status had set. [`write_command`] avoids it by
-/// writing the whole dword with zeros in the status half. A caller who writes a narrow register
-/// through the derived method checks its neighbors first. Linux's
-/// `pci_generic_config_write32` (`drivers/pci/access.c`) warns of the same hazard on a host bridge
-/// that has only dword access.
-///
-/// # Examples
-///
-/// ```
-/// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, Register};
-///
-/// /// One function's configuration space, and nothing anywhere else.
-/// struct OneFunction([u32; 1024]);
-///
-/// impl ConfigurationAccess for OneFunction {
-///     fn read32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
-///         let index = register.offset() as usize / 4;
-///         if function.ecam_offset() == 0 { self.0[index] } else { u32::MAX }
-///     }
-///     fn write32(&mut self, function: BusDeviceFunction, register: Register<u32>, value: u32) {
-///         let index = register.offset() as usize / 4;
-///         if function.ecam_offset() == 0 { self.0[index] = value }
-///     }
-/// }
-/// ```
-///
-/// A byte register is not a dword register, so a dword read of the Interrupt Pin byte does not
-/// compile:
-///
-/// ```compile_fail,E0308
-/// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, INTERRUPT_PIN_REGISTER};
-///
-/// fn pin<A: ConfigurationAccess>(access: &mut A, function: BusDeviceFunction) -> u32 {
-///     access.read32(function, INTERRUPT_PIN_REGISTER)
-/// }
-/// ```
-///
-/// The byte read of the same register does:
-///
-/// ```
-/// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, INTERRUPT_PIN_REGISTER};
-///
-/// fn pin<A: ConfigurationAccess>(access: &mut A, function: BusDeviceFunction) -> u8 {
-///     access.read8(function, INTERRUPT_PIN_REGISTER)
-/// }
-/// ```
-#[doc(alias = "ConfigRegionAccess")]
-#[doc(alias = "pci_read_config")]
-pub trait ConfigurationAccess {
-    /// Read the dword `register` of `function`'s configuration space. A function nobody occupies
-    /// answers `0xffff_ffff`, as the hardware does.
-    fn read32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32;
+mod register;
 
-    /// Write `value` to the dword `register` of `function`'s configuration space.
-    fn write32(&mut self, function: BusDeviceFunction, register: Register<u32>, value: u32);
-
-    /// Read the word `register`: by default, the two bytes of the dword that holds it, read with
-    /// [`read32`](Self::read32).
-    fn read16(&mut self, function: BusDeviceFunction, register: Register<u16>) -> u16 {
-        (self.read32(function, register.dword()) >> register.shift()) as u16
-    }
-
-    /// Write `value` to the word `register`: by default, a read of the dword that holds it and a
-    /// write of that dword with the two bytes replaced. The other two bytes are written back as
-    /// they were read, with the hazard the trait's documentation names.
-    fn write16(&mut self, function: BusDeviceFunction, register: Register<u16>, value: u16) {
-        let dword = register.dword();
-        let kept = self.read32(function, dword) & !(0xffff << register.shift());
-        self.write32(
-            function,
-            dword,
-            kept | (u32::from(value) << register.shift()),
-        );
-    }
-
-    /// Read the byte `register`: by default, its byte of the dword that holds it, read with
-    /// [`read32`](Self::read32).
-    fn read8(&mut self, function: BusDeviceFunction, register: Register<u8>) -> u8 {
-        (self.read32(function, register.dword()) >> register.shift()) as u8
-    }
-
-    /// Write `value` to the byte `register`: by default, a read of the dword that holds it and a
-    /// write of that dword with the one byte replaced. The other three bytes are written back as
-    /// they were read, with the hazard the trait's documentation names.
-    fn write8(&mut self, function: BusDeviceFunction, register: Register<u8>, value: u8) {
-        let dword = register.dword();
-        let kept = self.read32(function, dword) & !(0xff << register.shift());
-        self.write32(
-            function,
-            dword,
-            kept | (u32::from(value) << register.shift()),
-        );
-    }
-}
-
-/// The size of one function's configuration space in bytes: 256 conventional bytes and the
-/// extended space above them, as the ECAM window lays it out.
-const CONFIGURATION_SPACE_BYTES: u32 = 4096;
-
-/// **The widths a configuration register can have**: `u8`, `u16` and `u32`, the byte, word and
-/// dword accesses that configuration space defines. Sealed: no other type implements it, so a
-/// [`Register`] is always one of the three.
-pub trait RegisterWidth: sealed::Sealed {}
-
-impl RegisterWidth for u8 {}
-impl RegisterWidth for u16 {}
-impl RegisterWidth for u32 {}
-
-mod sealed {
-    use super::{BusDeviceFunction, ConfigurationAccess, Register, RegisterWidth};
-
-    /// What [`read`](super::read) and [`write`](fn@write)(super::write) need of a width: its size, and the
-    /// access method of [`ConfigurationAccess`] that reads and writes it.
-    pub trait Sealed: Copy + Sized {
-        /// The width in bytes, which is also the alignment a register of it needs.
-        const BYTES: u32;
-        /// Read `register` through the access method of this width.
-        fn read<A: ConfigurationAccess + ?Sized>(
-            access: &mut A,
-            function: BusDeviceFunction,
-            register: Register<Self>,
-        ) -> Self
-        where
-            Self: RegisterWidth;
-        /// Write `register` through the access method of this width.
-        fn write<A: ConfigurationAccess + ?Sized>(
-            access: &mut A,
-            function: BusDeviceFunction,
-            register: Register<Self>,
-            value: Self,
-        ) where
-            Self: RegisterWidth;
-    }
-
-    impl Sealed for u8 {
-        const BYTES: u32 = 1;
-        fn read<A: ConfigurationAccess + ?Sized>(
-            access: &mut A,
-            function: BusDeviceFunction,
-            register: Register<u8>,
-        ) -> u8 {
-            access.read8(function, register)
-        }
-        fn write<A: ConfigurationAccess + ?Sized>(
-            access: &mut A,
-            function: BusDeviceFunction,
-            register: Register<u8>,
-            value: u8,
-        ) {
-            access.write8(function, register, value);
-        }
-    }
-
-    impl Sealed for u16 {
-        const BYTES: u32 = 2;
-        fn read<A: ConfigurationAccess + ?Sized>(
-            access: &mut A,
-            function: BusDeviceFunction,
-            register: Register<u16>,
-        ) -> u16 {
-            access.read16(function, register)
-        }
-        fn write<A: ConfigurationAccess + ?Sized>(
-            access: &mut A,
-            function: BusDeviceFunction,
-            register: Register<u16>,
-            value: u16,
-        ) {
-            access.write16(function, register, value);
-        }
-    }
-
-    impl Sealed for u32 {
-        const BYTES: u32 = 4;
-        fn read<A: ConfigurationAccess + ?Sized>(
-            access: &mut A,
-            function: BusDeviceFunction,
-            register: Register<u32>,
-        ) -> u32 {
-            access.read32(function, register)
-        }
-        fn write<A: ConfigurationAccess + ?Sized>(
-            access: &mut A,
-            function: BusDeviceFunction,
-            register: Register<u32>,
-            value: u32,
-        ) {
-            access.write32(function, register, value);
-        }
-    }
-}
-
-/// **A register of configuration space**: its byte offset in a function's 4 KiB, and its width
-/// `T` (`u8`, `u16` or `u32`) as part of the type. Every value is aligned to its width and lies
-/// whole inside the 4 KiB, so a byte register cannot be read as a dword, and no access straddles
-/// two dwords or runs past the function's space.
-///
-/// The bound is the 4 KiB of PCI Express, which the ECAM window gives every function. A host that
-/// reaches only the 256 conventional bytes (the port mechanism of x86) answers an offset above them
-/// as it chooses, as a function without extended space does; all-ones is the usual answer.
-///
-/// A constant is built with [`Register::new`], which refuses a misaligned or out-of-range offset
-/// at compile time. An offset known only at run time, such as one inside a capability, goes
-/// through [`Register::try_new`] or [`CapabilityEntry::register`], which answer a
-/// [`RegisterError`].
-///
-/// Prior art: FreeBSD's `pci_read_config(dev, reg, width)` passes the width as a run-time number,
-/// OpenBSD's `pcireg.h` names each register's offset with a macro and leaves the width to the
-/// caller, and `pci_types` reads dwords alone. Here the width is a type, as `tock-registers` and
-/// `safe-mmio` type their memory-mapped registers.
-///
-/// # Examples
-///
-/// ```
-/// use pci_configuration_space::{Register, RegisterError};
-///
-/// // The Cache Line Size byte, at 0x0c.
-/// const CACHE_LINE_SIZE: Register<u8> = Register::new(0x0c);
-/// assert_eq!(CACHE_LINE_SIZE.offset(), 0x0c);
-///
-/// // A word at an odd offset is refused.
-/// assert!(matches!(
-///     Register::<u16>::try_new(0x0d),
-///     Err(RegisterError::Misaligned { offset: 0x0d, .. })
-/// ));
-/// ```
-///
-/// A misaligned constant does not compile:
-///
-/// ```compile_fail,E0080
-/// use pci_configuration_space::Register;
-///
-/// const STRADDLES: Register<u32> = Register::new(0x0e);
-/// let _ = STRADDLES;
-/// ```
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Register<T: RegisterWidth> {
-    offset: u32,
-    width: core::marker::PhantomData<T>,
-}
-
-impl<T: RegisterWidth> Register<T> {
-    /// The register at byte `offset`, for a constant.
-    ///
-    /// # Panics
-    ///
-    /// When `offset` is not a multiple of the width, or the register would end past 4 KiB. In a
-    /// `const` item the panic is a compile error, which is what this constructor is for; an offset
-    /// computed at run time goes through [`Register::try_new`].
-    #[must_use]
-    pub const fn new(offset: u32) -> Self {
-        match Self::try_new(offset) {
-            Ok(register) => register,
-            Err(RegisterError::Misaligned { .. }) => {
-                panic!("a register offset must be a multiple of the register's width")
-            }
-            Err(_) => panic!("a register must end inside the 4 KiB of configuration space"),
-        }
-    }
-
-    /// The register at byte `offset`, or the reason there is none.
-    ///
-    /// # Errors
-    ///
-    /// [`RegisterError::Misaligned`] when `offset` is not a multiple of the width, and
-    /// [`RegisterError::OutOfRange`] when it is 4096 or above, past the function's space.
-    pub const fn try_new(offset: u32) -> Result<Self, RegisterError> {
-        if !offset.is_multiple_of(T::BYTES) {
-            return Err(RegisterError::Misaligned {
-                offset,
-                width_bytes: T::BYTES as u8,
-            });
-        }
-        if offset >= CONFIGURATION_SPACE_BYTES {
-            return Err(RegisterError::OutOfRange { offset });
-        }
-        Ok(Register {
-            offset,
-            width: core::marker::PhantomData,
-        })
-    }
-
-    /// The register's byte offset in the function's configuration space.
-    #[must_use]
-    pub const fn offset(self) -> u32 {
-        self.offset
-    }
-
-    /// The dword that holds the register.
-    const fn dword(self) -> Register<u32> {
-        Register {
-            offset: self.offset & !3,
-            width: core::marker::PhantomData,
-        }
-    }
-
-    /// How far the register's bytes sit above bit 0 of the dword that holds them.
-    const fn shift(self) -> u32 {
-        (self.offset & 3) * 8
-    }
-}
-
-/// Prints the width and the offset, `Register<u8>(0x3d)`.
-impl<T: RegisterWidth> fmt::Debug for Register<T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Register<u{}>({:#04x})", T::BYTES * 8, self.offset)
-    }
-}
-
-/// **Why [`Register::try_new`] or [`CapabilityEntry::register`] refused an offset.**
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum RegisterError {
-    /// The offset is not a multiple of the register's width, so the access would not be aligned.
-    #[non_exhaustive]
-    Misaligned {
-        /// The offset given.
-        offset: u32,
-        /// The register's width in bytes: 1, 2 or 4.
-        width_bytes: u8,
-    },
-    /// The offset is 4096 or above, past the end of a function's configuration space.
-    #[non_exhaustive]
-    OutOfRange {
-        /// The offset given; `u32::MAX` when a capability's offset plus the relative offset
-        /// passes the top of a `u32`.
-        offset: u32,
-    },
-}
-
-impl fmt::Display for RegisterError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
-            RegisterError::Misaligned {
-                offset,
-                width_bytes,
-            } => write!(
-                f,
-                "register offset {offset:#x} is not a multiple of its width, {width_bytes} bytes"
-            ),
-            RegisterError::OutOfRange { offset } => write!(
-                f,
-                "register offset {offset:#x} is past the 4096 bytes of configuration space"
-            ),
-        }
-    }
-}
-
-impl core::error::Error for RegisterError {}
-
-/// **Read `register` of `function`**, through the access method of the register's width.
-///
-/// # Examples
-///
-/// ```
-/// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, Register, read};
-///
-/// struct Words([u32; 1024]);
-/// impl ConfigurationAccess for Words {
-///     fn read32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
-///         self.0[register.offset() as usize / 4]
-///     }
-///     fn write32(&mut self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
-///         self.0[register.offset() as usize / 4] = value;
-///     }
-/// }
-///
-/// let mut space = Words([0; 1024]);
-/// space.0[0x0c / 4] = 0x0080_0010; // header type 0x80 at byte 0x0e, cache line 0x10 at 0x0c
-/// let function = BusDeviceFunction::new(0, 1, 0).unwrap();
-/// assert_eq!(read(function, &mut space, Register::<u8>::new(0x0e)), 0x80);
-/// assert_eq!(read(function, &mut space, Register::<u16>::new(0x0c)), 0x0010);
-/// ```
-#[must_use]
-pub fn read<T: RegisterWidth, A: ConfigurationAccess + ?Sized>(
-    function: BusDeviceFunction,
-    access: &mut A,
-    register: Register<T>,
-) -> T {
-    T::read(access, function, register)
-}
-
-/// **Write `value` to `register` of `function`**, through the access method of the register's
-/// width. A byte or word write that the host derives from dword access writes the register's
-/// neighbors back as read; [`ConfigurationAccess`] names the hazard.
-pub fn write<T: RegisterWidth, A: ConfigurationAccess + ?Sized>(
-    function: BusDeviceFunction,
-    access: &mut A,
-    register: Register<T>,
-    value: T,
-) {
-    T::write(access, function, register, value);
-}
+pub use register::{ConfigurationAccess, Register, RegisterError, RegisterWidth, read, write};
 
 /// A function's address: bus, device and function number.
 ///
@@ -613,6 +203,26 @@ pub const BAR0_REGISTER: Register<u32> = Register::new(0x10);
 pub const CAPABILITIES_POINTER_REGISTER: Register<u8> = Register::new(0x34);
 /// The Interrupt Pin byte (section 6.2.4): 0 for no pin, 1 to 4 for interrupt A to D.
 /// [`interrupt_pin`] reads it.
+///
+/// A byte register is not a dword register, so a dword read of it does not compile:
+///
+/// ```compile_fail,E0308
+/// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, INTERRUPT_PIN_REGISTER};
+///
+/// fn pin<A: ConfigurationAccess>(access: &mut A, function: BusDeviceFunction) -> u32 {
+///     access.read32(function, INTERRUPT_PIN_REGISTER)
+/// }
+/// ```
+///
+/// The byte read of the same register does:
+///
+/// ```
+/// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, INTERRUPT_PIN_REGISTER};
+///
+/// fn pin<A: ConfigurationAccess>(access: &mut A, function: BusDeviceFunction) -> u8 {
+///     access.read8(function, INTERRUPT_PIN_REGISTER)
+/// }
+/// ```
 pub const INTERRUPT_PIN_REGISTER: Register<u8> = Register::new(0x3d);
 
 /// **Header type 1: a PCI-to-PCI bridge**, which is what a PCI Express root port and every switch
@@ -719,16 +329,13 @@ pub enum InterruptPin {
 impl InterruptPin {
     /// **The pin this one arrives on at the far side of a bridge**, for a function at device
     /// `function.device()` on the bridge's secondary bus: pin `p` of device `d` becomes pin
-    /// `(p - 1 + d) % 4 + 1` (PCI-to-PCI Bridge Architecture Specification 1.2, section 9.1). The
-    /// same rotation is what a host bridge applies on a flat bus, so a function directly on the
-    /// root bus is swizzled once, and one behind bridges is swizzled at each bridge on the way up,
-    /// with each bridge's own device number.
+    /// `(p - 1 + d) % 4 + 1` (PCI-to-PCI Bridge Architecture Specification 1.2, section 9.1). A
+    /// function behind bridges is swizzled at each bridge on the way up, with the device number it
+    /// has on that bridge's secondary bus.
     ///
     /// Prior art: OpenBSD's `PPB_INTERRUPT_SWIZZLE(pin, device)` (`sys/dev/pci/ppbreg.h`,
     /// revision 1.6) is the same rotation, `((pin + device - 1) % 4) + 1`. Linux's
-    /// `pci_swizzle_interrupt_pin` (`drivers/pci/irq.c`) agrees, and composes it bridge by bridge.
-    /// Which interrupt input the final pin reaches is the host bridge's map, which the caller holds
-    /// (on a device-tree machine, its `interrupt-map`).
+    /// `pci_swizzle_interrupt_pin` (`drivers/pci/irq.c`) agrees.
     ///
     /// # Examples
     ///
