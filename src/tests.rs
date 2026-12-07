@@ -143,14 +143,14 @@ impl FakeCfg {
         s.insert((f.0, f.1, f.2, 0x34), 0x40);
         s.insert(
             (f.0, f.1, f.2, 0x40),
-            u32::from_le_bytes([0x09, 0x50, 16, VIRTUAL_IO_CAPABILITY_COMMON]),
+            u32::from_le_bytes([0x09, 0x50, 16, 1]),
         );
         s.insert((f.0, f.1, f.2, 0x44), 4); // bar 4
         s.insert((f.0, f.1, f.2, 0x48), 0x0); // offset
         s.insert((f.0, f.1, f.2, 0x4c), 0x1000); // length
         s.insert(
             (f.0, f.1, f.2, 0x50),
-            u32::from_le_bytes([0x09, 0x70, 20, VIRTUAL_IO_CAPABILITY_NOTIFY]),
+            u32::from_le_bytes([0x09, 0x70, 20, 2]),
         );
         s.insert((f.0, f.1, f.2, 0x54), 4);
         s.insert((f.0, f.1, f.2, 0x58), 0x3000);
@@ -847,40 +847,6 @@ fn a_bar_refusal_prints_its_register() {
     );
 }
 
-/// The capability walk yields the two virtio vendor capabilities with their (bar, offset,
-/// length) and the notify multiplier, and skips the MSI-X capability in the same list.
-#[test]
-fn the_capability_walk_finds_virtual_io_vendor_capabilities_only() {
-    let mut capabilities = Vec::new();
-    virtual_io_capabilities(at(0, 1, 0), &mut FakeCfg::new(), &mut |c| {
-        capabilities.push(c);
-    });
-
-    assert_eq!(
-        capabilities.len(),
-        2,
-        "exactly the two vendor caps, MSI-X skipped"
-    );
-    assert_eq!(
-        capabilities[0].configuration_type,
-        VIRTUAL_IO_CAPABILITY_COMMON
-    );
-    assert_eq!(
-        (
-            capabilities[0].bar,
-            capabilities[0].offset,
-            capabilities[0].length_bytes
-        ),
-        (4, 0, 0x1000)
-    );
-    assert_eq!(
-        capabilities[1].configuration_type,
-        VIRTUAL_IO_CAPABILITY_NOTIFY
-    );
-    assert_eq!((capabilities[1].bar, capabilities[1].offset), (4, 0x3000));
-    assert_eq!(capabilities[1].notify_offset_multiplier, 4);
-}
-
 /// A function whose status register does not advertise a capability list is not walked. The
 /// capability pointer at 0x34 is undefined on such a function, so following it decodes
 /// whatever bytes happen to sit there as a capability chain. This fixture keeps its real
@@ -890,12 +856,8 @@ fn the_capability_walk_finds_virtual_io_vendor_capabilities_only() {
 fn a_function_without_a_capability_list_is_not_walked() {
     let mut cfg = FakeCfg::new();
     cfg.space.insert((0, 1, 0, COMMAND_REGISTER), 0);
-    let mut capabilities = Vec::new();
-    virtual_io_capabilities(at(0, 1, 0), &mut cfg, &mut |c| {
-        capabilities.push(c);
-    });
     assert!(
-        capabilities.is_empty(),
+        capability_entries(at(0, 1, 0), &mut cfg).next().is_none(),
         "walked a list the device does not claim"
     );
 }
@@ -906,12 +868,9 @@ fn a_function_without_a_capability_list_is_not_walked() {
 fn a_cyclic_capability_list_terminates() {
     let mut cfg = FakeCfg::new();
     // Point the second cap's `next` back at the first.
-    cfg.space.insert(
-        (0, 1, 0, 0x50),
-        u32::from_le_bytes([0x09, 0x40, 20, VIRTUAL_IO_CAPABILITY_NOTIFY]),
-    );
-    let mut n = 0;
-    virtual_io_capabilities(at(0, 1, 0), &mut cfg, &mut |_| n += 1);
+    cfg.space
+        .insert((0, 1, 0, 0x50), u32::from_le_bytes([0x09, 0x40, 20, 2]));
+    let n = capability_entries(at(0, 1, 0), &mut cfg).count();
     assert!(n <= 64, "the walk did not terminate promptly on a cycle");
 }
 
@@ -1316,27 +1275,6 @@ fn the_iterators_describe_themselves() {
         bars.starts_with("Bars {") && bars.contains("slot: 0"),
         "{bars}"
     );
-}
-
-/// **A vendor capability shorter than its type needs is skipped, not decoded.** The virtio
-/// specification fixes 16 bytes as the least for any vendor capability and 20 for the notify one;
-/// a function that states less would have its fields read from the next entry's header. Here the
-/// notify capability states 16, and the common one states 12: neither is yielded, and the walk
-/// still reaches the end of the list.
-#[test]
-fn a_vendor_capability_shorter_than_its_type_needs_is_skipped() {
-    let mut configuration = FakeCfg::new();
-    configuration.space.insert(
-        (0, 1, 0, 0x40),
-        u32::from_le_bytes([0x09, 0x50, 12, VIRTUAL_IO_CAPABILITY_COMMON]),
-    );
-    configuration.space.insert(
-        (0, 1, 0, 0x50),
-        u32::from_le_bytes([0x09, 0x70, 16, VIRTUAL_IO_CAPABILITY_NOTIFY]),
-    );
-    let mut seen = 0;
-    virtual_io_capabilities(at(0, 1, 0), &mut configuration, &mut |_| seen += 1);
-    assert_eq!(seen, 0);
 }
 
 /// **The MSI walk ends on a cycle and on a list that never names MSI**, in at most 64 hops, the

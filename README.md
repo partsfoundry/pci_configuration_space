@@ -8,7 +8,7 @@
 Decoding for Peripheral Component Interconnect (PCI) and PCI Express configuration space. The crate addresses a function in the enhanced configuration
 access mechanism (ECAM) window. It does no memory-mapped input or output. It walks a machine's buses for functions (following PCI-to-PCI
 bridges), sizes a function's base address registers (BAR), and decodes its capability lists. Those
-lists hold Message Signaled Interrupts (MSI), MSI-X and the virtio PCI vendor capabilities. The
+lists hold Message Signaled Interrupts (MSI), MSI-X and, through `capability_entries`, any other capability. The
 crate reads and writes through the `ConfigurationAccess` trait, one dword at a time at
 `(BusDeviceFunction, offset)`, so a kernel implements it over volatile accessors into the mapped
 window and a test over an array. `no_std`, no dependencies,
@@ -92,7 +92,7 @@ ran over twelve CPU-minutes without finishing, so the crate does not keep it.
   A register whose writable bits are not contiguous, whose base plus size overflows, or whose
   64-bit upper half would fall outside the header yields a `BarError` rather than a size.
 - `capability_entries`: every entry of the capability list, whatever its identifier.
-- `virtual_io_capabilities`, `msi_capability`, `msix_capability`: the capability list, decoded.
+- `msi_capability`, `msix_capability`: the message-signaled interrupt capabilities, decoded.
 
 ## Building, testing and proving
 

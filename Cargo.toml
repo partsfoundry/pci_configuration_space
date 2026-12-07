@@ -3,18 +3,18 @@ name = "pci_configuration_space"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
-description = "PCI configuration-space decoding over an access trait: ECAM addressing, bus walks, BAR sizing, capability lists, and the virtio PCI capabilities"
+description = "PCI configuration-space decoding over an access trait: ECAM addressing, bus walks, BAR sizing, capability lists, and the interrupt capabilities"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/partsfoundry/pci_configuration_space"
 readme = "README.md"
 documentation = "https://docs.rs/pci_configuration_space"
 include = ["src/**/*.rs", "Cargo.toml", "README.md", "CHANGELOG.md", "LICENSE-MIT", "LICENSE-APACHE"]
-keywords = ["no-std", "pci", "pcie", "virtio"]
+keywords = ["no-std", "pci", "pcie"]
 categories = ["no-std", "embedded", "hardware-support"]
 publish = false     # `false` until the release that publishes; that release deletes the line
 
-# The decode logic only: ECAM addressing, bus walks, BAR sizing, capability lists and the virtio
-# PCI capabilities. The caller supplies the volatile configuration-space access as a trait, so
+# The decode logic only: ECAM addressing, bus walks, BAR sizing, capability lists and the interrupt
+# capabilities. The caller supplies the volatile configuration-space access as a trait, so
 # all of this tests on a host against a fake configuration space in milliseconds. Pure logic,
 # `no_std`, dependency-free.
 

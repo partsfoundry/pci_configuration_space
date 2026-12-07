@@ -12,9 +12,9 @@ accessor touches whatever is next in the address space.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -138,7 +138,7 @@
-     /// result is below `0x1000_0000`, the size of a 256-bus window.
+@@ -144,7 +144,7 @@
      #[doc(alias = "enhanced configuration access mechanism")]
+     #[must_use]
      pub const fn ecam_offset(self) -> u32 {
 -        ((self.bus as u32) << 20) | ((self.device as u32) << 15) | ((self.function as u32) << 12)
 +        ((self.bus as u32) << 21) | ((self.device as u32) << 15) | ((self.function as u32) << 12)

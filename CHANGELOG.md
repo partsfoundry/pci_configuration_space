@@ -44,3 +44,8 @@ sentence beside it.
   functions that answer a value are `#[must_use]`.
 - The package lists its files (`include`) and names its documentation, so it no longer ships the
   repository's own configuration, and every public function has an example.
+- Every virtio item leaves: `virtual_io_capabilities`, `VirtualIoCapability` and the four
+  `VIRTUAL_IO_CAPABILITY_` constants. A caller that decodes the virtio vendor capabilities reads
+  them from `capability_entries`, which yields each entry's offset, identifier and first dword,
+  and reads the rest through the access. The virtio specification defines the structures, and
+  the virtio drivers are where they belong.

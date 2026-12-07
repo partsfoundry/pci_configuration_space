@@ -11,7 +11,7 @@
 //! header (PCI Local Bus Specification 3.0, section 6.1): the ids, the command and status
 //! registers, the class code, the base address registers (BAR) that say where its register blocks
 //! live, and the pointer to its capability list. Message-signaled interrupts (MSI and MSI-X) and
-//! the virtio vendor capabilities hang off that list.
+//! the vendor capabilities hang off that list.
 //!
 //! What the crate refuses to decode: a header of any type but 0 (an endpoint) and 1 (a PCI-to-PCI
 //! bridge) has no BAR registers it knows, a 64-bit BAR in a header's last slot is refused, and a
@@ -1330,7 +1330,7 @@ fn probe_bar<A: ConfigurationAccess + ?Sized>(
 const CAPABILITY_HOPS: usize = 64;
 
 /// **The one walk of a function's capability list** (PCI Local Bus Specification 3.0, section 6.7),
-/// which [`walk`], [`virtual_io_capabilities`], [`msi_capability`] and [`msix_capability`] share so a
+/// which [`walk`], [`msi_capability`] and [`msix_capability`] share so a
 /// single bound and a single proof cover them.
 ///
 /// Status bit 4 says a list exists, the pointer at [`CAPABILITIES_POINTER_REGISTER`] gives the first
@@ -1365,7 +1365,7 @@ fn capabilities<A: ConfigurationAccess + ?Sized, T>(
 /// it sits, which capability it is and its first dword. [`capability_entries`] yields one for every
 /// entry, whatever its identifier, so a caller can find the capabilities this crate does not decode
 /// (PCI Express, power management, another vendor's). The decoded capabilities are
-/// [`msi_capability`], [`msix_capability`] and [`virtual_io_capabilities`].
+/// [`msi_capability`] and [`msix_capability`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct CapabilityEntry {
@@ -1510,119 +1510,6 @@ fn leads_to_one_device<A: ConfigurationAccess + ?Sized>(
         })
     })
     .unwrap_or(false)
-}
-
-/// The virtio vendor capability id in a function's capability list (virtio 1.2, section 4.1.4).
-const CAPABILITY_ID_VENDOR: u8 = 0x09;
-
-/// The virtio vendor capability's `cfg_type` for the common configuration structure (virtio 1.2,
-/// section 4.1.4).
-#[doc(alias = "virtio")]
-pub const VIRTUAL_IO_CAPABILITY_COMMON: u8 = 1;
-/// The `cfg_type` for the notification structure: the doorbells (virtio 1.2, section 4.1.4.4).
-#[doc(alias = "virtio")]
-pub const VIRTUAL_IO_CAPABILITY_NOTIFY: u8 = 2;
-/// The `cfg_type` for the interrupt status structure (virtio 1.2, section 4.1.4.5): one byte whose
-/// read acknowledges a legacy interrupt.
-#[doc(alias = "ISR")]
-#[doc(alias = "virtio")]
-pub const VIRTUAL_IO_CAPABILITY_INTERRUPT_STATUS: u8 = 3;
-/// The `cfg_type` for the device-specific configuration structure (virtio 1.2, section 4.1.4.6).
-#[doc(alias = "virtio")]
-pub const VIRTUAL_IO_CAPABILITY_DEVICE: u8 = 4;
-
-/// A virtio vendor capability, decoded (virtio 1.2, section 4.1.4, `struct virtio_pci_cap`): which
-/// register block it names, and where that block lives as (BAR index, offset into the BAR,
-/// length). `notify_offset_multiplier` is meaningful only for the notify capability: the doorbell
-/// for queue N is at `offset + queue_notify_off * notify_offset_multiplier`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[doc(alias = "virtio")]
-pub struct VirtualIoCapability {
-    /// Which structure this capability describes: one of the `VIRTUAL_IO_CAPABILITY_` constants, or a
-    /// value a later specification adds.
-    #[doc(alias = "cfg_type")]
-    pub configuration_type: u8,
-    /// The BAR index (0 to 5) that holds the structure.
-    pub bar: u8,
-    /// The structure's byte offset into that BAR.
-    pub offset: u32,
-    /// The structure's length in bytes. Mirrors the specification's `length` field.
-    #[doc(alias = "length")]
-    pub length_bytes: u32,
-    /// The notify capability's `notify_off_multiplier`; 0 for every other capability.
-    #[doc(alias = "notify_off_multiplier")]
-    pub notify_offset_multiplier: u32,
-}
-
-/// Walk the capability list and call `f` for each **virtio vendor capability** (capability id
-/// 0x09, virtio 1.2, section 4.1.4). The list walk and its 64-entry bound are the crate's one
-/// capability walk, so a cycle in a hostile or broken function terminates instead of hanging.
-///
-/// A vendor capability states its own length in byte 2 (`cap_len`): the specification fixes 16
-/// bytes as the least a vendor capability holds (20 for the notify one, which carries a
-/// multiplier). One that states less is bad data, and the fields past its end belong to the next
-/// entry, so it is skipped.
-///
-/// # Examples
-///
-/// ```
-/// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, virtual_io_capabilities};
-///
-/// struct Words(&'static [(u32, u32)]);
-/// impl ConfigurationAccess for Words {
-///     fn read(&mut self, _: BusDeviceFunction, offset: u32) -> u32 {
-///         self.0.iter().find(|(at, _)| *at == offset).map_or(0, |(_, word)| *word)
-///     }
-///     fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
-/// }
-///
-/// // One vendor capability at 0x40: 16 bytes long, the common structure, in BAR 4 at offset 0x1000
-/// // with length 0x800.
-/// let mut function = Words(&[
-///     (0x04, 1 << 20),
-///     (0x34, 0x40),
-///     (0x40, 0x0110_0009), // identifier 9, next 0, length 16, type 1 (common)
-///     (0x44, 4),
-///     (0x48, 0x1000),
-///     (0x4c, 0x800),
-/// ]);
-/// let mut found = Vec::new();
-/// virtual_io_capabilities(BusDeviceFunction::new(0, 1, 0).unwrap(), &mut function, &mut |c| found.push(c));
-/// assert_eq!(found.len(), 1);
-/// assert_eq!((found[0].bar, found[0].offset, found[0].length_bytes), (4, 0x1000, 0x800));
-/// ```
-#[doc(alias = "virtio")]
-pub fn virtual_io_capabilities<A: ConfigurationAccess + ?Sized>(
-    bus_device_function: BusDeviceFunction,
-    access: &mut A,
-    f: &mut dyn FnMut(VirtualIoCapability),
-) {
-    capabilities(bus_device_function, access, |at, head, access| {
-        let capability_id = (head & 0xff) as u8;
-        let capability_length = (head >> 16) & 0xff;
-        let configuration_type = ((head >> 24) & 0xff) as u8;
-        let least_length = if configuration_type == VIRTUAL_IO_CAPABILITY_NOTIFY {
-            20
-        } else {
-            16
-        };
-        if capability_id == CAPABILITY_ID_VENDOR && capability_length >= least_length {
-            // struct virtio_pci_cap: u8 id, next, cap_len, cfg_type; u8 bar; 3 pad; u32 offset,
-            // length; the notify capability carries one extra u32 after that.
-            f(VirtualIoCapability {
-                configuration_type,
-                bar: (access.read(bus_device_function, at + 4) & 0xff) as u8,
-                offset: access.read(bus_device_function, at + 8),
-                length_bytes: access.read(bus_device_function, at + 12),
-                notify_offset_multiplier: if configuration_type == VIRTUAL_IO_CAPABILITY_NOTIFY {
-                    access.read(bus_device_function, at + 16)
-                } else {
-                    0
-                },
-            });
-        }
-        None::<()>
-    });
 }
 
 /// A function has six base address registers, so an index read from a capability names one of
@@ -1864,7 +1751,7 @@ impl MsiCapability {
 }
 
 /// Find the **MSI capability** of `bus_device_function`, or `None`. The same bounded walk as [`msix_capability`]
-/// and [`virtual_io_capabilities`]: at most 64 entries, so a cycle in the list ends the walk, and an
+/// and [`capability_entries`]: at most 64 entries, so a cycle in the list ends the walk, and an
 /// offset that is a multiple of four, since the list's pointers drop their low two bits.
 ///
 /// # Examples
@@ -1923,7 +1810,7 @@ pub const MSIX_ENTRY_MASKED: u32 = 1;
 
 /// Find the **MSI-X capability** of `bus_device_function`: `Ok(None)` if the function has none.
 ///
-/// Same walk as [`virtual_io_capabilities`], and bounded the same way (64 hops), for the same reason: the
+/// Same walk as [`capability_entries`], and bounded the same way (64 hops), for the same reason: the
 /// list is a function-supplied linked list, so a broken or hostile function must terminate the walk
 /// rather than hang the caller that is enumerating it.
 ///
