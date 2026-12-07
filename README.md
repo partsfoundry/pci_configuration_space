@@ -91,6 +91,7 @@ ran over twelve CPU-minutes without finishing, so the crate does not keep it.
   answers a sized `Bar`, the upper half of the 64-bit BAR before it, or an unimplemented register.
   A register whose writable bits are not contiguous, whose base plus size overflows, or whose
   64-bit upper half would fall outside the header yields a `BarError` rather than a size.
+- `capability_entries`: every entry of the capability list, whatever its identifier.
 - `virtual_io_capabilities`, `msi_capability`, `msix_capability`: the capability list, decoded.
 
 ## Building, testing and proving

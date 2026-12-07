@@ -32,3 +32,15 @@ sentence beside it.
 
 - The template's lag check guards the CI pin, not this file; a change that matters to a user of
   the crate belongs in a release line here.
+- Sizing a base address register clears the command register's memory and input and output
+  decoding bits for the probe and restores the word after it, and writes nothing to the command
+  register when decoding is already off. Linux's `__pci_read_base` and OpenBSD's
+  `obsd_pci_mem_find` do the same, so a function that firmware left enabled never decodes the
+  all-ones value. `COMMAND_INPUT_OUTPUT_SPACE_ENABLE` names the second bit.
+- `capability_entries` yields every entry of a function's capability list, with its offset,
+  identifier and first dword, under the same 64-entry bound as the decoded walks. The name is
+  provisional.
+- `BusDeviceFunction` implements `Display` (`00:01.0`), `Hash`, `PartialOrd` and `Ord`, and the
+  functions that answer a value are `#[must_use]`.
+- The package lists its files (`include`) and names its documentation, so it no longer ships the
+  repository's own configuration, and every public function has an example.

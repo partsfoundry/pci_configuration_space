@@ -1722,3 +1722,108 @@ fn a_second_bridge_cannot_narrow_a_bus_already_queued() {
     }
     assert_eq!(walk(&mut Two, 0, 256).count(), 2 + 32);
 }
+
+/// A function that firmware left with decoding enabled keeps it off while a register holds all
+/// ones, and has it back when the probe ends.
+#[test]
+fn sizing_a_register_clears_decoding_for_the_probe_and_restores_it() {
+    struct Recorder {
+        inner: FakeCfg,
+        command_writes: Vec<u32>,
+        decoding_during_all_ones: Vec<bool>,
+    }
+    impl ConfigurationAccess for Recorder {
+        fn read(&mut self, function: BusDeviceFunction, offset: u32) -> u32 {
+            self.inner.read(function, offset)
+        }
+        fn write(&mut self, function: BusDeviceFunction, offset: u32, value: u32) {
+            if offset == COMMAND_REGISTER {
+                self.command_writes.push(value);
+            }
+            if value == u32::MAX && (BAR0_REGISTER..BAR0_REGISTER + 24).contains(&offset) {
+                let command = self.inner.read(function, COMMAND_REGISTER) as u16;
+                self.decoding_during_all_ones.push(
+                    command & (COMMAND_MEMORY_SPACE_ENABLE | COMMAND_INPUT_OUTPUT_SPACE_ENABLE)
+                        != 0,
+                );
+            }
+            self.inner.write(function, offset, value);
+        }
+    }
+    let function = at(0, 1, 0);
+    let mut inner = FakeCfg::new();
+    // Memory and I/O decoding on, bus mastering on, capability list in the status half.
+    inner.space.insert((0, 1, 0, 0x04), (0x0010 << 16) | 0b111);
+    let mut access = Recorder {
+        inner,
+        command_writes: Vec::new(),
+        decoding_during_all_ones: Vec::new(),
+    };
+    let slot = read_bar(function, &mut access, 0).unwrap();
+    assert!(matches!(slot, BarSlot::Bar(_)));
+    assert_eq!(access.command_writes, [0b100, 0b111]);
+    assert_eq!(access.decoding_during_all_ones, [false]);
+    assert_eq!(command(function, &mut access.inner), 0b111);
+}
+
+/// A function with decoding already off sees no command write at all.
+#[test]
+fn sizing_a_register_leaves_the_command_alone_when_decoding_is_off() {
+    struct Counter(FakeCfg, usize);
+    impl ConfigurationAccess for Counter {
+        fn read(&mut self, function: BusDeviceFunction, offset: u32) -> u32 {
+            self.0.read(function, offset)
+        }
+        fn write(&mut self, function: BusDeviceFunction, offset: u32, value: u32) {
+            self.1 += usize::from(offset == COMMAND_REGISTER);
+            self.0.write(function, offset, value);
+        }
+    }
+    let mut access = Counter(FakeCfg::new(), 0);
+    let _ = read_bars(at(0, 1, 0), &mut access).count();
+    assert_eq!(access.1, 0);
+}
+
+#[test]
+fn capability_entries_yield_every_entry_in_list_order() {
+    let mut cfg = FakeCfg::new();
+    let entries: Vec<_> = capability_entries(at(0, 1, 0), &mut cfg).collect();
+    let offsets: Vec<u32> = entries.iter().map(|entry| entry.offset()).collect();
+    assert_eq!(offsets, [0x40, 0x50, 0x70]);
+    assert_eq!(entries[0].identifier(), 0x09);
+    assert_eq!(entries[2].identifier(), 0x11);
+    assert_eq!(entries[0].first_dword() & 0xff, 0x09);
+}
+
+#[test]
+fn capability_entries_end_on_a_list_that_points_at_itself() {
+    struct Loop;
+    impl ConfigurationAccess for Loop {
+        fn read(&mut self, _: BusDeviceFunction, offset: u32) -> u32 {
+            match offset {
+                0x04 => 1 << 20,
+                0x34 => 0x40,
+                _ => 0x4000 | 0x05, // identifier 5, next entry 0x40
+            }
+        }
+        fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
+    }
+    assert_eq!(capability_entries(at(0, 1, 0), &mut Loop).count(), 64);
+}
+
+#[test]
+fn capability_entries_are_empty_without_the_status_bit() {
+    let mut cfg = FakeCfg::new();
+    cfg.space.insert((0, 1, 0, 0x04), 0);
+    assert_eq!(capability_entries(at(0, 1, 0), &mut cfg).count(), 0);
+}
+
+#[test]
+fn a_function_prints_in_the_form_lspci_uses_and_orders_by_bus_first() {
+    assert_eq!(at(0, 1, 0).to_string(), "00:01.0");
+    assert_eq!(at(0xab, 31, 7).to_string(), "ab:1f.7");
+    assert!(at(0, 31, 7) < at(1, 0, 0));
+    assert!(at(1, 2, 0) < at(1, 2, 1));
+    let set: std::collections::HashSet<_> = [at(0, 1, 0), at(0, 1, 0)].into_iter().collect();
+    assert_eq!(set.len(), 1);
+}
