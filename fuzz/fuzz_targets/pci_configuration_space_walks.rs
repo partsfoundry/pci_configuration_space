@@ -21,7 +21,7 @@ use std::collections::HashSet;
 
 use libfuzzer_sys::fuzz_target;
 use pci_configuration_space::{
-    BAR0_REGISTER, BarError, BarSlot, BarSpace, BusDeviceFunction, ConfigurationAccess,
+    BAR0_REGISTER, BarError, BarSlot, BarSpace, BusDeviceFunction, ConfigurationAccess, Register,
     capability_entries, msi_capability, msix_capability, read_bar, read_bars, walk,
 };
 
@@ -58,7 +58,8 @@ impl Space {
 }
 
 impl ConfigurationAccess for Space {
-    fn read(&mut self, bus_device_function: BusDeviceFunction, offset: u32) -> u32 {
+    fn read32(&mut self, bus_device_function: BusDeviceFunction, register: Register<u32>) -> u32 {
+        let offset = register.offset();
         self.reads += 1;
         self.buses_read.insert(bus_device_function.bus());
         match page(bus_device_function) {
@@ -69,7 +70,13 @@ impl ConfigurationAccess for Space {
         }
     }
 
-    fn write(&mut self, bus_device_function: BusDeviceFunction, offset: u32, value: u32) {
+    fn write32(
+        &mut self,
+        bus_device_function: BusDeviceFunction,
+        register: Register<u32>,
+        value: u32,
+    ) {
+        let offset = register.offset();
         self.writes.push((bus_device_function, offset));
         let Some(page) = page(bus_device_function) else {
             return;
@@ -129,7 +136,7 @@ fuzz_target!(|data: &[u8]| {
         ));
         for (b, o) in &space.writes {
             assert_eq!(*b, bus_device_function);
-            assert!((BAR0_REGISTER..BAR0_REGISTER + 24).contains(o));
+            assert!((BAR0_REGISTER.offset()..BAR0_REGISTER.offset() + 24).contains(o));
         }
         assert!(
             space.bytes == before,

@@ -23,22 +23,22 @@ each bus at most once, so a bridge that names its own bus or a loop terminates.
 ## EXAMPLES
 
 ```rust
-use pci_configuration_space::{walk, BusDeviceFunction, ConfigurationAccess, VENDOR_ID_REGISTER};
+use pci_configuration_space::{walk, BusDeviceFunction, ConfigurationAccess, Register, VENDOR_ID_REGISTER};
 
 /// A configuration space with exactly one function: a modern virtio block device at 00:01.0.
 /// Every other slot reads 0xffff, the bus's way of saying nobody is home.
 struct OneDevice;
 
 impl ConfigurationAccess for OneDevice {
-    fn read(&mut self, function: BusDeviceFunction, offset: u32) -> u32 {
+    fn read32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
         let present = function == BusDeviceFunction::new(0, 1, 0).unwrap();
-        match offset {
+        match register {
             VENDOR_ID_REGISTER if present => (0x1042 << 16) | 0x1af4,
             VENDOR_ID_REGISTER => 0xffff_ffff,
             _ => 0,
         }
     }
-    fn write(&mut self, _function: BusDeviceFunction, _offset: u32, _value: u32) {}
+    fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 }
 
 // Walk from root bus 0 through a window that maps bus 0 alone.

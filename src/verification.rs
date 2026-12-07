@@ -15,10 +15,10 @@ use super::*;
 struct AnyDevice;
 
 impl ConfigurationAccess for AnyDevice {
-    fn read(&mut self, _: BusDeviceFunction, _: u32) -> u32 {
+    fn read32(&mut self, _: BusDeviceFunction, _: Register<u32>) -> u32 {
         kani::any()
     }
-    fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
+    fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 }
 
 /// Any function the type admits.
@@ -91,10 +91,10 @@ fn the_interrupt_pin_register_is_read_as_a_pin_or_refused() {
 struct Reads(u32);
 
 impl ConfigurationAccess for Reads {
-    fn read(&mut self, _: BusDeviceFunction, _: u32) -> u32 {
+    fn read32(&mut self, _: BusDeviceFunction, _: Register<u32>) -> u32 {
         self.0
     }
-    fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
+    fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 }
 
 /// Falsification: replayable `falsifications/verification.the_swizzle_is_a_rotation_of_the_four_pins.patch`
@@ -159,7 +159,8 @@ struct AnyHeader {
 }
 
 impl ConfigurationAccess for AnyHeader {
-    fn read(&mut self, _: BusDeviceFunction, offset: u32) -> u32 {
+    fn read32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+        let offset = register.offset();
         let i = (offset / 4) as usize;
         if i >= 16 {
             0
@@ -169,7 +170,8 @@ impl ConfigurationAccess for AnyHeader {
             self.values[i]
         }
     }
-    fn write(&mut self, _: BusDeviceFunction, offset: u32, value: u32) {
+    fn write32(&mut self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
+        let offset = register.offset();
         let i = (offset / 4) as usize;
         if i < 16 {
             self.probing[i] = value == u32::MAX;
@@ -291,11 +293,11 @@ struct CountingDevice {
 }
 
 impl ConfigurationAccess for CountingDevice {
-    fn read(&mut self, _: BusDeviceFunction, _: u32) -> u32 {
+    fn read32(&mut self, _: BusDeviceFunction, _: Register<u32>) -> u32 {
         self.reads += 1;
         kani::any()
     }
-    fn write(&mut self, _: BusDeviceFunction, _: u32, _: u32) {}
+    fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 }
 
 /// Falsification: replayable `falsifications/verification.the_message_signaled_interrupt_walk_terminates_on_any_device.patch`
@@ -365,4 +367,116 @@ fn a_fresh_bus_queue_holds_the_root_and_nothing_else() {
     assert!(q.seen[root as usize >> 6] & (1 << (root & 63)) != 0);
     let e = BusQueue::empty();
     assert!(e.tail == queued(&e.seen) && e.tail == 0 && e.head == 0);
+}
+
+/// A function whose configuration space is the one dword at `at`. Every access must land on it,
+/// so a derived narrow access that reaches for any other dword fails the proof.
+struct OneDword {
+    at: u32,
+    value: u32,
+}
+
+impl ConfigurationAccess for OneDword {
+    fn read32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+        assert!(
+            register.offset() == self.at,
+            "a narrow access read another dword"
+        );
+        self.value
+    }
+    fn write32(&mut self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
+        assert!(
+            register.offset() == self.at,
+            "a narrow access wrote another dword"
+        );
+        self.value = value;
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.a_narrow_read_is_its_bytes_of_the_dword.patch`
+/// **A byte or word read derived from dword access is the register's own bytes of the dword
+/// that holds it**, for every aligned offset in the 4 KiB and every value the dword holds. The
+/// read touches that dword alone, and the bytes come out in the little-endian order the PCI
+/// specifications number them in, so byte 0x3d is bits 15:8 of the dword at 0x3c.
+#[kani::proof]
+fn a_narrow_read_is_its_bytes_of_the_dword() {
+    let offset: u32 = kani::any();
+    kani::assume(offset < 4096);
+    let value: u32 = kani::any();
+    let shift = (offset % 4) * 8;
+    let mut device = OneDword {
+        at: offset & !3,
+        value,
+    };
+    let function = any_function();
+    let byte = Register::<u8>::try_new(offset).unwrap();
+    assert!(read(function, &mut device, byte) == (value >> shift) as u8);
+    if offset % 2 == 0 {
+        let word = Register::<u16>::try_new(offset).unwrap();
+        assert!(read(function, &mut device, word) == (value >> shift) as u16);
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.a_narrow_write_changes_its_own_bytes_alone.patch`
+/// **A byte or word write derived from dword access changes the register's own bytes to the
+/// value written and leaves every other byte of the dword as it was read**, for every aligned
+/// offset and every value before and after. That is the whole of the read-modify-write: the
+/// hazard it carries, a write-one-to-clear neighbor that reads one, is the hardware's and the
+/// documentation names it.
+#[kani::proof]
+fn a_narrow_write_changes_its_own_bytes_alone() {
+    let offset: u32 = kani::any();
+    kani::assume(offset < 4096);
+    let before: u32 = kani::any();
+    let value: u16 = kani::any();
+    let shift = (offset % 4) * 8;
+    let function = any_function();
+    let at = offset & !3;
+
+    let mut device = OneDword { at, value: before };
+    let byte = Register::<u8>::try_new(offset).unwrap();
+    write(function, &mut device, byte, value as u8);
+    let mask = 0xffu32 << shift;
+    assert!(device.value & !mask == before & !mask);
+    assert!((device.value >> shift) as u8 == value as u8);
+
+    let mut device = OneDword { at, value: before };
+    if offset % 2 == 0 {
+        let word = Register::<u16>::try_new(offset).unwrap();
+        write(function, &mut device, word, value);
+        let mask = 0xffffu32 << shift;
+        assert!(device.value & !mask == before & !mask);
+        assert!((device.value >> shift) as u16 == value);
+    }
+}
+
+/// Every answer [`Register::try_new`] can give for `offset` at width `T`, checked against the
+/// rule: aligned to the width, and ending inside the 4 KiB.
+fn check_the_constructor<T: RegisterWidth>(offset: u32, width: u32) {
+    let aligned = offset % width == 0;
+    let inside = offset <= 4096 - width;
+    match Register::<T>::try_new(offset) {
+        Ok(register) => assert!(aligned && inside && register.offset() == offset),
+        Err(RegisterError::Misaligned {
+            offset: refused,
+            width_bytes,
+        }) => assert!(!aligned && refused == offset && u32::from(width_bytes) == width),
+        Err(RegisterError::OutOfRange { offset: refused }) => {
+            assert!(aligned && !inside && refused == offset);
+        }
+    }
+}
+
+/// Falsification: replayable `falsifications/verification.the_register_constructor_admits_exactly_the_aligned_offsets_inside_the_space.patch`
+/// **The run-time register constructor admits exactly the offsets aligned to the width whose
+/// register ends inside the 4 KiB**, at each of the three widths, and hands the offset back
+/// unchanged. A misaligned offset is refused as misaligned with the width it missed, and an
+/// aligned one past the space as out of range, each naming the offset given. The constant
+/// constructor is this one with a panic for the refusal, so it admits the same offsets.
+#[kani::proof]
+fn the_register_constructor_admits_exactly_the_aligned_offsets_inside_the_space() {
+    let offset: u32 = kani::any();
+    check_the_constructor::<u8>(offset, 1);
+    check_the_constructor::<u16>(offset, 2);
+    check_the_constructor::<u32>(offset, 4);
 }
