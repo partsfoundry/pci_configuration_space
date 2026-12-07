@@ -1,0 +1,22 @@
+Falsifies `pci_configuration_space::verification::a_narrow_write_changes_its_own_bytes_alone`.
+
+The defect: the derived byte write clears byte 0 of the dword instead of the byte it writes. A
+write to a register at the start of its dword is right, so a fixture that writes the Cache Line
+Size byte at 0x0c passes; a write to byte 0x3c's neighbor at 0x3d clears the Interrupt Line byte
+and ORs the new value over the old one.
+
+Expected to fail: the harness's assertion that the bytes outside the register keep their value,
+at any offset that is not a multiple of four.
+
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -140,7 +140,7 @@
+     /// they were read, with the hazard the trait's documentation names.
+     fn write8(&mut self, function: BusDeviceFunction, register: Register<u8>, value: u8) {
+         let dword = register.dword();
+-        let kept = self.read32(function, dword) & !(0xff << register.shift());
++        let kept = self.read32(function, dword) & !0xff;
+         self.write32(
+             function,
+             dword,
