@@ -2,14 +2,14 @@
 #   src/lib.rs:4 # swapping the operand order is the same arithmetic
 # A line without a reason is refused, and a line naming a survivor that no longer exists is
 # refused too, so this list can only shrink by a diff that says why.
-src/lib.rs:128 # the kept bits are zero where the value is shifted in, so | and ^ give the same dword
-src/lib.rs:147 # the kept bits are zero where the value is shifted in, so | and ^ give the same dword
-src/lib.rs:527 # the bus is shifted to bits 27:20, the device (five bits) to 19:15 and the function (three bits) to 14:12, so the fields never overlap and | and ^ give the same offset
-src/lib.rs:537 # the bus is shifted to bits 15:8, the device (five bits) to 7:3 and the function (three bits) sits in 2:0, so the fields never overlap and | and ^ give the same id
-src/lib.rs:636 # shifting 1 by zero is 1 in either direction, so << and >> give the same constant
-src/lib.rs:1117 # the bound on buses scanned is never reached, since the seen set lets at most 256 buses into the queue, so a count that stays at zero answers the same
-src/lib.rs:1175 # a bridge naming its own bus as its secondary names a bus already seen, so enqueueing it is refused and > and >= give the same walk
-src/lib.rs:1627 # the two command bits are different bits, so | and ^ give the same mask
-src/lib.rs:1647 # the high register is shifted to bits 63:32 and the low one is masked to bits 31:4, so | and ^ give the same base
-src/lib.rs:1648 # the high probe is shifted to bits 63:32 and the low probe is a u32 widened into bits 31:0, so | and ^ give the same mask
-src/lib.rs:2114 # shifting 1 by zero is 1 in either direction, so << and >> give the same constant
+src/lib.rs:131 # the kept bits are zero where the value is shifted in, so | and ^ give the same dword
+src/lib.rs:150 # the kept bits are zero where the value is shifted in, so | and ^ give the same dword
+src/lib.rs:530 # the bus is shifted to bits 27:20, the device (five bits) to 19:15 and the function (three bits) to 14:12, so the fields never overlap and | and ^ give the same offset
+src/lib.rs:540 # the bus is shifted to bits 15:8, the device (five bits) to 7:3 and the function (three bits) sits in 2:0, so the fields never overlap and | and ^ give the same id
+src/lib.rs:639 # shifting 1 by zero is 1 in either direction, so << and >> give the same constant
+src/lib.rs:1120 # the bound on buses scanned is never reached, since the seen set lets at most 256 buses into the queue, so a count that stays at zero answers the same
+src/lib.rs:1178 # a bridge naming its own bus as its secondary names a bus already seen, so enqueueing it is refused and > and >= give the same walk
+src/lib.rs:1630 # the two command bits are different bits, so | and ^ give the same mask
+src/lib.rs:1650 # the high register is shifted to bits 63:32 and the low one is masked to bits 31:4, so | and ^ give the same base
+src/lib.rs:1651 # the high probe is shifted to bits 63:32 and the low probe is a u32 widened into bits 31:0, so | and ^ give the same mask
+src/lib.rs:2117 # shifting 1 by zero is 1 in either direction, so << and >> give the same constant

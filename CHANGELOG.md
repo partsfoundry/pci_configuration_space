@@ -40,6 +40,26 @@ sentence beside it.
 - The package lists its files (`include`) and names its documentation, so it no longer ships the
   repository's own configuration, and the capability, base address register and bridge functions
   have examples.
+- Every configuration register is a `Register<T>`, whose type carries its width: `u8`, `u16` or
+  `u32`, and no other. Its offset is aligned to the width and ends inside the 4 KiB of a
+  function's ECAM space, so `read32(function, INTERRUPT_PIN_REGISTER)` does not compile, and a
+  constant built with a misaligned offset does not either. `Register::try_new` and
+  `CapabilityEntry::register` answer a `RegisterError` for an offset computed at run time, and
+  `read` and `write` access any register through the method of its width. `ConfigurationAccess`
+  requires `read32` and `write32` over `Register<u32>`; `read16`, `write16`, `read8` and `write8`
+  are derived from them by shifting and by read-modify-write, and a host with native narrow access
+  overrides them. FreeBSD's `pci_read_config(dev, reg, width)` passes the width at run time and
+  OpenBSD's `pcireg.h` leaves it to the caller; here it is a type, as `tock-registers` and
+  `safe-mmio` type memory-mapped registers.
+- `HEADER_TYPE_REGISTER` and `INTERRUPT_PIN_REGISTER` name the two header bytes, and
+  `COMMAND_REGISTER` and `CAPABILITIES_POINTER_REGISTER` take their own widths, a word and a byte.
+  `MsiCapability` and `MsixCapability` gain `message_control_register`, and
+  `message_address_low` and `message_data_register` return registers, the data register a word
+  as FreeBSD and Linux write it.
+- The names `Register`, `RegisterWidth`, `RegisterError` and its variants, `Register::new`,
+  `Register::try_new`, `Register::offset`, `read`, `write`, `read32`, `write32`, `read16`,
+  `write16`, `read8`, `write8`, `CapabilityEntry::register`, `message_control_register`,
+  `HEADER_TYPE_REGISTER` and `INTERRUPT_PIN_REGISTER` are provisional, for a later names round.
 - Every virtio item leaves: `virtual_io_capabilities`, `VirtualIoCapability` and the four
   `VIRTUAL_IO_CAPABILITY_` constants. A caller that decodes the virtio vendor capabilities reads
   them from `capability_entries`, which yields each entry's offset, identifier and first dword,

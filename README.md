@@ -9,9 +9,11 @@ Decoding for Peripheral Component Interconnect (PCI) and PCI Express configurati
 access mechanism (ECAM) window. It does no memory-mapped input or output. It walks a machine's buses for functions (following PCI-to-PCI
 bridges), sizes a function's base address registers (BAR), and decodes its capability lists. Those
 lists hold Message Signaled Interrupts (MSI), MSI-X and, through `capability_entries`, any other capability. The
-crate reads and writes through the `ConfigurationAccess` trait, one dword at a time at
-`(BusDeviceFunction, offset)`, so a kernel implements it over volatile accessors into the mapped
-window and a test over an array. `no_std`, no dependencies,
+crate reads and writes through the `ConfigurationAccess` trait, whose two required methods read
+and write one dword of a function, so a kernel implements it over volatile accessors into the
+mapped window and a test over an array. Every register is a `Register<T>`, whose type carries its
+width (`u8`, `u16` or `u32`), so a byte register cannot be read as a dword, and whose offset is
+aligned and inside the function's 4 KiB by construction. `no_std`, no dependencies,
 `forbid(unsafe_code)`.
 
 Treat a device as untrusted input. Every function here is total: a device that answers every read with
@@ -50,7 +52,7 @@ assert_eq!(found[0].bus_device_function().ecam_offset(), 1 << 15);
 
 ## What is proven
 
-Thirteen Kani harnesses (`cargo kani`) cover every input.
+Sixteen Kani harnesses (`cargo kani`) cover every input.
 
 - The ECAM offset stays inside the 256-bus window, and `BusDeviceFunction::new` admits exactly the
   device and function numbers that fit their fields.
@@ -63,6 +65,9 @@ Thirteen Kani harnesses (`cargo kani`) cover every input.
   entries. An MSI-X table size is in `1..=2048`, and a decoded MSI-X capability names one of the
   six BAR slots for its table and its pending bit array.
 - The bus queue never runs past its array on any sequence of bridges.
+- A byte or word read derived from dword access is the register's own bytes of the dword, a
+  derived write changes those bytes alone, and `Register::try_new` admits exactly the offsets
+  aligned to the width whose register ends inside the 4 KiB.
 
 Each harness has a patch under `falsifications/` that makes it fail. Literals bound the scan loops
 of `walk` over 256 buses, and the proofs do not cover them. A harness of `walk` on a two-bus machine
@@ -70,6 +75,17 @@ ran over twelve CPU-minutes without finishing, so the crate does not keep it.
 
 ## What it decodes
 
+- `Register<T>`: a register's offset with its width in the type. `Register::new` builds a constant
+  and refuses a misaligned or out-of-range offset at compile time; `Register::try_new` answers a
+  `RegisterError` for an offset computed at run time. `read` and `write` access any register
+  through the method of its width. `ConfigurationAccess` requires `read32` and `write32`; its
+  `read16`, `write16`, `read8` and `write8` are derived from them, and a host with native narrow
+  access overrides them. A derived narrow write writes the rest of the dword back as it read it,
+  which clears a write-one-to-clear bit that reads one, so `write_command` writes the Command
+  register without touching the Status register beside it.
+- The header registers as constants of their own widths: `VENDOR_ID_REGISTER`,
+  `COMMAND_REGISTER`, `CLASS_REVISION_REGISTER`, `HEADER_TYPE_REGISTER`, `BAR0_REGISTER`,
+  `BUS_NUMBERS_REGISTER`, `CAPABILITIES_POINTER_REGISTER` and `INTERRUPT_PIN_REGISTER`.
 - `BusDeviceFunction`: bus, device and function, with `ecam_offset` (4 KiB per function, `bus:8 | device:5 |
   function:3 | offset:12`) and `requester_id`. The requester
   identifier is 16 bits wide, a function stamps it on its memory transactions, and an input and
@@ -91,8 +107,10 @@ ran over twelve CPU-minutes without finishing, so the crate does not keep it.
   answers a sized `Bar`, the upper half of the 64-bit BAR before it, or an unimplemented register.
   A register whose writable bits are not contiguous, whose base plus size overflows, or whose
   64-bit upper half would fall outside the header yields a `BarError` rather than a size.
-- `capability_entries`: every entry of the capability list, whatever its identifier.
-- `msi_capability`, `msix_capability`: the message-signaled interrupt capabilities, decoded.
+- `capability_entries`: every entry of the capability list, whatever its identifier. Each entry's
+  `register` turns an offset relative to the capability into a checked `Register`.
+- `msi_capability`, `msix_capability`: the message-signaled interrupt capabilities, decoded, with
+  their Message Control, Message Address and Message Data registers.
 
 ## Building, testing and proving
 
@@ -123,7 +141,7 @@ cargo kani setup
 cargo kani
 ```
 
-`cargo kani` runs the thirteen harnesses one after another in about two minutes; the slowest takes about
+`cargo kani` runs the sixteen harnesses one after another in about two minutes; the slowest takes about
 one of them. The harnesses are all in the `verification` module, and `cargo kani list` shows them:
 
 - `ecam_offset_stays_inside_the_window`
@@ -139,12 +157,15 @@ one of them. The harnesses are all in the `verification` module, and `cargo kani
 - `the_message_signaled_interrupt_walk_terminates_on_any_device`
 - `the_bus_queue_stays_inside_its_array_on_any_firmware`
 - `a_fresh_bus_queue_holds_the_root_and_nothing_else`
+- `a_narrow_read_is_its_bytes_of_the_dword`
+- `a_narrow_write_changes_its_own_bytes_alone`
+- `the_register_constructor_admits_exactly_the_aligned_offsets_inside_the_space`
 
 Name one as `verification::<name>` with `--harness`. To run harnesses in parallel, Kani wants both flags,
 `cargo kani -j 3 --output-format=terse`, and refuses `-j` alone. A passing run ends:
 
 ```text
-Complete - 13 successfully verified harnesses, 0 failures, 13 total.
+Complete - 16 successfully verified harnesses, 0 failures, 16 total.
 ```
 
 Above that line it also prints two warnings, `use of an unstable feature` and `Found the following unsupported

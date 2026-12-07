@@ -3,7 +3,9 @@
 //! machine's buses for functions, sizes a function's base address registers, and decodes its
 //! capability lists, all through one [`ConfigurationAccess`] the caller implements. A host
 //! operating system implements it over volatile accessors into the mapped ECAM window and a test
-//! implements it over an array, which is why the crate tests on a host in milliseconds.
+//! implements it over an array, which is why the crate tests on a host in milliseconds. Every
+//! register is a [`Register`], whose type carries its width, so a byte register cannot be read as
+//! a dword and no offset is misaligned or past the function's 4 KiB.
 //!
 //! A function is addressed by bus, device and function number and has 4 KiB of configuration space
 //! at `(bus << 20) | (device << 15) | (function << 12)` in the flat ECAM window (PCI Express Base
@@ -21,8 +23,9 @@
 //!
 //! # Examples
 //!
-//! See [`walk`] for finding a function, [`read_bars`] for sizing its base address registers, and
-//! [`InterruptPin::swizzle`] for the legacy interrupt swizzle.
+//! See [`walk`] for finding a function, [`read_bars`] for sizing its base address registers,
+//! [`read`] for reading one register, and [`InterruptPin::swizzle`] for the legacy interrupt
+//! swizzle.
 
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
@@ -165,7 +168,7 @@ impl RegisterWidth for u32 {}
 mod sealed {
     use super::{BusDeviceFunction, ConfigurationAccess, Register, RegisterWidth};
 
-    /// What [`read`](super::read) and [`write`](super::write) need of a width: its size, and the
+    /// What [`read`](super::read) and [`write`](fn@write)(super::write) need of a width: its size, and the
     /// access method of [`ConfigurationAccess`] that reads and writes it.
     pub trait Sealed: Copy + Sized {
         /// The width in bytes, which is also the alignment a register of it needs.
@@ -1770,7 +1773,7 @@ impl CapabilityEntry {
 
     /// **The register `relative` bytes into this capability**, of width `T`: a capability's own
     /// layout gives offsets from its start, and this turns one into a [`Register`] to pass to
-    /// [`read`] or [`write`].
+    /// [`read`] or [`write`](fn@write).
     ///
     /// # Errors
     ///
