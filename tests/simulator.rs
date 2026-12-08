@@ -71,7 +71,10 @@ fn capabilities_link_in_the_order_they_were_added() {
     let extended: Vec<_> = extended_capability_entries(function, &mut space)
         .map(|e| (e.offset(), e.id(), e.version()))
         .collect();
-    assert_eq!(extended, [(error_reporting, 0x0001, 2), (vendor, 0x000b, 1)]);
+    assert_eq!(
+        extended,
+        [(error_reporting, 0x0001, 2), (vendor, 0x000b, 1)]
+    );
 }
 
 #[test]
