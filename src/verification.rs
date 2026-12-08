@@ -251,6 +251,23 @@ fn the_capability_walk_terminates_on_any_device() {
     assert!(entries <= 64);
 }
 
+/// Falsification: replayable `falsifications/verification.the_extended_capability_walk_terminates_inside_its_space.patch`
+/// **The extended capability walk terminates, and every entry it yields sits inside the extended
+/// space.** The access returns arbitrary values, standing in for a device whose next pointers
+/// form any graph at all: the walk yields at most 480 entries, each at a dword-aligned offset from
+/// `0x100` to `0xffc`, so a pointer back into the conventional space or a cycle never reaches the
+/// caller as an offset it cannot read.
+#[kani::proof]
+#[kani::unwind(482)]
+fn the_extended_capability_walk_terminates_inside_its_space() {
+    let mut entries = 0u32;
+    for entry in extended_capability_entries(any_function(), &mut AnyDevice) {
+        assert!(entry.offset() >= 0x100 && entry.offset() <= 0xffc && entry.offset() % 4 == 0);
+        entries += 1;
+    }
+    assert!(entries <= 480);
+}
+
 /// Falsification: replayable `falsifications/verification.the_msix_walk_terminates_and_bounds_its_table_size.patch`
 /// **The MSI-X capability walk terminates and its decoded capability is in range**, on any
 /// device response at all. The size field is eleven bits plus one, so the result is

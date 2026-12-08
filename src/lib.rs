@@ -37,9 +37,19 @@ struct ReadmeDoctests;
 
 use core::fmt;
 
+mod extended;
 mod register;
+#[cfg(feature = "simulator")]
+extern crate std;
+#[cfg(feature = "simulator")]
+mod simulator;
 
+pub use extended::{
+    ExtendedCapabilityEntries, ExtendedCapabilityEntry, extended_capability_entries,
+};
 pub use register::{ConfigurationAccess, Register, RegisterError, RegisterWidth, read, write};
+#[cfg(feature = "simulator")]
+pub use simulator::SimulatedConfigurationSpace;
 
 /// A function's address: bus, device and function number.
 ///

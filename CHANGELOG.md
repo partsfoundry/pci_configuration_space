@@ -3,6 +3,20 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## Unreleased
+
+- `extended_capability_entries` walks the extended capability list that starts at `0x100` of a PCI
+  Express function, and yields an `ExtendedCapabilityEntry` (offset, identifier, version, first dword)
+  for every entry, the way `capability_entries` does for the conventional list. A function without
+  the PCI Express capability yields nothing, as in OpenBSD's `pci_get_ext_capability`
+  (`sys/dev/pci/pci.c`). The walk adds a bound OpenBSD's lacks: 480 entries, and a next pointer
+  below `0x100` ends it. Provisional names: `extended_capability_entries`,
+  `ExtendedCapabilityEntries` and `ExtendedCapabilityEntry`.
+- The `simulator` feature, off by default, exports `SimulatedConfigurationSpace`, a configuration
+  space for a caller's tests, with a builder for endpoints, bridges, memory base address registers
+  and both capability lists. It links `std`. Provisional names: the feature, the type and its
+  methods.
+
 ## 0.1.0-pre.1
 
 - First version.

@@ -18,6 +18,17 @@ publish = false     # `false` until the release that publishes; that release del
 # all of this tests on a host against a fake configuration space in milliseconds. Pure logic,
 # `no_std`, dependency-free.
 
+[features]
+# Off by default. Exports `SimulatedConfigurationSpace`, a configuration space that answers as
+# hardware does, so a program that drives this crate can test against it. It links `std` for the
+# simulator alone: the crate's other modules stay `no_std` with the feature on, so the feature
+# builds for a host and never for a bare-metal target.
+simulator = []
+
+[[test]]
+name = "simulator"
+required-features = ["simulator"]
+
 [lints.rust]
 # `cfg(kani)` is set by the Kani model checker, which proves this crate's harnesses.
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
