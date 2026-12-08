@@ -128,6 +128,32 @@ pub fn extended_capability_entries<A: ConfigurationAccess + ?Sized>(
     }
 }
 
+/// The walk in an arbitrary state, for the proof: the walk after `hops` entries with its next
+/// entry at `at`. The proof shows one step keeps the walk's invariant, which with the hop count
+/// that every step raises is termination for any list; unrolling 480 steps exceeds the model
+/// checker's memory.
+#[cfg(kani)]
+pub(crate) fn walk_in_state<A: ConfigurationAccess + ?Sized>(
+    bus_device_function: BusDeviceFunction,
+    access: &mut A,
+    at: u32,
+    hops: usize,
+) -> ExtendedCapabilityEntries<'_, A> {
+    ExtendedCapabilityEntries {
+        access,
+        bus_device_function,
+        at: Some(at),
+        hops,
+    }
+}
+
+#[cfg(kani)]
+impl<A: ConfigurationAccess + ?Sized> ExtendedCapabilityEntries<'_, A> {
+    pub(crate) fn state(&self) -> (Option<u32>, usize) {
+        (self.at, self.hops)
+    }
+}
+
 /// **The iterator [`extended_capability_entries`] returns**. It holds the access for as long as it
 /// lives.
 pub struct ExtendedCapabilityEntries<'a, A: ConfigurationAccess + ?Sized> {

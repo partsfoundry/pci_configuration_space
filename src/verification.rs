@@ -252,20 +252,32 @@ fn the_capability_walk_terminates_on_any_device() {
 }
 
 /// Falsification: replayable `falsifications/verification.the_extended_capability_walk_terminates_inside_its_space.patch`
-/// **The extended capability walk terminates, and every entry it yields sits inside the extended
-/// space.** The access returns arbitrary values, standing in for a device whose next pointers
-/// form any graph at all: the walk yields at most 480 entries, each at a dword-aligned offset from
-/// `0x100` to `0xffc`, so a pointer back into the conventional space or a cycle never reaches the
-/// caller as an offset it cannot read.
+/// **One step of the extended capability walk keeps it inside the extended space and spends one
+/// of its 480 hops.** From any state the walk can reach (the next entry at zero, or at a
+/// dword-aligned offset from `0x100` to `0xffc`, after fewer than 481 hops) and over a device that
+/// answers with arbitrary bytes, a step yields an entry at that offset or ends the walk, leaves the
+/// walk in such a state again, and raises the hop count by one when it yields. A hop count that
+/// rises every step and stops at 480 ends any list, a cycle included; proving the step instead of
+/// unrolling 480 of them is what fits the model checker's memory.
 #[kani::proof]
-#[kani::unwind(482)]
-fn the_extended_capability_walk_terminates_inside_its_space() {
-    let mut entries = 0u32;
-    for entry in extended_capability_entries(any_function(), &mut AnyDevice) {
-        assert!(entry.offset() >= 0x100 && entry.offset() <= 0xffc && entry.offset() % 4 == 0);
-        entries += 1;
+fn one_extended_capability_step_keeps_the_walk_inside_its_space() {
+    let at: u32 = kani::any();
+    let hops: usize = kani::any();
+    kani::assume(at == 0 || (at >= 0x100 && at <= 0xffc && at % 4 == 0));
+    kani::assume(hops <= 480);
+    let mut device = AnyDevice;
+    let mut walk = crate::extended::walk_in_state(any_function(), &mut device, at, hops);
+    let entry = walk.next();
+    let (after_at, after_hops) = walk.state();
+    let after_at = after_at.unwrap();
+    assert!(after_at == 0 || (after_at >= 0x100 && after_at <= 0xffc && after_at % 4 == 0));
+    match entry {
+        Some(entry) => {
+            assert!(entry.offset() == at && at != 0);
+            assert!(after_hops == hops + 1 && after_hops <= 480);
+        }
+        None => assert!(after_at == 0 && after_hops <= 480),
     }
-    assert!(entries <= 480);
 }
 
 /// Falsification: replayable `falsifications/verification.the_msix_walk_terminates_and_bounds_its_table_size.patch`
