@@ -28,7 +28,7 @@ fn a_bridge_leads_the_walk_to_the_bus_behind_it() {
 }
 
 #[test]
-fn a_base_address_register_sizes_as_added() {
+fn a_memory_register_sizes_as_added() {
     let mut space = SimulatedConfigurationSpace::new();
     let function = at(0, 3, 0);
     space
