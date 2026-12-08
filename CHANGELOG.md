@@ -5,7 +5,7 @@ sentence beside it.
 
 ## Unreleased
 
-- `extended_capability_entries` walks the extended capability list that starts at `0x100` of a PCI
+- `extended_capability_entries` walks the extended capability list that starts at `0x100` of a Peripheral Component Interconnect (PCI)
   Express function, and yields an `ExtendedCapabilityEntry` (offset, identifier, version, first dword)
   for every entry, the way `capability_entries` does for the conventional list. A function without
   the PCI Express capability yields nothing, as in OpenBSD's `pci_get_ext_capability`

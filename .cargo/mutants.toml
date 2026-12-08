@@ -1,0 +1,10 @@
+# cargo-mutants configuration, read from the crate root.
+
+# src/simulator.rs and tests/simulator.rs build only with the `simulator` feature, so a run without
+# it edits a file no build reads and every mutant there survives untested.
+features = ["simulator"]
+
+# The two helpers that only the Kani harness of the extended walk uses build under `cfg(kani)`, so a
+# test run never compiles them and every mutant of them survives for that reason alone. Kani checks
+# the harness, and its falsification patch must make Kani fail.
+exclude_re = ["walk_in_state", "ExtendedCapabilityEntries<'_, A>::state"]

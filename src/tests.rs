@@ -1930,3 +1930,23 @@ fn an_extended_entry_makes_registers_from_its_own_offset() {
     assert!(entry.register::<u32>(2).is_err());
     assert!(entry.register::<u32>(0xf00).is_err());
 }
+
+/// **The iterator reports its bounds and its first dword**: 480 entries to go before a step, one
+/// fewer after, none once the list ends.
+#[test]
+fn the_extended_iterator_reports_its_size_bounds_and_first_dword() {
+    let mut device = express_function(true, |offset| match offset {
+        0x100 => 0x1500_0001,
+        0x150 => 0x0001_000b,
+        _ => 0,
+    });
+    let mut entries = extended_capability_entries(at(0, 1, 0), &mut device);
+    assert_eq!(entries.size_hint(), (0, Some(480)));
+    assert!(format!("{entries:?}").contains("ExtendedCapabilityEntries"));
+    let first = entries.next().unwrap();
+    assert_eq!(first.first_dword(), 0x1500_0001);
+    assert_eq!(entries.size_hint(), (0, Some(479)));
+    assert!(entries.next().is_some());
+    assert!(entries.next().is_none());
+    assert_eq!(entries.size_hint(), (0, Some(0)));
+}
