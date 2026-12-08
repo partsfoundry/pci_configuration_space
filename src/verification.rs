@@ -251,7 +251,7 @@ fn the_capability_walk_terminates_on_any_device() {
     assert!(entries <= 64);
 }
 
-/// Falsification: replayable `falsifications/verification.the_extended_capability_walk_terminates_inside_its_space.patch`
+/// Falsification: replayable `falsifications/verification.one_extended_capability_step_keeps_the_walk_inside_its_space.patch`
 /// **One step of the extended capability walk keeps it inside the extended space and spends one
 /// of its 480 hops.** From any state the walk can reach (the next entry at zero, or at a
 /// dword-aligned offset from `0x100` to `0xffc`, after fewer than 481 hops) and over a device that
@@ -263,14 +263,14 @@ fn the_capability_walk_terminates_on_any_device() {
 fn one_extended_capability_step_keeps_the_walk_inside_its_space() {
     let at: u32 = kani::any();
     let hops: usize = kani::any();
-    kani::assume(at == 0 || (at >= 0x100 && at <= 0xffc && at % 4 == 0));
+    kani::assume(at == 0 || ((0x100..=0xffc).contains(&at) && at.is_multiple_of(4)));
     kani::assume(hops <= 480);
     let mut device = AnyDevice;
     let mut walk = crate::extended::walk_in_state(any_function(), &mut device, at, hops);
     let entry = walk.next();
     let (after_at, after_hops) = walk.state();
     let after_at = after_at.unwrap();
-    assert!(after_at == 0 || (after_at >= 0x100 && after_at <= 0xffc && after_at % 4 == 0));
+    assert!(after_at == 0 || ((0x100..=0xffc).contains(&after_at) && after_at.is_multiple_of(4)));
     match entry {
         Some(entry) => {
             assert!(entry.offset() == at && at != 0);
