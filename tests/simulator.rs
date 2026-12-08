@@ -62,7 +62,7 @@ fn capabilities_link_in_the_order_they_were_added() {
     space.add_function(function, 0x1af4, 0x1041);
     let first = space.add_capability(function, 0x01, &[0; 6]);
     let express = space.add_capability(function, 0x10, &[0; 6]);
-    let aer = space.add_extended_capability(function, 0x0001, 2, &[0; 4]);
+    let error_reporting = space.add_extended_capability(function, 0x0001, 2, &[0; 4]);
     let vendor = space.add_extended_capability(function, 0x000b, 1, &[]);
     let ids: Vec<_> = capability_entries(function, &mut space)
         .map(|e| (e.offset(), e.id()))
@@ -71,7 +71,7 @@ fn capabilities_link_in_the_order_they_were_added() {
     let extended: Vec<_> = extended_capability_entries(function, &mut space)
         .map(|e| (e.offset(), e.id(), e.version()))
         .collect();
-    assert_eq!(extended, [(aer, 0x0001, 2), (vendor, 0x000b, 1)]);
+    assert_eq!(extended, [(error_reporting, 0x0001, 2), (vendor, 0x000b, 1)]);
 }
 
 #[test]
