@@ -251,6 +251,35 @@ fn the_capability_walk_terminates_on_any_device() {
     assert!(entries <= 64);
 }
 
+/// Falsification: replayable `falsifications/verification.one_extended_capability_step_keeps_the_walk_inside_its_space.patch`
+/// **One step of the extended capability walk keeps it inside the extended space and spends one
+/// of its 480 hops.** From any state the walk can reach (the next entry at zero, or at a
+/// dword-aligned offset from `0x100` to `0xffc`, after fewer than 481 hops) and over a device that
+/// answers with arbitrary bytes, a step yields an entry at that offset or ends the walk, leaves the
+/// walk in such a state again, and raises the hop count by one when it yields. A hop count that
+/// rises every step and stops at 480 ends any list, a cycle included; proving the step instead of
+/// unrolling 480 of them is what fits the model checker's memory.
+#[kani::proof]
+fn one_extended_capability_step_keeps_the_walk_inside_its_space() {
+    let at: u32 = kani::any();
+    let hops: usize = kani::any();
+    kani::assume(at == 0 || ((0x100..=0xffc).contains(&at) && at.is_multiple_of(4)));
+    kani::assume(hops <= 480);
+    let mut device = AnyDevice;
+    let mut walk = crate::extended::walk_in_state(any_function(), &mut device, at, hops);
+    let entry = walk.next();
+    let (after_at, after_hops) = walk.state();
+    let after_at = after_at.unwrap();
+    assert!(after_at == 0 || ((0x100..=0xffc).contains(&after_at) && after_at.is_multiple_of(4)));
+    match entry {
+        Some(entry) => {
+            assert!(entry.offset() == at && at != 0);
+            assert!(after_hops == hops + 1 && after_hops <= 480);
+        }
+        None => assert!(after_at == 0 && after_hops <= 480),
+    }
+}
+
 /// Falsification: replayable `falsifications/verification.the_msix_walk_terminates_and_bounds_its_table_size.patch`
 /// **The MSI-X capability walk terminates and its decoded capability is in range**, on any
 /// device response at all. The size field is eleven bits plus one, so the result is

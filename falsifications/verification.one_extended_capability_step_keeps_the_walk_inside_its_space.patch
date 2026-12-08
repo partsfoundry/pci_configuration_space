@@ -1,0 +1,24 @@
+Falsifies `pci_configuration_space::verification::one_extended_capability_step_keeps_the_walk_inside_its_space`.
+
+The defect: a next pointer below 0x100 is followed in place of ending the walk. The mask keeps the
+pointer inside the 4 KiB, so the walk still terminates and never panics, and the property a reader
+checks first survives. What breaks is the claim that every offset handed to the caller lies in the
+extended space: an entry at 0x004, say, would be decoded from the standard header. A walk that
+follows a pointer into the conventional space is the error this shape invites, and no fixture
+device writes one.
+
+Expected to fail: the harness's `assert!(after_at == 0 || (after_at >= 0x100 ...))`, where the step reads
+a first dword whose next pointer is 0x004 and the walk is left at 0x004.
+
+diff --git a/src/extended.rs b/src/extended.rs
+--- a/src/extended.rs
++++ b/src/extended.rs
+@@ -167,7 +167,7 @@
+             return None;
+         }
+         let next = (head >> 20) & 0xffc;
+-        self.at = Some(if next < EXTENDED_LIST_START { 0 } else { next });
++        self.at = Some(next);
+         Some(ExtendedCapabilityEntry {
+             offset: at,
+             first_dword: head,

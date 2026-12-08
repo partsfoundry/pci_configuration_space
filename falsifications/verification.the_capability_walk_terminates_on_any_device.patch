@@ -11,10 +11,10 @@ entries. The harness's `#[kani::unwind(66)]` still covers the loop, so this is a
 failure and not an unwinding-assertion failure; that distinction is the thing to check if this
 patch ever reports something else.
 
-diff --git a/src/lib.rs b/src/lib.rs
---- a/src/lib.rs
-+++ b/src/lib.rs
-@@ -1891,7 +1891,7 @@
+diff --git a/src/capability_entries.rs b/src/capability_entries.rs
+--- a/src/capability_entries.rs
++++ b/src/capability_entries.rs
+@@ -168,7 +168,7 @@
                  )
              }
          };

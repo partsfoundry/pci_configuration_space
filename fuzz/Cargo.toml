@@ -1,6 +1,6 @@
 # The fuzz workspace for `pci_configuration_space`: the host bridge window parse over arbitrary
 # `ranges` bytes, and the bus walk, BAR sizing and capability walks over an arbitrary configuration
-# space.
+# space, and the extended capability walk over an arbitrary 4 KiB.
 #
 # Its own workspace, the shape of the top-level `fuzz/` (see its Cargo.toml for why cargo-fuzz). It
 # lives in the crate's directory so it leaves with the crate, and the root Cargo.toml excludes it.
@@ -27,6 +27,13 @@ overflow-checks = true
 [[bin]]
 name = "pci_configuration_space_walks"
 path = "fuzz_targets/pci_configuration_space_walks.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pci_configuration_space_extended_capabilities"
+path = "fuzz_targets/pci_configuration_space_extended_capabilities.rs"
 test = false
 doc = false
 bench = false

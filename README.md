@@ -113,6 +113,13 @@ ran over twelve CPU-minutes without finishing, so the crate does not keep it.
   64-bit upper half would fall outside the header yields a `BarError` rather than a size.
 - `capability_entries`: every entry of the capability list, whatever its identifier. Each entry's
   `register` turns an offset relative to the capability into a checked `Register`.
+- `extended_capability_entries`: every entry of the extended capability list of a PCI Express function,
+  which starts at `0x100`: its offset, identifier, version and first dword. A function without the
+  PCI Express capability yields nothing. The walk stops after 480 entries.
+- `SimulatedConfigurationSpace`, behind the `simulator` feature: a configuration space that answers
+  as hardware does, built from endpoints, bridges, sized base address registers and capability lists,
+  so a program that drives this crate can test against it. The feature links `std` and builds for a
+  host only.
 - `msi_capability`, `msix_capability`: the message-signaled interrupt capabilities, decoded, with
   their Message Control, Message Address and Message Data registers.
 
