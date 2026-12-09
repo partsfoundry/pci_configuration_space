@@ -1111,12 +1111,22 @@ fn an_msi_only_function_decodes_and_places_its_data_by_width() {
         ),
         (0x84, 0x8c)
     );
+    assert_eq!(
+        msi.message_address_high().map(Register::offset),
+        Some(0x88),
+        "a 64-bit capability has the upper address between the low address and the data"
+    );
     assert_eq!(msix_capability(function, &mut read), Ok(None));
     let narrow = MsiCapability {
         capability_offset: 0x50,
         is_64_bit: false,
     };
     assert_eq!(narrow.message_data_register().offset(), 0x58);
+    assert_eq!(
+        narrow.message_address_high(),
+        None,
+        "a 32-bit capability has no upper address register"
+    );
     // A 32-bit MSI capability says so, and a function whose status has no capability list
     // is not walked even when its pointer byte happens to lead to one.
     let mut read32 = Reads(|_: BusDeviceFunction, o: u32| match o {
