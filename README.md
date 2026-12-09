@@ -121,7 +121,7 @@ ran over twelve CPU-minutes without finishing, so the crate does not keep it.
   so a program that drives this crate can test against it. The feature links `std` and builds for a
   host only.
 - `msi_capability`, `msix_capability`: the message-signaled interrupt capabilities, decoded, with
-  their Message Control, Message Address and Message Data registers.
+  their Message Control, Message Address (both halves of a 64-bit one) and Message Data registers.
 
 ## Building, testing and proving
 

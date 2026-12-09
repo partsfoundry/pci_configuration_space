@@ -1637,6 +1637,20 @@ impl MsiCapability {
         Register::new(self.capability_offset + 4)
     }
 
+    /// (`message_address_high`, PCI Local Bus Specification 3.0, section 6.8.1.5) The Message
+    /// Upper Address register, eight bytes past the capability's start, or `None` for a capability
+    /// whose address is 32 bits and so has no such register. FreeBSD's `PCIR_MSI_ADDR_HIGH` and
+    /// OpenBSD's `PCI_MSI_MAU32` name the same offset.
+    #[doc(alias = "Message Upper Address")]
+    #[must_use]
+    pub const fn message_address_high(&self) -> Option<Register<u32>> {
+        if self.is_64_bit {
+            Some(Register::new(self.capability_offset + 8))
+        } else {
+            None
+        }
+    }
+
     /// The Message Data register, a word: 8 past the capability for a 32-bit address, 12 for a
     /// 64-bit one (section 6.8.1.5). The register, not the data it holds. FreeBSD and Linux write
     /// it as a word; the word above it is the Extended Message Data of later revisions, which this
@@ -1700,6 +1714,7 @@ impl MsiCapability {
 /// let msi = msi_capability(BusDeviceFunction::new(0, 2, 0).unwrap(), &mut function).unwrap();
 /// assert_eq!(msi.capability_offset(), 0x40);
 /// assert!(msi.is_64_bit());
+/// assert_eq!(msi.message_address_high().map(Register::offset), Some(0x48));
 /// ```
 #[must_use]
 pub fn msi_capability<A: ConfigurationAccess + ?Sized>(
