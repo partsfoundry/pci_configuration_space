@@ -1652,7 +1652,7 @@ impl MsiCapability {
     }
 
     /// The Message Data register, a word: 8 past the capability for a 32-bit address, 12 for a
-    /// 64-bit one (section 6.8.1.5). The register, not the data it holds. FreeBSD and Linux write
+    /// 64-bit one (section 6.8.1.6). The register, not the data it holds. FreeBSD and Linux write
     /// it as a word; the word above it is the Extended Message Data of later revisions, which this
     /// crate does not decode.
     #[doc(alias = "Message Data")]
