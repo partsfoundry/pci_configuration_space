@@ -6,9 +6,9 @@ sentence beside it.
 ## 0.1.0-pre.2
 
 - `MsiCapability::message_address_high` names the Message Upper Address register of a 64-bit
-  Message Signaled Interrupt (MSI) capability, and answers `None` for a 32-bit one, so a caller
-  that writes a message address no longer computes the offset between the low address and the
-  data. FreeBSD's `PCIR_MSI_ADDR_HIGH` and OpenBSD's `PCI_MSI_MAU32` (`pcireg.h`) name it. The
+  Message Signaled Interrupt (MSI) capability, and answers `None` for a 32-bit one. A caller that
+  writes a message address no longer computes the offset between the low address and the data.
+  FreeBSD's `PCIR_MSI_ADDR_HIGH` and OpenBSD's `PCI_MSI_MAU32` (`pcireg.h`) name it. The
   name is provisional.
 - `extended_capability_entries` walks the extended capability list that starts at `0x100` of a Peripheral Component Interconnect (PCI)
   Express function, and yields an `ExtendedCapabilityEntry` (offset, identifier, version, first dword)
