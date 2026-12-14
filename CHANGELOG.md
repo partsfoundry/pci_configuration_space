@@ -3,6 +3,22 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## 0.1.0
+
+- First release. Decoding for Peripheral Component Interconnect (PCI) and PCI Express configuration
+  space: the enhanced configuration access mechanism (ECAM) address of a function, bus walks that
+  follow bridges, and base address register (BAR) sizing. It also decodes capability lists,
+  message-signaled interrupts and the interrupt pin route to the host bridge. `no_std`, no
+  dependency, no allocation, and `#![forbid(unsafe_code)]`.
+- Every walk is bounded: 64 capability entries, 480 extended capability entries, and a bus visited
+  at most once, so a device that answers arbitrary bytes gets a total answer and never a loop. The
+  Kani harnesses prove those bounds, and each carries a falsification patch under
+  `falsifications/`.
+- The `simulator` feature, off by default, exports `SimulatedConfigurationSpace` for a caller's
+  tests, with a builder for endpoints, bridges, base address registers and both capability lists.
+- The two sections below record the pre-release work of `0.1.0-pre.2` and `0.1.0-pre.1`, neither of
+  which was published.
+
 ## 0.1.0-pre.2
 
 - `MsiCapability::message_address_high` names the Message Upper Address register of a 64-bit
