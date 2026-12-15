@@ -3,10 +3,10 @@
 # the section together; weekly / compared crates asks crates.io when one has released since.
 # The compared-crates helper in partsfoundry/crate-workflows states the format.
 
-# Names the section uses that look like crate names but are not compared crates: two dependencies
-# of `pci_types`, dependencies of `pcie`, a function of `virtio-drivers`, and a processor family.
-other-names = ["bit_field", "bitflags", "enumerate_bus", "mmio-api", "rdif-msi", "rdif-pcie",
-               "thiserror", "x86"]
+# The section the check reads is the README's short one, which names no dependency, function or
+# processor family. The survey in `docs/how-it-differs.md` names them, and that page is not the
+# section this file is held to.
+other-names = []
 
 [[crate]]
 name = "acpi"
