@@ -9,6 +9,11 @@ other-names = ["bit_field", "bitflags", "enumerate_bus", "mmio-api", "rdif-msi",
                "thiserror", "x86"]
 
 [[crate]]
+name = "acpi"
+version = "6.1.1"
+read = 2026-12-15
+
+[[crate]]
 name = "pci_types"
 version = "0.10.1"
 read = 2026-12-13
