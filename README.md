@@ -1,5 +1,7 @@
 # pci_configuration_space
 
+[![crates.io](https://img.shields.io/crates/v/pci_configuration_space.svg)](https://crates.io/crates/pci_configuration_space)
+[![docs.rs](https://img.shields.io/docsrs/pci_configuration_space)](https://docs.rs/pci_configuration_space)
 [![check](https://github.com/partsfoundry/pci_configuration_space/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/partsfoundry/pci_configuration_space/actions/workflows/ci.yml?query=branch%3Amain)
 [![proofs](https://github.com/partsfoundry/pci_configuration_space/actions/workflows/proofs.yml/badge.svg?branch=main)](https://github.com/partsfoundry/pci_configuration_space/actions/workflows/proofs.yml?query=branch%3Amain)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/partsfoundry/pci_configuration_space#license)
@@ -52,7 +54,7 @@ assert_eq!(found[0].bus_device_function().ecam_offset(), 1 << 15);
 
 ## What is proven
 
-Seventeen Kani harnesses (`cargo kani`) cover every input.
+Eighteen Kani harnesses (`cargo kani`) cover every input.
 
 - The ECAM offset stays inside the 256-bus window, and `BusDeviceFunction::new` admits exactly the
   device and function numbers that fit their fields.
@@ -63,8 +65,10 @@ Seventeen Kani harnesses (`cargo kani`) cover every input.
   size and an end that does not overflow. `read_bar` answers each slot as `read_bars` does.
 - A size is exactly the boundary between the bits a device ignores and the bits it decodes.
 - The three capability walks terminate on any device, and the shared walk visits at most 64
-  entries. An MSI-X table size is in `1..=2048`, and a decoded MSI-X capability names one of the
-  six BAR slots for its table and its pending bit array.
+  entries. One step of the extended capability walk stays inside that space, at a dword-aligned
+  offset from `0x100` to `0xffc`, and spends one of its 480 hops, so the walk ends any list, a
+  cycle included. An MSI-X table size is in `1..=2048`, and a decoded MSI-X capability names one of
+  the six BAR slots for its table and its pending bit array.
 - The bus queue never runs past its array on any sequence of bridges.
 - A byte or word read derived from dword access is the register's own bytes of the dword, and a
   derived write changes those bytes alone. `Register::try_new` admits exactly the offsets aligned
@@ -205,7 +209,7 @@ cargo kani setup
 cargo kani
 ```
 
-`cargo kani` runs the seventeen harnesses one after another in about two minutes; the slowest takes about
+`cargo kani` runs the eighteen harnesses one after another in about two minutes; the slowest takes about
 one of them. The harnesses are all in the `verification` module, and `cargo kani list` shows them:
 
 - `ecam_offset_stays_inside_the_window`
@@ -216,6 +220,7 @@ one of them. The harnesses are all in the `verification` module, and `cargo kani
 - `one_slot_reads_as_the_iterator_reads_it`
 - `a_bar_size_is_where_the_writable_bits_begin`
 - `the_capability_walk_terminates_on_any_device`
+- `one_extended_capability_step_keeps_the_walk_inside_its_space`
 - `the_msix_walk_terminates_and_bounds_its_table_size`
 - `a_decoded_msix_capability_names_one_of_the_six_bars`
 - `the_message_signaled_interrupt_walk_terminates_on_any_device`
@@ -230,7 +235,7 @@ Name one as `verification::<name>` with `--harness`. To run harnesses in paralle
 `cargo kani -j 3 --output-format=terse`, and refuses `-j` alone. A passing run ends:
 
 ```text
-Complete - 17 successfully verified harnesses, 0 failures, 17 total.
+Complete - 18 successfully verified harnesses, 0 failures, 18 total.
 ```
 
 Above that line it also prints two warnings, `use of an unstable feature` and `Found the following unsupported
