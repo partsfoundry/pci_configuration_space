@@ -1,0 +1,64 @@
+# The crates the README's "How it differs from" section makes claims about, each at the version
+# the claims were read from and the date (UTC) it was read. check / standalone holds this file and
+# the section together; weekly / compared crates asks crates.io when one has released since.
+# The compared-crates helper in partsfoundry/crate-workflows states the format.
+
+# Names the section uses that look like crate names but are not compared crates: two dependencies
+# of `pci_types`, dependencies of `pcie`, a function of `virtio-drivers`, and a processor family.
+other-names = ["bit_field", "bitflags", "enumerate_bus", "mmio-api", "rdif-msi", "rdif-pcie",
+               "thiserror", "x86"]
+
+[[crate]]
+name = "pci_types"
+version = "0.10.1"
+read = 2026-12-13
+
+[[crate]]
+name = "virtio-drivers"
+version = "0.13.0"
+read = 2026-12-13
+
+[[crate]]
+name = "pcie"
+version = "0.7.1"
+read = 2026-12-13
+
+[[crate]]
+name = "pci-info"
+version = "0.5.2"
+read = 2026-12-13
+
+[[crate]]
+name = "pcics"
+version = "0.3.2"
+read = 2026-12-13
+
+[[crate]]
+name = "pci-driver"
+version = "0.1.4"
+read = 2026-12-13
+
+[[crate]]
+name = "axdriver_pci"
+version = "0.2.0"
+read = 2026-12-13
+
+[[crate]]
+name = "ez_pci"
+version = "1.2.0"
+read = 2026-12-13
+
+[[crate]]
+name = "polished_pci"
+version = "0.2.2"
+read = 2026-12-13
+
+[[crate]]
+name = "tinypci"
+version = "0.1.0"
+read = 2026-12-13
+
+[[crate]]
+name = "pci"
+version = "0.0.1"
+read = 2026-12-13
