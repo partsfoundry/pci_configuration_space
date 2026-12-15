@@ -2,7 +2,7 @@
 
 use pci_configuration_space::{
     BarSlot, BusDeviceFunction, CAPABILITY_ID_MSI, CAPABILITY_ID_MSIX, ConfigurationAccess,
-    Register, SegmentGroup, SimulatedConfigurationSpace, capability_entries,
+    Register, SegmentGroup, SegmentGroupError, SimulatedConfigurationSpace, capability_entries,
     extended_capability_entries, read_bars, walk,
 };
 use std::hint::black_box;
@@ -356,4 +356,28 @@ fn the_two_operations_the_comparison_times_stay_under_their_ceilings() {
         msix <= MSIX_CEILING_NANOSECONDS,
         "MSI-X capability: {msix} ns"
     );
+}
+
+#[test]
+fn a_space_serving_another_segment_group_names_that_group() {
+    // The window answers for group 1, so a walk in group 1 reaches its function and a walk in
+    // group 0 is refused. Without a test that walks the group the window serves, an access whose
+    // `segment_group` answered the default would pass every other test here.
+    let serving = SegmentGroup::new(1);
+    let mut space = SimulatedConfigurationSpace::new();
+    space.set_segment_group(serving);
+    let nvme = BusDeviceFunction::in_segment(serving, 0, 0x1d, 0).unwrap();
+    space.add_function(nvme, 0x1b36, 0x0010);
+
+    let found: Vec<_> = walk(&mut space, serving, 0, 256).unwrap().collect();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].bus_device_function(), nvme);
+
+    match walk(&mut space, SegmentGroup::ZERO, 0, 256) {
+        Err(SegmentGroupError::NotServed { named, served, .. }) => {
+            assert_eq!(named, SegmentGroup::ZERO);
+            assert_eq!(served, serving);
+        }
+        other => panic!("a walk of another segment group must be refused, got {other:?}"),
+    }
 }
