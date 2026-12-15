@@ -15,7 +15,7 @@ crate reads and writes through the `ConfigurationAccess` trait, whose two requir
 and write one dword of a function, so a kernel implements it over volatile accessors into the
 mapped window and a test over an array. Every register is a `Register<T>`, whose type carries its
 width (`u8`, `u16` or `u32`). A dword read of a byte register does not compile, and the offset
-always sits aligned inside the function's 4 KiB. `no_std`, no dependencies,
+always sits aligned inside the function's 4 KiB. `no_std`, no dependencies, no allocation,
 `forbid(unsafe_code)`.
 
 Treat a device as untrusted input. Every function here is total: a device that answers every read with
@@ -314,61 +314,13 @@ cd fuzz && cargo +nightly fuzz run pci_configuration_space_walks -- -max_total_t
 
 ## How it differs from other crates
 
-Read from each crate's source on crates.io, at the version named, on 2026-12-13 (UTC). Download
-counts here are all-time, then the last 90 days, on that date, and they will drift. The timings
-come from a review on 2026-12-01 (UTC), three runs each, and no run since. They were taken against
-a fake bus of four functions that answers from an array, not against `SimulatedConfigurationSpace`,
-the harness this crate ships.
+`pci_types` 0.10.1, `virtio-drivers` 0.13.0, `pcie` 0.7.1, `pci-info` 0.5.2, `pcics` 0.3.2,
+`pci-driver` 0.1.4, `axdriver_pci` 0.2.0, `ez_pci` 1.2.0, `polished_pci` 0.2.2, `tinypci` 0.1.0,
+`pci` 0.0.1 and `acpi` 6.1.1 are the crates this one differs from, each read at the version named.
+[`docs/how-it-differs.md`](https://github.com/partsfoundry/pci_configuration_space/blob/main/docs/how-it-differs.md)
+says where each one stops.
 
-- [`pci_types`](https://crates.io/crates/pci_types) 0.10.1 holds the configuration-space headers,
-  the base address registers and the capabilities, over a `ConfigRegionAccess` trait. It holds
-  147,527 downloads in the last 90 days and 473,420 all-time, with 11 reverse dependencies, so a
-  caller is most likely to know its trait first. Its capability iterator follows the next pointer
-  in a loop with no bound, so a list that points at itself never ends. It walks no bus and no
-  extended capability list, its access methods are `unsafe fn`, it depends on `bit_field` and
-  `bitflags`, and its package carries no tests.
-- [`virtio-drivers`](https://crates.io/crates/virtio-drivers) 0.13.0 gives one bus's functions,
-  base address registers and capabilities inside a driver crate for virtual input and output
-  devices. Its `enumerate_bus` scans one bus and follows no bridge, and it has no extended
-  capability list. Its download count describes the whole driver crate, not this module.
-- [`pcie`](https://crates.io/crates/pcie) 0.7.1 enumerates devices with bus-number assignment,
-  allocates base address registers and sets up MSI-X over ECAM. It builds on `pci_types`, so it
-  inherits the unbounded capability walk. It reaches memory through `mmio-api`, with `rdif-msi`,
-  `rdif-pcie` and `thiserror` beneath it.
-- [`pci-info`](https://crates.io/crates/pci-info) 0.5.2 lists devices through a host operating
-  system and parses headers captured beforehand. It reads no live configuration space of its own
-  and sizes no base address register, so a kernel cannot use it.
-- [`pcics`](https://crates.io/crates/pcics) 0.3.2 decodes a configuration space that a program
-  captured earlier. It walks no bus and sizes no base address register.
-- [`pci-driver`](https://crates.io/crates/pci-driver) 0.1.4 serves user-space drivers on Linux,
-  which is another layer: a process driving a device.
-- [`axdriver_pci`](https://crates.io/crates/axdriver_pci) 0.2.0 is the PCI layer of ArceOS. It
-  passes the `virtio-drivers` bus module through and adds a bump allocator for base address
-  register ranges, so it keeps that module's single bus and no extended capability list.
-- Four small crates, `ez_pci` 1.2.0, `polished_pci` 0.2.2, `tinypci` 0.1.0 and `pci` 0.0.1, read
-  41, 19, 8 and 160 downloads in the last 90 days, each with no reverse dependency. They offer x86
-  port input and output access and scans, or they are dormant. `ez_pci` carries the Affero General
-  Public License, version 3.0, alone, and `pci` holds the short name and last released in 2015.
-
-This crate walks a bus from a root bus the caller names and follows its bridges. Every walk stops:
-the bus walk, the capability list and the extended capability list each have a ceiling, and the
-crate refuses a list that points at itself rather than following it. It carries no unsafe code, no
-allocation and no dependency, and its access is one safe trait, which a test implements on an
-array; `SimulatedConfigurationSpace` provides one for that. It refuses a base address register
-whose writable bits have a hole or whose end overflows, and it decodes the extended capability
-list, MSI and MSI-X with the high half of the Message Address register. Listing bus 0 took 244 to
-340 nanoseconds, against 321 to 383 nanoseconds for `pci_types` with the loop written by the
-caller and 749 to 807 nanoseconds for `virtio-drivers`. Finding MSI-X as the third of three
-capabilities took 33 to 43 nanoseconds, against 54 to 55 nanoseconds for `pci_types` and 15 to 23
-nanoseconds for `virtio-drivers`, which returns the identifier alone. The same two operations
-against `SimulatedConfigurationSpace`, measured on 2026-12-15 (UTC), three runs each, took 1.1 to
-2.6 microseconds for bus 0 in the release build. MSI-X as the third capability took 200 to 511
-nanoseconds there, and the build that plain `cargo test` produces measured 8.6 to 25.7 microseconds
-for bus 0 and 1.3 to 2.3 microseconds for MSI-X. The shipped harness answers every read through a
-`BTreeMap` where a fake of four functions answers from an array, and `cargo test` builds a debug
-binary; `tests/simulator.rs` times the same two operations and bounds them.
-
-Each claim above describes the version it names. The versions and the dates read are in
+The versions named here are the ones read, on the dates in
 [`docs/compared-crates.toml`](https://github.com/partsfoundry/pci_configuration_space/blob/main/docs/compared-crates.toml).
 
 ## Minimum Rust version

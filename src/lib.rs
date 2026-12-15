@@ -44,6 +44,11 @@
 #[doc = include_str!("../README.md")]
 struct ReadmeDoctests;
 
+// The same for the comparison page's example, which the README points at.
+#[cfg(doctest)]
+#[doc = include_str!("../docs/how-it-differs.md")]
+struct HowItDiffersDoctests;
+
 use core::fmt;
 
 mod capability_entries;
