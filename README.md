@@ -291,7 +291,7 @@ cd fuzz && cargo +nightly fuzz run pci_configuration_space_walks -- -max_total_t
 Read from each crate's source on crates.io, at the version named, on 2026-12-13 (UTC). Download
 counts here are all-time, then the last 90 days, on that date, and they will drift. The timings
 come from a review on 2026-12-01 (UTC), three runs each, and no run since. They were taken against
-a fake bus of four endpoints that answers from an array, not against `SimulatedConfigurationSpace`,
+a fake bus of four functions that answers from an array, not against `SimulatedConfigurationSpace`,
 the harness this crate ships.
 
 - [`pci_types`](https://crates.io/crates/pci_types) 0.10.1 holds the configuration-space headers,
@@ -336,11 +336,11 @@ caller and 749 to 807 nanoseconds for `virtio-drivers`. Finding MSI-X as the thi
 capabilities took 33 to 43 nanoseconds, against 54 to 55 nanoseconds for `pci_types` and 15 to 23
 nanoseconds for `virtio-drivers`, which returns the identifier alone. The same two operations
 against `SimulatedConfigurationSpace`, measured on 2026-12-15 (UTC), three runs each, took 1.1 to
-2.6 microseconds for bus 0 and 200 to 511 nanoseconds for MSI-X in the release build, and 8.6 to
-25.7 microseconds and 1.3 to 2.3 microseconds for the same two in the build that plain `cargo test`
-produces. The shipped harness answers every read through a `BTreeMap` where a four-endpoint fake
-answers from an array, and `cargo test` builds without optimisation; `tests/simulator.rs` times the
-same two operations and bounds them.
+2.6 microseconds for bus 0 in the release build. MSI-X as the third capability took 200 to 511
+nanoseconds there, and the build that plain `cargo test` produces measured 8.6 to 25.7 microseconds
+for bus 0 and 1.3 to 2.3 microseconds for MSI-X. The shipped harness answers every read through a
+`BTreeMap` where a fake of four functions answers from an array, and `cargo test` builds a debug
+binary; `tests/simulator.rs` times the same two operations and bounds them.
 
 Each claim above describes the version it names. The versions and the dates read are in
 [`docs/compared-crates.toml`](https://github.com/partsfoundry/pci_configuration_space/blob/main/docs/compared-crates.toml).
