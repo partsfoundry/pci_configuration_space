@@ -7,8 +7,8 @@
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/partsfoundry/pci_configuration_space#license)
 [![minimum Rust version](https://img.shields.io/badge/rust-1.88%2B-blue.svg)](https://github.com/partsfoundry/pci_configuration_space/blob/main/Cargo.toml)
 
-Decoding for Peripheral Component Interconnect (PCI) and PCI Express configuration space. The crate addresses a function in the enhanced configuration
-access mechanism (ECAM) window. It does no memory-mapped input or output. It walks a machine's buses for functions (following PCI-to-PCI
+Decoding for Peripheral Component Interconnect (PCI) and PCI Express configuration space. The crate addresses a function by its segment group, bus,
+device and function, in the enhanced configuration access mechanism (ECAM) window of that segment group. It does no memory-mapped input or output. It walks a machine's buses for functions (following PCI-to-PCI
 bridges), sizes a function's base address registers (BAR), and decodes its capability lists. Those
 lists hold Message Signaled Interrupts (MSI), MSI-X and, through `capability_entries`, any other capability. The
 crate reads and writes through the `ConfigurationAccess` trait, whose two required methods read
@@ -27,7 +27,7 @@ each bus at most once, so a bridge that names its own bus or a loop terminates.
 ## EXAMPLES
 
 ```rust
-use pci_configuration_space::{walk, BusDeviceFunction, ConfigurationAccess, Register, VENDOR_ID_REGISTER};
+use pci_configuration_space::{walk, BusDeviceFunction, ConfigurationAccess, Register, SegmentGroup, VENDOR_ID_REGISTER};
 
 /// A configuration space with exactly one function: a modern virtio block device at 00:01.0.
 /// Every other slot reads 0xffff, the bus's way of saying nobody is home.
@@ -45,8 +45,10 @@ impl ConfigurationAccess for OneDevice {
     fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 }
 
-// Walk from root bus 0 through a window that maps bus 0 alone.
-let found: Vec<_> = walk(&mut OneDevice, 0, 1).collect();
+// Walk segment group 0 from root bus 0, through a window that maps bus 0 alone.
+let found: Vec<_> = walk(&mut OneDevice, SegmentGroup::ZERO, 0, 1)
+    .unwrap()
+    .collect();
 assert_eq!(found.len(), 1);
 assert_eq!((found[0].vendor_id(), found[0].device_id()), (0x1af4, 0x1042));
 assert_eq!(found[0].bus_device_function().ecam_offset(), 1 << 15);
@@ -54,10 +56,13 @@ assert_eq!(found[0].bus_device_function().ecam_offset(), 1 << 15);
 
 ## What is proven
 
-Eighteen Kani harnesses (`cargo kani`) cover every input.
+Nineteen Kani harnesses (`cargo kani`) cover every input.
 
 - The ECAM offset stays inside the 256-bus window, and `BusDeviceFunction::new` admits exactly the
   device and function numbers that fit their fields.
+- A walk of a segment group its access does not serve is refused with both segment groups named,
+  and it answers no read first. A walk of the segment group the access serves is accepted, and it
+  too reads nothing until it is iterated.
 - The interrupt pin register reads as a pin, as no pin, or as a refusal, and the swizzle is a
   rotation of the four pins. The route to the host bridge is that swizzle composed at every step
   below the root bus.
@@ -91,14 +96,23 @@ ran over twelve CPU-minutes without finishing, so the crate does not keep it.
 - The header registers as constants of their own widths: `VENDOR_ID_REGISTER`,
   `COMMAND_REGISTER`, `CLASS_REVISION_REGISTER`, `HEADER_TYPE_REGISTER`, `BAR0_REGISTER`,
   `BUS_NUMBERS_REGISTER`, `CAPABILITIES_POINTER_REGISTER` and `INTERRUPT_PIN_REGISTER`.
-- `BusDeviceFunction`: bus, device and function, with `ecam_offset` (4 KiB per function, `bus:8 | device:5 |
-  function:3 | offset:12`) and `requester_id`. The requester
+- `BusDeviceFunction`: segment group, bus, device and function, with `segment` and `ecam_offset`
+  (4 KiB per function, `bus:8 | device:5 | function:3 | offset:12`) and `requester_id`. The ECAM
+  offset is inside one window, so two functions that differ only in segment group share it, and
+  they share the requester identifier too. The requester
   identifier is 16 bits wide, a function stamps it on its memory transactions, and an input and
-  output memory management unit keys a device by it. `BusDeviceFunction::new` refuses a device or
-  function number wider than its field, so a value never names another page.
+  output memory management unit keys a device by it. `BusDeviceFunction::new`
+  names segment group 0 and refuses a device or
+  function number wider than its field, so a value never names another page; `in_segment` names
+  another segment group and `SegmentGroup` is that number, sixteen bits with nothing to refuse.
+- `ConfigurationAccess::segment_group`: which ECAM window an access is, defaulting to segment group
+  0. A walk of a function in a segment group the access does not serve is refused with
+  `SegmentGroupError`, which names both, before any read. A multi-segment machine gives each
+  window an access of its own.
 - `walk`: an iterator over every function reachable from a root bus, with its ids, class code,
-  header type, and for a bridge the bus numbers behind it. A caller states the root bus and the
-  first bus number it cannot read. The walk reports without entering a bridge naming a bus at or
+  header type, and for a bridge the bus numbers behind it. A caller states the segment group, the
+  root bus and the first bus number it cannot read, and an access that serves another segment
+  group is refused rather than walked. The walk reports without entering a bridge naming a bus at or
   above that ceiling, or one not above the bridge's own bus. Behind a PCI Express downstream port it
   reads device 0 alone, since such a link holds one device. It reads configuration space only as it is iterated, so a caller
   that stops at the function it wants reads nothing past it.
@@ -147,8 +161,8 @@ crate. The same walk finds the endpoint once the caller or firmware assigns the 
 # #[cfg(feature = "simulator")]
 # {
 use pci_configuration_space::{
-    BUS_NUMBERS_REGISTER, BusDeviceFunction, ConfigurationAccess, SimulatedConfigurationSpace,
-    VENDOR_ID_REGISTER, walk,
+    BUS_NUMBERS_REGISTER, BusDeviceFunction, ConfigurationAccess, SegmentGroup,
+    SimulatedConfigurationSpace, VENDOR_ID_REGISTER, walk,
 };
 
 // A bridge at 00:01.0 whose secondary bus firmware never configured, and the
@@ -164,7 +178,9 @@ window.add_function(endpoint, 0x1af4, 0x1042);
 assert_eq!(window.read32(endpoint, VENDOR_ID_REGISTER) & 0xffff, 0x1af4);
 
 // The walk yields the bridge and stops at its secondary bus, 0.
-let found: Vec<_> = walk(&mut window, 0, 2).collect();
+let found: Vec<_> = walk(&mut window, SegmentGroup::ZERO, 0, 2)
+    .unwrap()
+    .collect();
 assert_eq!(found.len(), 1);
 assert_eq!(found[0].bus_device_function(), bridge);
 assert_eq!(found[0].bridge().unwrap().secondary(), 0);
@@ -174,7 +190,9 @@ assert_eq!(found[0].bridge().unwrap().secondary(), 0);
 window.write32(bridge, BUS_NUMBERS_REGISTER, 0 | (1 << 8) | (1 << 16));
 
 // Now the walk crosses the bridge and finds the endpoint.
-let found: Vec<_> = walk(&mut window, 0, 2).collect();
+let found: Vec<_> = walk(&mut window, SegmentGroup::ZERO, 0, 2)
+    .unwrap()
+    .collect();
 assert_eq!(found.len(), 2);
 assert!(found.iter().any(|f| f.bus_device_function() == endpoint));
 # }
@@ -209,11 +227,12 @@ cargo kani setup
 cargo kani
 ```
 
-`cargo kani` runs the eighteen harnesses one after another in about two minutes; the slowest takes about
+`cargo kani` runs the nineteen harnesses one after another in about two minutes; the slowest takes about
 one of them. The harnesses are all in the `verification` module, and `cargo kani list` shows them:
 
 - `ecam_offset_stays_inside_the_window`
 - `the_constructor_admits_exactly_the_numbers_that_fit`
+- `a_walk_of_another_segment_group_is_refused`
 - `the_interrupt_pin_register_is_read_as_a_pin_or_refused`
 - `the_swizzle_is_a_rotation_of_the_four_pins`
 - `read_bars_is_total_for_any_device`
@@ -235,7 +254,7 @@ Name one as `verification::<name>` with `--harness`. To run harnesses in paralle
 `cargo kani -j 3 --output-format=terse`, and refuses `-j` alone. A passing run ends:
 
 ```text
-Complete - 18 successfully verified harnesses, 0 failures, 18 total.
+Complete - 19 successfully verified harnesses, 0 failures, 19 total.
 ```
 
 Above that line it also prints two warnings, `use of an unstable feature` and `Found the following unsupported
@@ -282,9 +301,16 @@ cd fuzz && cargo +nightly fuzz run pci_configuration_space_walks -- -max_total_t
   hardware. A port with no PCI Express capability, or with the wrong port type in it, gets the full
   scan, so a device that answers to every device number there still appears 32 times.
 - The crate does not size or assign a bridge's own windows.
+- The one-register helpers, `header_type`, `is_multifunction`, `command`, `write_command`,
+  `interrupt_pin` and `bridge_buses`, do not compare the segment group of the address they are
+  given with the one the access serves, because they answer a value or their own refusal rather
+  than `SegmentGroupError`. The walks refuse, and a caller that keeps an address beside a window
+  of its own compares `BusDeviceFunction::segment` with `ConfigurationAccess::segment_group`.
 - `walk` scans the buses behind one root bus through one ECAM window. A machine whose firmware
   describes several host bridges, each with its own root bus or its own window, needs one walk per
-  root bus, each through its own window's access and ceiling.
+  root bus, each through its own window's access and ceiling, and one walk per segment group.
+  `walk` refuses a segment group its access does not serve, so a caller that walks several
+  segment groups gives each one an access of its own.
 
 ## How it differs from other crates
 
