@@ -351,6 +351,11 @@ fn a_decoded_msix_capability_names_one_of_the_six_bars() {
         Err(MsixCapabilityError::PendingBitArrayBarOutOfRange { bar, .. }) => {
             assert!(bar >= 6);
         }
+        // The harness's address and its access are both segment group 0, so no other refusal
+        // reaches here. If one ever does, the proof stops rather than passing on a vacuous arm.
+        Err(MsixCapabilityError::NotServed { .. }) => {
+            unreachable!("the harness's address and access are both segment group 0")
+        }
     }
 }
 
