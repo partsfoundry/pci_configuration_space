@@ -123,6 +123,59 @@ ran over twelve CPU-minutes without finishing, so the crate does not keep it.
 - `msi_capability`, `msix_capability`: the message-signaled interrupt capabilities, decoded, with
   their Message Control, Message Address (both halves of a 64-bit one) and Message Data registers.
 
+## Before a walk: the bus numbers are the platform's
+
+The crate reads bus numbers and never assigns them. Firmware assigns the bus numbers in a
+bridge's header, and `walk` takes the root bus from the caller and each secondary bus number from
+the bridge it reads. On a machine whose firmware configured its bridges, call `walk` with the root
+bus and the exclusive ceiling of the window and the walk follows the topology. On a bare window
+the caller supplies the numbers first, through its own `ConfigurationAccess` and a write to
+`BUS_NUMBERS_REGISTER` at each bridge, in the order the PCI firmware specification gives. The
+crate offers no assignment pass.
+
+When a walk meets a bridge whose secondary bus number is not above the bridge's own bus, it yields
+the bridge as a function and does not enter it. A bridge that nothing configured reads a secondary
+bus number of 0, which is never above its primary bus, so the walk over a bare window yields the
+bridge alone and nothing behind it. That empty result is the window's state, not a fault in the
+crate. The same walk finds the endpoint once the caller or firmware assigns the numbers.
+
+```rust
+# #[cfg(feature = "simulator")]
+# {
+use pci_configuration_space::{
+    BUS_NUMBERS_REGISTER, BusDeviceFunction, ConfigurationAccess, SimulatedConfigurationSpace,
+    VENDOR_ID_REGISTER, walk,
+};
+
+// A bridge at 00:01.0 whose secondary bus firmware never configured, and the
+// endpoint a platform would place behind it at 01:00.0.
+let bridge = BusDeviceFunction::new(0, 1, 0).unwrap();
+let endpoint = BusDeviceFunction::new(1, 0, 0).unwrap();
+let mut window = SimulatedConfigurationSpace::new();
+window.add_bridge(bridge, 0x1014, 0x03b9, 0, 0, 0);
+window.add_function(endpoint, 0x1af4, 0x1042);
+
+// A read needs no walk: the address is the three numbers and the offset, so the
+// endpoint answers even though no bus number points at it.
+assert_eq!(window.read32(endpoint, VENDOR_ID_REGISTER) & 0xffff, 0x1af4);
+
+// The walk yields the bridge and stops at its secondary bus, 0.
+let found: Vec<_> = walk(&mut window, 0, 2).collect();
+assert_eq!(found.len(), 1);
+assert_eq!(found[0].bus_device_function(), bridge);
+assert_eq!(found[0].bridge().unwrap().secondary(), 0);
+
+// The caller assigns the numbers the platform would: primary 0, secondary and
+// subordinate 1.
+window.write32(bridge, BUS_NUMBERS_REGISTER, 0 | (1 << 8) | (1 << 16));
+
+// Now the walk crosses the bridge and finds the endpoint.
+let found: Vec<_> = walk(&mut window, 0, 2).collect();
+assert_eq!(found.len(), 2);
+assert!(found.iter().any(|f| f.bus_device_function() == endpoint));
+# }
+```
+
 ## Building, testing and proving
 
 From the crate's directory, with a Rust toolchain from `rustup`:
