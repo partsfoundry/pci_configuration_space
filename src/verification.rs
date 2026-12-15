@@ -101,8 +101,8 @@ fn a_walk_of_another_segment_group_is_refused() {
     let mut window = WindowToOneSegment { serves, reads: 0 };
     match walk(&mut window, walked, root_bus, ceiling) {
         Ok(_) => assert!(walked == serves && window.reads == 0),
-        Err(SegmentGroupError::NotServed { address, served }) => {
-            assert!(walked != serves && address == walked && served == serves);
+        Err(SegmentGroupError::NotServed { named, served }) => {
+            assert!(walked != serves && named == walked && served == serves);
             assert!(window.reads == 0);
         }
     }

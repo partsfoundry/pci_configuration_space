@@ -11,7 +11,7 @@ set one.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1272,9 +1272,6 @@
+@@ -1162,9 +1162,6 @@
          return Err(MaskCause::NoWritableBits);
      }
      let size = 1 << mask.trailing_zeros();

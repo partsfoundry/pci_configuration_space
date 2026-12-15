@@ -49,6 +49,7 @@ use core::fmt;
 mod capability_entries;
 mod extended;
 mod register;
+mod segment_group;
 #[cfg(feature = "simulator")]
 extern crate std;
 #[cfg(feature = "simulator")]
@@ -59,106 +60,10 @@ pub use extended::{
     ExtendedCapabilityEntries, ExtendedCapabilityEntry, extended_capability_entries,
 };
 pub use register::{ConfigurationAccess, Register, RegisterError, RegisterWidth, read, write};
+pub(crate) use segment_group::ensure_served;
+pub use segment_group::{SegmentGroup, SegmentGroupError};
 #[cfg(feature = "simulator")]
 pub use simulator::SimulatedConfigurationSpace;
-
-/// **A PCI segment group**: which of a machine's ECAM windows a function's bus lives under.
-///
-/// A machine states each of its segment groups as an ECAM range, a segment group number with a
-/// bus range beneath it (PCI Express Base Specification, "Enhanced Configuration Access
-/// Mechanism"), and every window numbers its buses from zero. The number is the sixteen-bit field
-/// that range carries, so a `u16` is its whole domain and the constructor refuses nothing: the
-/// type is here so a segment group cannot be handed to a parameter that wants a bus number, and so
-/// an address states which window it means. A machine with one window has segment group 0 alone,
-/// which [`SegmentGroup::ZERO`] names.
-///
-/// # Examples
-///
-/// ```
-/// use pci_configuration_space::SegmentGroup;
-///
-/// let second = SegmentGroup::new(1);
-/// assert_eq!(second.get(), 1);
-/// assert_ne!(second, SegmentGroup::ZERO);
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
-pub struct SegmentGroup(u16);
-
-impl SegmentGroup {
-    /// **Segment group 0**: the one window of a single-segment machine, and the segment group
-    /// every access serves unless it says otherwise.
-    pub const ZERO: SegmentGroup = SegmentGroup(0);
-
-    /// The segment group the ECAM range numbers `group`.
-    #[must_use]
-    pub const fn new(group: u16) -> Self {
-        SegmentGroup(group)
-    }
-
-    /// The segment group number, 0 to `0xffff`.
-    #[must_use]
-    pub const fn get(self) -> u16 {
-        self.0
-    }
-}
-
-/// Prints the segment group number as the four hexadecimal digits an ECAM range states, `0001`.
-impl fmt::Display for SegmentGroup {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:04x}", self.0)
-    }
-}
-
-/// **Why a walk refused an address: the segment group it names is not the one its access serves.**
-///
-/// A caller sees this when it built an address in one segment group and handed it to a window into
-/// another: a walk of segment group 1, through the access for segment group 0, because the two
-/// windows look alike and the second address was meant for the first window. An access that serves
-/// several segment groups says so through [`ConfigurationAccess::segment_group`] or gives each
-/// window an access of its own; the default is [`SegmentGroup::ZERO`], so an implementation that
-/// serves another segment group and does not override that method sees this refusal too.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum SegmentGroupError {
-    /// The address names one segment group and the access is a window into another.
-    #[non_exhaustive]
-    NotServed {
-        /// The segment group the address names.
-        address: SegmentGroup,
-        /// The segment group the access is a window into.
-        served: SegmentGroup,
-    },
-}
-
-impl fmt::Display for SegmentGroupError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
-            SegmentGroupError::NotServed { address, served } => write!(
-                f,
-                "segment group {} is not the one this access serves, segment group {}",
-                address.get(),
-                served.get()
-            ),
-        }
-    }
-}
-
-impl core::error::Error for SegmentGroupError {}
-
-/// **Refuse `address` unless `access` serves it**: the one comparison every walk makes before it
-/// reads, so an address of another segment group is refused rather than answered by the wrong
-/// window. `Ok(())` when the two agree.
-pub(crate) fn ensure_served<A: ConfigurationAccess + ?Sized>(
-    address: SegmentGroup,
-    access: &A,
-) -> Result<(), SegmentGroupError> {
-    let served = access.segment_group();
-    if address == served {
-        Ok(())
-    } else {
-        Err(SegmentGroupError::NotServed { address, served })
-    }
-}
 
 /// A function's address: its segment group, bus, device and function number.
 ///
@@ -844,57 +749,42 @@ impl BusQueue {
 
 /// **Walk a PCI topology in `segment` from `root_bus`, following bridges**: an iterator that
 /// yields each function found and holds `access` while it lives. `ceiling` is the exclusive
-/// bus-number bound the caller can actually *read*: a bridge naming a secondary bus at or above it
-/// is reported (its [`Function`] carries the bus numbers) but not descended into, because reading
-/// an unmapped bus is a fault rather than a finding. A `root_bus` at or above `ceiling` reads
-/// nothing, a `ceiling` above 256 is treated as 256, and one of `root_bus + 1` scans the root bus
-/// alone.
+/// bus-number bound the caller can read: a bridge naming a secondary bus at or above it is
+/// reported, with its [`Function`], but not entered, since an unmapped bus is a fault. A
+/// `root_bus` at or above `ceiling` reads nothing; one of `root_bus + 1` scans that bus alone.
 ///
-/// Bridge bus numbers come from firmware and can name anything, so the walk is a breadth-first
-/// queue over a 256-bit visited set: **each bus is scanned at most once**, a cycle terminates, and
-/// nothing recurses or allocates. Bus numbers grow away from the root, so a bridge whose secondary
-/// bus is not above its own is reported without being entered: secondary 0 is a bridge never
-/// configured, and a lower bus belongs to another part of the tree. The walk covers one root bus
-/// of one segment group's ECAM window; a machine with several windows needs one walk for each, and
-/// a machine with several host bridges on one bus needs one walk per root bus.
-/// Behind a PCI Express downstream port it reads device 0 alone, as [`Walk`] says.
+/// Bridge bus numbers come from firmware, so the walk is a breadth-first queue over a 256-bit
+/// visited set: **each bus is scanned at most once**, a cycle terminates, and nothing recurses or
+/// allocates. A bridge whose secondary bus is not above its own is reported without being entered:
+/// secondary 0 is a bridge never configured, and a lower bus belongs to another part of the tree.
+/// One walk covers one root bus of one segment group's ECAM window; a machine with several windows
+/// needs one walk for each. OpenBSD's `pci_enumerate_bus` (`sys/dev/pci/pci.c`, revision 1.132)
+/// stops a scan through a callback's return value; Rust has [`Iterator`], so here the caller stops
+/// by not asking for the next item, and nothing past it is read.
 ///
 /// # Errors
 ///
-/// [`SegmentGroupError::NotServed`] when `access` is a window into a segment group other than
-/// `segment`. That is the caller passing the address of one window to another: on a machine with
-/// several windows the addresses are alike, and answering from the wrong one reports another
-/// machine's functions. Nothing is read before the refusal.
-///
-/// Prior art: OpenBSD's `pci_enumerate_bus` (`sys/dev/pci/pci.c`, revision 1.132) calls a `match`
-/// callback per function and stops when it returns nonzero. Rust has [`Iterator`], so here the
-/// caller stops by not asking for the next item, and nothing past it is read.
+/// [`SegmentGroupError::NotServed`] when `access` is a window into another segment group: the
+/// caller passed one window's address to another look-alike, and an answer from the wrong one
+/// reports another machine's functions. Nothing is read before the refusal.
 ///
 /// # Examples
 ///
 /// ```
-/// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, Register, SegmentGroup, VENDOR_ID_REGISTER, walk};
+/// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, Register, SegmentGroup, walk};
 ///
-/// // A block device at 00:01.0; every other function reads all-ones, as an empty slot does.
+/// // Every function but 00:01.0 reads all-ones, as an empty slot does.
 /// struct OneDevice;
 /// impl ConfigurationAccess for OneDevice {
-///     fn read32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
-///         match (function == BusDeviceFunction::new(0, 1, 0).unwrap(), register) {
-///             (true, VENDOR_ID_REGISTER) => 0x1042_1af4,
-///             (false, VENDOR_ID_REGISTER) => 0xffff_ffff,
-///             _ => 0,
-///         }
+///     fn read32(&mut self, function: BusDeviceFunction, _: Register<u32>) -> u32 {
+///         if function.device() == 1 { 0x1042_1af4 } else { u32::MAX }
 ///     }
 ///     fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 /// }
 ///
-/// let first = walk(&mut OneDevice, SegmentGroup::ZERO, 0, 1)
-///     .unwrap()
-///     .next()
-///     .unwrap();
+/// let first = walk(&mut OneDevice, SegmentGroup::ZERO, 0, 1).unwrap().next().unwrap();
 /// assert_eq!((first.vendor_id(), first.device_id()), (0x1af4, 0x1042));
-///
-/// // This access is a window into segment group 0, so segment group 1 is refused.
+/// // The access is a window into segment group 0, so segment group 1 is refused.
 /// assert!(walk(&mut OneDevice, SegmentGroup::new(1), 0, 1).is_err());
 /// ```
 #[must_use = "the walk reads nothing until it is iterated"]
@@ -1189,8 +1079,8 @@ pub enum BarError {
     /// when it built the address for one ECAM window and passed the access for another.
     #[non_exhaustive]
     NotServed {
-        /// The segment group the address names.
-        address: SegmentGroup,
+        /// The segment group the address named.
+        named: SegmentGroup,
         /// The segment group the access is a window into.
         served: SegmentGroup,
     },
@@ -1199,8 +1089,8 @@ pub enum BarError {
 impl BarError {
     /// The same refusal, in this enum's vocabulary.
     fn not_served(refusal: SegmentGroupError) -> Self {
-        let SegmentGroupError::NotServed { address, served } = refusal;
-        BarError::NotServed { address, served }
+        let SegmentGroupError::NotServed { named, served } = refusal;
+        BarError::NotServed { named, served }
     }
 }
 
@@ -1226,10 +1116,10 @@ impl fmt::Display for BarError {
             BarError::SlotOutOfRange { slot } => {
                 write!(f, "the header has no base address register slot {slot}")
             }
-            BarError::NotServed { address, served } => write!(
+            BarError::NotServed { named, served } => write!(
                 f,
                 "segment group {} is not the one this access serves, segment group {}",
-                address.get(),
+                named.get(),
                 served.get()
             ),
         }
@@ -1348,7 +1238,6 @@ const fn states_64_bit_memory(register: u32) -> bool {
 ///     fn read32(&mut self, _: BusDeviceFunction, _: Register<u32>) -> u32 { 0 }
 ///     fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 /// }
-///
 /// let function = BusDeviceFunction::new(0, 1, 0).unwrap();
 /// assert_eq!(read_bar(function, &mut Empty, 0), Ok(BarSlot::Unimplemented));
 /// assert!(matches!(read_bar(function, &mut Empty, 6), Err(BarError::SlotOutOfRange { .. })));
@@ -1400,16 +1289,12 @@ pub fn read_bar<A: ConfigurationAccess + ?Sized>(
 ///         }
 ///     }
 ///     fn write32(&mut self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
-///         if register == BAR0_REGISTER {
-///             self.probing = value == u32::MAX;
-///         }
+///         self.probing = register == BAR0_REGISTER && value == u32::MAX;
 ///     }
 /// }
 ///
 /// let function = BusDeviceFunction::new(0, 1, 0).unwrap();
-/// let slots: Vec<_> = read_bars(function, &mut OneRegion { probing: false })
-///     .unwrap()
-///     .collect();
+/// let slots: Vec<_> = read_bars(function, &mut OneRegion { probing: false }).unwrap().collect();
 /// let Ok(BarSlot::Bar(bar)) = slots[0] else { panic!("BAR 0 was not sized") };
 /// assert_eq!((bar.base_physical_address(), bar.size_bytes()), (0x4000_0000, 0x1000));
 /// assert!(slots[1..].iter().all(|slot| *slot == Ok(BarSlot::Unimplemented)));
@@ -1791,8 +1676,8 @@ pub enum MsixCapabilityError {
     /// sees it when it built the address for one ECAM window and passed the access for another.
     #[non_exhaustive]
     NotServed {
-        /// The segment group the address names.
-        address: SegmentGroup,
+        /// The segment group the address named.
+        named: SegmentGroup,
         /// The segment group the access is a window into.
         served: SegmentGroup,
     },
@@ -1801,8 +1686,8 @@ pub enum MsixCapabilityError {
 impl MsixCapabilityError {
     /// The same refusal, in this enum's vocabulary.
     fn not_served(refusal: SegmentGroupError) -> Self {
-        let SegmentGroupError::NotServed { address, served } = refusal;
-        MsixCapabilityError::NotServed { address, served }
+        let SegmentGroupError::NotServed { named, served } = refusal;
+        MsixCapabilityError::NotServed { named, served }
     }
 }
 
@@ -1817,10 +1702,10 @@ impl fmt::Display for MsixCapabilityError {
                 f,
                 "MSI-X capability at {offset:#x} puts its pending bit array in base address register {bar}, which does not exist"
             ),
-            MsixCapabilityError::NotServed { address, served } => write!(
+            MsixCapabilityError::NotServed { named, served } => write!(
                 f,
                 "segment group {} is not the one this access serves, segment group {}",
-                address.get(),
+                named.get(),
                 served.get()
             ),
         }

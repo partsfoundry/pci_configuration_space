@@ -60,9 +60,9 @@ Nineteen Kani harnesses (`cargo kani`) cover every input.
 
 - The ECAM offset stays inside the 256-bus window, and `BusDeviceFunction::new` admits exactly the
   device and function numbers that fit their fields.
-- A walk of a segment group its access does not serve is refused with both segment groups named,
-  and it answers no read first. A walk of the segment group the access serves is accepted, and it
-  too reads nothing until it is iterated.
+- The crate refuses a walk of a segment group its access does not serve, names both segment
+  groups in the refusal, and answers no read first. A walk of the segment group the access serves
+  goes ahead, and it too reads nothing until the caller iterates it.
 - The interrupt pin register reads as a pin, as no pin, or as a refusal, and the swizzle is a
   rotation of the four pins. The route to the host bridge is that swizzle composed at every step
   below the root bus.
@@ -106,13 +106,13 @@ ran over twelve CPU-minutes without finishing, so the crate does not keep it.
   function number wider than its field, so a value never names another page; `in_segment` names
   another segment group and `SegmentGroup` is that number, sixteen bits with nothing to refuse.
 - `ConfigurationAccess::segment_group`: which ECAM window an access is, defaulting to segment group
-  0. A walk of a function in a segment group the access does not serve is refused with
+  0. The crate refuses a walk of a function in a segment group the access does not serve, with
   `SegmentGroupError`, which names both, before any read. A multi-segment machine gives each
   window an access of its own.
 - `walk`: an iterator over every function reachable from a root bus, with its ids, class code,
   header type, and for a bridge the bus numbers behind it. A caller states the segment group, the
-  root bus and the first bus number it cannot read, and an access that serves another segment
-  group is refused rather than walked. The walk reports without entering a bridge naming a bus at or
+  root bus and the first bus number it cannot read, and it refuses an access that serves another
+  segment group rather than walking it. The walk reports without entering a bridge naming a bus at or
   above that ceiling, or one not above the bridge's own bus. Behind a PCI Express downstream port it
   reads device 0 alone, since such a link holds one device. It reads configuration space only as it is iterated, so a caller
   that stops at the function it wants reads nothing past it.

@@ -11,7 +11,7 @@ any odd offset whose two bytes differ.
 diff --git a/src/register.rs b/src/register.rs
 --- a/src/register.rs
 +++ b/src/register.rs
-@@ -93,7 +93,7 @@
+@@ -90,7 +90,7 @@
      /// Read the byte `register`: by default, its byte of the dword that holds it, read with
      /// [`read32`](Self::read32).
      fn read8(&mut self, function: BusDeviceFunction, register: Register<u8>) -> u8 {

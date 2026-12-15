@@ -46,9 +46,8 @@ impl CapabilityEntry {
         self.first_dword
     }
 
-    /// **The register `relative` bytes into this capability**, of width `T`: a capability's own
-    /// layout gives offsets from its start, and this turns one into a [`Register`] to pass to
-    /// [`read`] or [`write`](fn@write).
+    /// **The register `relative` bytes into this capability**, of width `T`, to pass to [`read`]
+    /// or [`write`](fn@write): a capability's own layout gives offsets from its start.
     ///
     /// # Errors
     ///
@@ -60,8 +59,8 @@ impl CapabilityEntry {
     /// ```
     /// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, Register, capability_entries, read};
     ///
-    /// // One power management capability (identifier 0x01) at 0x40, whose Power Management
-    /// // Control and Status word, four bytes in, reads 0x0003: power state D3hot.
+    /// // One power management capability (identifier 0x01) at 0x40, whose Control and Status
+    /// // word at 0x44 reads 0x0003.
     /// struct Function;
     /// impl ConfigurationAccess for Function {
     ///     fn read32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {

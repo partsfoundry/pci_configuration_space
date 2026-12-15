@@ -5,16 +5,17 @@ sentence beside it.
 
 ## 0.2.0 - 2026-12-15
 
-- **Breaking:** `BusDeviceFunction` carries a segment group, so an address names which ECAM window
-  it is read through. A machine with more than one window numbers each window's buses from zero,
-  and two functions that agree on the other three fields then share an ECAM offset and a requester
+- **Breaking:** `BusDeviceFunction` carries a segment group, so an address names the enhanced
+  configuration access mechanism (ECAM) window it belongs to. A machine with more than one window numbers each window's buses from zero. Two
+  functions that agree on the other three fields then share an ECAM offset and a requester
   identifier, so the segment group is the only thing that tells them apart. `BusDeviceFunction::new`
   keeps its three arguments and answers segment group 0, the single-window machine's constructor;
   `BusDeviceFunction::in_segment` names another segment group and `BusDeviceFunction::segment`
   answers it. A function in segment group 0 prints as before, `00:01.0`, and one in another leads
   with the four-digit domain, `0001:00:01.0`, as `lspci -D` prints it.
-- **Breaking:** a read of an address in a segment group its access does not serve is refused rather
-  than forwarded, and the refusal names both segment groups. `ConfigurationAccess` says which
+- **Breaking:** the crate refuses a read of an address in a segment group its access does not
+  serve, rather than forwarding it, and the refusal names both segment groups.
+  `ConfigurationAccess` says which
   window it is through `segment_group`, defaulted to segment group 0, so an implementation for a
   single-window machine compiles and behaves as it did. Every walk refuses before it reads: `walk`,
   `read_bars`, `read_bar`, `capability_entries`, `extended_capability_entries` and `msi_capability`
@@ -36,7 +37,7 @@ sentence beside it.
 
 ### To migrate from 0.1
 
-Nothing is renamed and nothing is removed. Every item keeps its name, and these keep their shape:
+Nothing here renames or removes an item. Every item keeps its name, and these keep their shape:
 
 - `BusDeviceFunction::new(bus, device, function)` compiles unchanged and means segment group 0.
   Its answer is still a `Result`, and `Display` still prints `00:01.0` for segment group 0.

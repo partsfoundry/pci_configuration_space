@@ -12,17 +12,15 @@ use crate::{BusDeviceFunction, SegmentGroup};
 /// A [`Register`] is aligned and inside the 4 KiB by construction, so neither checks either.
 ///
 /// **The narrow accesses.** [`read8`](Self::read8) and [`read16`](Self::read16) shift the
-/// register's bytes out of the dword that holds it. [`write8`](Self::write8) and
-/// [`write16`](Self::write16) read that dword, replace the register's bytes and write it back. A
-/// host with native byte and word access (port input and output on x86, or an ECAM window that
-/// takes narrow loads and stores) overrides the four.
+/// register's bytes out of the dword that holds it; [`write8`](Self::write8) and
+/// [`write16`](Self::write16) read that dword, replace those bytes and write it back. A host with
+/// native narrow access (x86 ports, or an ECAM window that takes narrow loads) overrides the four.
 ///
 /// The derived write writes the bytes beside the register back as it read them, so a
 /// write-one-to-clear bit there that reads one is cleared. The Status register beside
-/// [`COMMAND_REGISTER`](crate::COMMAND_REGISTER) holds such bits, and
-/// [`write_command`](crate::write_command) writes the whole dword with zeros in the status half for
-/// that reason. Linux's `pci_generic_config_write32` (`drivers/pci/access.c`) warns of the same
-/// hazard on a host bridge with dword access alone.
+/// [`COMMAND_REGISTER`](crate::COMMAND_REGISTER) holds such bits, which is why
+/// [`write_command`](crate::write_command) writes zeros in the status half. Linux's
+/// `pci_generic_config_write32` (`drivers/pci/access.c`) warns of the same hazard.
 ///
 /// # Examples
 ///
@@ -44,10 +42,9 @@ use crate::{BusDeviceFunction, SegmentGroup};
 /// }
 /// ```
 ///
-/// **One access is one segment group's window.** A machine with several ECAM windows hands out
-/// several accesses, and [`segment_group`](Self::segment_group) says which segment group each one
-/// is a window into, so a walk can refuse an address meant for another. The methods below take no
-/// segment group: what a caller implements stays one window, one dword at a time.
+/// **One access is one segment group's window.** [`segment_group`](Self::segment_group) says which
+/// segment group it is a window into, so a walk can refuse an address meant for another, and the
+/// methods below take no segment group: one window, one dword at a time.
 #[doc(alias = "ConfigRegionAccess")]
 #[doc(alias = "pci_read_config")]
 pub trait ConfigurationAccess {

@@ -11,7 +11,7 @@ regime this harness quantifies over and nothing a fixture supplies.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1573,10 +1573,7 @@
+@@ -1458,10 +1458,7 @@
          return (Ok(BarSlot::Unimplemented), is_64_bit);
      }
      let sized = match size_from_mask(mask, decode_bits) {
