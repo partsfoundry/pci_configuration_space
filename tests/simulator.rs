@@ -1,9 +1,33 @@
 //! The simulated configuration space, used from outside the crate as a caller would.
 
 use pci_configuration_space::{
-    BarSlot, BusDeviceFunction, ConfigurationAccess, Register, SimulatedConfigurationSpace,
-    capability_entries, extended_capability_entries, read_bars, walk,
+    BarSlot, BusDeviceFunction, CAPABILITY_ID_MSI, CAPABILITY_ID_MSIX, ConfigurationAccess,
+    Register, SimulatedConfigurationSpace, capability_entries, extended_capability_entries,
+    read_bars, walk,
 };
+use std::hint::black_box;
+use std::time::Instant;
+
+/// How many times each timed operation runs. The figure printed is the fastest run, because the
+/// fastest run is the one least contaminated by whatever else the machine was doing: `cargo test`
+/// runs the tests in parallel and a runner is shared. The figure is not a benchmark.
+const TIMED_RUNS: u32 = 500;
+
+// The ceilings for the timing check, in nanoseconds, each about four times the fastest figure this
+// harness measured when it was written: 10.4 microseconds for the bus walk and 1.6 microseconds for
+// the capability lookup, in the unoptimized profile `cargo test` builds.
+//
+// The figures the README's comparison records are smaller, bus 0's functions in 244 to 340 ns and
+// MSI-X as the third of three capabilities in 33 to 43 ns, read on 2026-12-01. They are not these
+// ceilings, because they come from another harness: this one measures 2.6 microseconds and
+// 0.5 microseconds for the same two operations even with optimization on, since the simulated space
+// answers every read through a map. What this test is for is a regression in this crate, caught on
+// every pull request, so its ceiling is set from what it measures here. Ten times the cost, near
+// 104 microseconds and 15.5 microseconds, breaks either ceiling. The noise of a shared runner
+// moves the fastest of five hundred runs by hundreds of nanoseconds, not by a factor. This is a
+// timing check, not a benchmark.
+const BUS_0_CEILING_NANOS: u128 = 40_000;
+const MSIX_CEILING_NANOS: u128 = 6_000;
 
 fn at(bus: u8, device: u8, function: u8) -> BusDeviceFunction {
     BusDeviceFunction::new(bus, device, function).unwrap()
@@ -259,4 +283,56 @@ fn the_first_capability_keeps_the_other_bytes_of_the_pointer_dword() {
     space.set_register(function, Register::new(0x34), 0xaabb_cc00, 0);
     space.add_capability(function, 0x05, &[]);
     assert_eq!(dword(&mut space, function, 0x34), 0xaabb_cc40);
+}
+
+/// The two operations the README's comparison quotes, timed against this crate's own simulated
+/// space and printed in nanoseconds. `cargo test` captures a passing test's output, so a reader
+/// who wants to watch the figures runs `cargo test --features simulator --test simulator` and puts
+/// `-- --nocapture` after it.
+#[test]
+fn the_two_operations_the_comparison_times_stay_under_their_ceilings() {
+    let mut space = SimulatedConfigurationSpace::new();
+    space
+        .add_function(at(0, 1, 0), 0x1af4, 0x1042)
+        .add_bridge(at(1, 1, 0), 0x1b36, 0x000c, 0, 2, 2)
+        .add_function(at(2, 0, 0), 0x1af4, 0x1041);
+    let function = at(0, 1, 0);
+    space.add_capability(function, 0x01, &[0; 6]);
+    space.add_capability(function, CAPABILITY_ID_MSI, &[0; 6]);
+    space.add_capability(function, CAPABILITY_ID_MSIX, &[0; 6]);
+
+    assert_eq!(walk(&mut space, 0, 1).count(), 1);
+    assert_eq!(
+        capability_entries(function, &mut space)
+            .nth(2)
+            .map(|entry| entry.id()),
+        Some(CAPABILITY_ID_MSIX)
+    );
+
+    let mut bus_0 = u128::MAX;
+    for _ in 0..TIMED_RUNS {
+        let start = Instant::now();
+        let functions = walk(&mut space, 0, 1).count();
+        let elapsed = start.elapsed().as_nanos();
+        black_box(functions);
+        bus_0 = bus_0.min(elapsed);
+    }
+
+    let mut msix = u128::MAX;
+    for _ in 0..TIMED_RUNS {
+        let start = Instant::now();
+        let third = capability_entries(function, &mut space).nth(2);
+        let elapsed = start.elapsed().as_nanos();
+        black_box(third);
+        msix = msix.min(elapsed);
+    }
+
+    println!("bus 0's functions: {bus_0} ns");
+    println!("MSI-X as the third capability: {msix} ns");
+
+    assert!(
+        bus_0 <= BUS_0_CEILING_NANOS,
+        "bus 0's functions: {bus_0} ns"
+    );
+    assert!(msix <= MSIX_CEILING_NANOS, "MSI-X capability: {msix} ns");
 }
