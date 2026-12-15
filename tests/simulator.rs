@@ -31,8 +31,8 @@ const TIMED_RUNS: u32 = 500;
 // the figure by under a quarter between runs. The ten times case then broke both ceilings when it
 // was tried: 43.4 microseconds against 30, and 4.2 against 3.6. This is a timing check, not a
 // benchmark.
-const BUS_0_CEILING_NANOS: u128 = 30_000;
-const MSIX_CEILING_NANOS: u128 = 3_600;
+const BUS_0_CEILING_NANOSECONDS: u128 = 30_000;
+const MSIX_CEILING_NANOSECONDS: u128 = 3_600;
 
 fn at(bus: u8, device: u8, function: u8) -> BusDeviceFunction {
     BusDeviceFunction::new(bus, device, function).unwrap()
@@ -336,8 +336,11 @@ fn the_two_operations_the_comparison_times_stay_under_their_ceilings() {
     println!("MSI-X as the third capability: {msix} ns");
 
     assert!(
-        bus_0 <= BUS_0_CEILING_NANOS,
+        bus_0 <= BUS_0_CEILING_NANOSECONDS,
         "bus 0's functions: {bus_0} ns"
     );
-    assert!(msix <= MSIX_CEILING_NANOS, "MSI-X capability: {msix} ns");
+    assert!(
+        msix <= MSIX_CEILING_NANOSECONDS,
+        "MSI-X capability: {msix} ns"
+    );
 }
