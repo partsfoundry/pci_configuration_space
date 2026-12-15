@@ -13,21 +13,26 @@ use std::time::Instant;
 /// runs the tests in parallel and a runner is shared. The figure is not a benchmark.
 const TIMED_RUNS: u32 = 500;
 
-// The ceilings for the timing check, in nanoseconds, each about four times the fastest figure this
-// harness measured when it was written: 10.4 microseconds for the bus walk and 1.6 microseconds for
-// the capability lookup, in the unoptimized profile `cargo test` builds.
+// The ceilings for the timing check, in nanoseconds, each about three times the slowest figure this
+// harness printed while it was written: 8.4 to 10.4 microseconds for the bus walk and 1.2 to 1.6
+// microseconds for the capability lookup, seven runs on 2026-12-15 in the unoptimized profile
+// `cargo test` builds.
 //
 // The figures the README's comparison records are smaller, bus 0's functions in 244 to 340 ns and
 // MSI-X as the third of three capabilities in 33 to 43 ns, read on 2026-12-01. They are not these
-// ceilings, because they come from another harness: this one measures 2.6 microseconds and
-// 0.5 microseconds for the same two operations even with optimization on, since the simulated space
+// ceilings, because they come from another harness: this one measures about 2.6 and 0.5
+// microseconds for the same two operations even with optimization on, since the simulated space
 // answers every read through a map. What this test is for is a regression in this crate, caught on
-// every pull request, so its ceiling is set from what it measures here. Ten times the cost, near
-// 104 microseconds and 15.5 microseconds, breaks either ceiling. The noise of a shared runner
-// moves the fastest of five hundred runs by hundreds of nanoseconds, not by a factor. This is a
-// timing check, not a benchmark.
-const BUS_0_CEILING_NANOS: u128 = 40_000;
-const MSIX_CEILING_NANOS: u128 = 6_000;
+// every pull request, so its ceiling is set from what it measures here.
+//
+// Four times was tried first and is too loose. Each operation timed at ten times its cost, by
+// running it ten times inside the loop, printed 40.1 and 6.0 microseconds, which a ceiling of 40
+// microseconds caught by 64 nanoseconds. Three times keeps the margin over the noise, which moved
+// the figure by under a quarter between runs. The ten times case then broke both ceilings when it
+// was tried: 43.4 microseconds against 30, and 4.2 against 3.6. This is a timing check, not a
+// benchmark.
+const BUS_0_CEILING_NANOS: u128 = 30_000;
+const MSIX_CEILING_NANOS: u128 = 3_600;
 
 fn at(bus: u8, device: u8, function: u8) -> BusDeviceFunction {
     BusDeviceFunction::new(bus, device, function).unwrap()
