@@ -12,7 +12,7 @@ accessor touches whatever is next in the address space.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -182,7 +182,7 @@
+@@ -187,7 +187,7 @@
      #[doc(alias = "enhanced configuration access mechanism")]
      #[must_use]
      pub const fn ecam_offset(self) -> u32 {
