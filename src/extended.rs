@@ -5,7 +5,7 @@ use core::fmt;
 
 use crate::{
     BusDeviceFunction, ConfigurationAccess, Register, RegisterError, RegisterWidth,
-    capability_entries,
+    SegmentGroupError, capability_entries,
 };
 
 /// The PCI Express capability id in the conventional list (PCI Express Base Specification,
@@ -84,6 +84,11 @@ impl ExtendedCapabilityEntry {
 /// (which would point back into the conventional space), at a next pointer of zero, and after 480
 /// entries, so a list that points at itself ends too.
 ///
+/// # Errors
+///
+/// [`SegmentGroupError::NotServed`] when the address is in a segment group the access does not
+/// serve, before the conventional list is read to find the PCI Express capability.
+///
 /// # Examples
 ///
 /// ```
@@ -111,6 +116,7 @@ impl ExtendedCapabilityEntry {
 /// let function = BusDeviceFunction::new(0, 2, 0).unwrap();
 /// let mut access = Function;
 /// let ids: Vec<u16> = extended_capability_entries(function, &mut access)
+///     .unwrap()
 ///     .map(|entry| entry.id())
 ///     .collect();
 /// assert_eq!(ids, [0x0001, 0x000b]);
@@ -119,13 +125,14 @@ impl ExtendedCapabilityEntry {
 pub fn extended_capability_entries<A: ConfigurationAccess + ?Sized>(
     bus_device_function: BusDeviceFunction,
     access: &mut A,
-) -> ExtendedCapabilityEntries<'_, A> {
-    ExtendedCapabilityEntries {
+) -> Result<ExtendedCapabilityEntries<'_, A>, SegmentGroupError> {
+    crate::ensure_served(bus_device_function.segment(), access)?;
+    Ok(ExtendedCapabilityEntries {
         access,
         bus_device_function,
         at: None,
         hops: 0,
-    }
+    })
 }
 
 /// The walk in an arbitrary state, for the proof: the walk after `hops` entries with its next
@@ -171,8 +178,13 @@ impl<A: ConfigurationAccess + ?Sized> Iterator for ExtendedCapabilityEntries<'_,
         let at = match self.at {
             Some(at) => at,
             None => {
-                let is_pci_express = capability_entries(self.bus_device_function, self.access)
-                    .any(|entry| entry.id() == CAPABILITY_ID_PCI_EXPRESS);
+                let is_pci_express = match capability_entries(self.bus_device_function, self.access)
+                {
+                    Ok(mut entries) => entries.any(|entry| entry.id() == CAPABILITY_ID_PCI_EXPRESS),
+                    // This walk's own constructor refused a foreign segment group already, so
+                    // this arm is unreachable; a list it cannot read yields no entry either way.
+                    Err(_) => false,
+                };
                 if is_pci_express {
                     EXTENDED_LIST_START
                 } else {

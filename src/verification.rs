@@ -70,6 +70,44 @@ fn the_constructor_admits_exactly_the_numbers_that_fit() {
     }
 }
 
+/// A window into one segment group that counts the reads it answers.
+struct WindowToOneSegment {
+    serves: SegmentGroup,
+    reads: u32,
+}
+
+impl ConfigurationAccess for WindowToOneSegment {
+    fn segment_group(&self) -> SegmentGroup {
+        self.serves
+    }
+    fn read32(&mut self, _: BusDeviceFunction, _: Register<u32>) -> u32 {
+        self.reads += 1;
+        kani::any()
+    }
+    fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+}
+
+/// Falsification: replayable `falsifications/verification.a_walk_of_another_segment_group_is_refused.patch`
+/// **A walk of a segment group its access does not serve is refused, names both segment groups,
+/// and answers no read**, where a walk of the one it serves is accepted and still reads nothing
+/// until it is iterated. That comparison is the whole guard: without it the walk addresses the
+/// wrong window, which answers some other function rather than faulting, so nothing downstream can
+/// tell the two machines apart.
+#[kani::proof]
+fn a_walk_of_another_segment_group_is_refused() {
+    let serves = SegmentGroup::new(kani::any());
+    let walked = SegmentGroup::new(kani::any());
+    let (root_bus, ceiling) = (kani::any(), kani::any());
+    let mut window = WindowToOneSegment { serves, reads: 0 };
+    match walk(&mut window, walked, root_bus, ceiling) {
+        Ok(_) => assert!(walked == serves && window.reads == 0),
+        Err(SegmentGroupError::NotServed { address, served }) => {
+            assert!(walked != serves && address == walked && served == serves);
+            assert!(window.reads == 0);
+        }
+    }
+}
+
 /// Falsification: replayable `falsifications/verification.the_interrupt_pin_register_is_read_as_a_pin_or_refused.patch`
 /// **The Interrupt Pin register reads as the pin it encodes, none, or a refusal**, for any
 /// value at all: 0 is no pin, 1 to 4 are the pin whose discriminant is that value, and every
@@ -129,7 +167,7 @@ fn the_swizzle_is_a_rotation_of_the_four_pins() {
 #[kani::unwind(8)]
 fn read_bars_is_total_for_any_device() {
     let mut slots = 0;
-    for answer in read_bars(any_function(), &mut AnyDevice) {
+    for answer in read_bars(any_function(), &mut AnyDevice).unwrap() {
         slots += 1;
         assert!(slots <= 6);
         let Ok(BarSlot::Bar(bar)) = answer else {
@@ -197,7 +235,7 @@ fn one_slot_reads_as_the_iterator_reads_it() {
     let slot: usize = kani::any();
     kani::assume(slot <= 6);
     let one = read_bar(function, &mut header.clone(), slot);
-    let all = read_bars(function, &mut header.clone()).nth(slot);
+    let all = read_bars(function, &mut header.clone()).unwrap().nth(slot);
     match one {
         Err(BarError::SlotOutOfRange { slot: refused }) => {
             assert!(refused == slot && all.is_none());
@@ -245,7 +283,7 @@ fn a_bar_size_is_where_the_writable_bits_begin() {
 #[kani::unwind(66)]
 fn the_capability_walk_terminates_on_any_device() {
     let mut entries = 0u32;
-    for _ in capability_entries(any_function(), &mut AnyDevice) {
+    for _ in capability_entries(any_function(), &mut AnyDevice).unwrap() {
         entries += 1;
     }
     assert!(entries <= 64);
@@ -338,7 +376,7 @@ impl ConfigurationAccess for CountingDevice {
 #[kani::unwind(66)]
 fn the_message_signaled_interrupt_walk_terminates_on_any_device() {
     let mut device = CountingDevice { reads: 0 };
-    let found = msi_capability(any_function(), &mut device);
+    let found = msi_capability(any_function(), &mut device).unwrap();
     assert!(device.reads <= 66);
     if let Some(capability) = found {
         assert!(capability.capability_offset != 0 && capability.capability_offset % 4 == 0);

@@ -3,7 +3,7 @@
 
 use core::fmt;
 
-use crate::BusDeviceFunction;
+use crate::{BusDeviceFunction, SegmentGroup};
 
 /// **How the crate reaches a function's configuration space**: one dword read and one dword
 /// write, at a [`Register<u32>`] of the function's 4 KiB, with the byte and word accesses provided
@@ -43,9 +43,27 @@ use crate::BusDeviceFunction;
 ///     }
 /// }
 /// ```
+///
+/// **One access is one segment group's window.** A machine with several ECAM windows hands out
+/// several accesses, and [`segment_group`](Self::segment_group) says which segment group each one
+/// is a window into, so a walk can refuse an address meant for another. The methods below take no
+/// segment group: what a caller implements stays one window, one dword at a time.
 #[doc(alias = "ConfigRegionAccess")]
 #[doc(alias = "pci_read_config")]
 pub trait ConfigurationAccess {
+    /// **The segment group this access is a window into**: the one whose ECAM base the host adds
+    /// `function.ecam_offset()` to.
+    ///
+    /// A walk compares it with the segment group of the address it is about to read, and refuses
+    /// the read with [`SegmentGroupError::NotServed`](crate::SegmentGroupError::NotServed) when
+    /// the two disagree, naming both. The default is [`SegmentGroup::ZERO`], the single window of
+    /// a single-segment machine, so an implementation for that machine says nothing and behaves as
+    /// it did; an implementation that serves another segment group, or one of several, overrides
+    /// this, and one that serves several gives each window an access of its own.
+    fn segment_group(&self) -> SegmentGroup {
+        SegmentGroup::ZERO
+    }
+
     /// Read the dword `register` of `function`'s configuration space. A function nobody occupies
     /// answers `0xffff_ffff`, as the hardware does.
     fn read32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32;
