@@ -1,5 +1,7 @@
 # pci_configuration_space
 
+[![crates.io](https://img.shields.io/crates/v/pci_configuration_space.svg)](https://crates.io/crates/pci_configuration_space)
+[![docs.rs](https://img.shields.io/docsrs/pci_configuration_space)](https://docs.rs/pci_configuration_space)
 [![check](https://github.com/partsfoundry/pci_configuration_space/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/partsfoundry/pci_configuration_space/actions/workflows/ci.yml?query=branch%3Amain)
 [![proofs](https://github.com/partsfoundry/pci_configuration_space/actions/workflows/proofs.yml/badge.svg?branch=main)](https://github.com/partsfoundry/pci_configuration_space/actions/workflows/proofs.yml?query=branch%3Amain)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/partsfoundry/pci_configuration_space#license)
