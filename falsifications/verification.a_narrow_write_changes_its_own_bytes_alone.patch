@@ -11,7 +11,7 @@ at any offset that is not a multiple of four.
 diff --git a/src/register.rs b/src/register.rs
 --- a/src/register.rs
 +++ b/src/register.rs
-@@ -83,7 +83,7 @@
+@@ -101,7 +101,7 @@
      /// they were read, with the hazard the trait's documentation names.
      fn write8(&mut self, function: BusDeviceFunction, register: Register<u8>, value: u8) {
          let dword = register.dword();

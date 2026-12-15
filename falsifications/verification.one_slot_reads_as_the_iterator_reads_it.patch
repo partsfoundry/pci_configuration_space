@@ -12,7 +12,7 @@ probes slot 2 as a BAR, and the one-slot read answers it as an upper half.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1476,8 +1476,7 @@
+@@ -1368,8 +1368,7 @@
      // read from slot 0. At most five reads, and no writes.
      let mut upper_half = false;
      for before in 0..slot {

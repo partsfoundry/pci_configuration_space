@@ -11,7 +11,7 @@ function 8.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -105,7 +105,7 @@
+@@ -236,7 +236,7 @@
          if device > 31 {
              return Err(BusDeviceFunctionError::DeviceOutOfRange { device });
          }
