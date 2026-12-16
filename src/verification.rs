@@ -635,7 +635,7 @@ impl MsixTableAccess for SinkTable {
 }
 
 /// The refusal the three checks must answer, in their documented order, or `Ok` for an accepted
-/// call. This is the oracle the harnesses compare the implementation against.
+/// call. This is the independent model the harnesses compare the implementation against.
 fn expected_refusal(
     capability: &MsixCapability,
     bar: &Bar,

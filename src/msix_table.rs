@@ -66,7 +66,9 @@ pub enum MsixProgrammingError {
         /// The base address register index the capability states.
         bar: u8,
     },
+    /// (`EntryDoesNotFitBaseAddressRegister`, PCI Local Bus Specification 3.0 section 6.8.2.7)
     /// Entry `index` ends past the base address register's size.
+    #[doc(alias = "table entry does not fit its base address register")]
     #[non_exhaustive]
     EntryDoesNotFitBaseAddressRegister {
         /// Where the MSI-X capability starts in configuration space.
@@ -168,6 +170,7 @@ impl MsixCapability {
     /// [`MsixProgrammingError::EntryDoesNotFitBaseAddressRegister`] when the entry ends past
     /// `bar.size_bytes()`.
     ///
+    //
     /// # Examples
     ///
     /// ```
@@ -203,6 +206,7 @@ impl MsixCapability {
     ///     }
     /// }
     ///
+    //
     /// struct Table(Vec<(u32, u32)>);
     ///
     /// impl MsixTableAccess for Table {

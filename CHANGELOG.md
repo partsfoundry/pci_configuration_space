@@ -6,7 +6,8 @@ sentence beside it.
 ## Unreleased
 
 - `MsixCapability::program_entry` and `MsixCapability::set_entry_masked` let a caller write and mask
-  an MSI-X vector table entry without writing the four dwords by hand. `program_entry` writes the
+  a Message Signaled Interrupts (MSI) extended (MSI-X) vector table entry without writing the four
+  dwords by hand. `program_entry` writes the
   entry control dword with `MSIX_ENTRY_MASKED` at offset 12 first, then the message address low and
   high dwords and the message data; `set_entry_masked` writes the control dword alone. Both take a
   `Bar` and a caller-implemented `MsixTableAccess` window, refuse an I/O-space register, an index

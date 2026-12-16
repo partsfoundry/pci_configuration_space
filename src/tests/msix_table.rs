@@ -35,6 +35,9 @@ fn capability(entries: u16, table_offset: u32) -> MsixCapability {
     }
 }
 
+/// (`a_table_entry_is_written_with_the_address_the_data_and_a_mask`, PCI Local Bus Specification 3.0 section 6.8.2.7)
+/// A table entry receives its message address, data and mask in the documented order.
+#[doc(alias = "table entry writes its message address, data and mask")]
 #[test]
 fn a_table_entry_is_written_with_the_address_the_data_and_a_mask() {
     let capability = msix_capability(at(0, 1, 0), &mut FakeCfg::new())
@@ -84,6 +87,9 @@ fn an_entry_at_the_end_of_the_table_is_refused() {
     }
 }
 
+/// (`a_table_in_an_io_base_address_register_is_refused`, PCI Local Bus Specification 3.0 section 6.8.2.7)
+/// A table whose base address register is in I/O space is refused before any write.
+#[doc(alias = "table in an I/O base address register is refused")]
 #[test]
 fn a_table_in_an_io_base_address_register_is_refused() {
     let capability = capability(3, 0x2000);

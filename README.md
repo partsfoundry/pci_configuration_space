@@ -8,7 +8,7 @@
 [![minimum Rust version](https://img.shields.io/badge/rust-1.88%2B-blue.svg)](https://github.com/partsfoundry/pci_configuration_space/blob/main/Cargo.toml)
 
 Decoding for Peripheral Component Interconnect (PCI) and PCI Express configuration space. The crate addresses a function by its segment group, bus,
-device and function, in the enhanced configuration access mechanism (ECAM) window of that segment group. It decodes configuration space and defines the trait through which a caller writes a Message Signaled Interrupts (MSI) extended (MSI-X) table entry, while the memory-mapped input and output stay in the caller's implementation. It walks a machine's buses for functions (following PCI-to-PCI
+device and function, in the enhanced configuration access mechanism (ECAM) window of that segment group. It decodes configuration space and defines the trait through which a caller writes a Message Signaled Interrupts (MSI) extended (MSI-X) table entry. The memory-mapped input and output stay in the caller's implementation. It walks a machine's buses for functions (following PCI-to-PCI
 bridges), sizes a function's base address registers (BAR), and decodes its capability lists. Those
 lists hold Message Signaled Interrupts (MSI), MSI-X and, through `capability_entries`, any other capability. The
 crate reads and writes through the `ConfigurationAccess` trait, whose two required methods read
@@ -171,7 +171,7 @@ ran over twelve CPU-minutes without finishing, so the crate does not keep it.
 - `msi_capability`, `msix_capability`: the message-signaled interrupt capabilities, decoded, with
   their Message Control, Message Address (both halves of a 64-bit one) and Message Data registers.
   `MsixCapability::program_entry` and `MsixCapability::set_entry_masked` write a vector table entry
-  through `MsixTableAccess`, a caller-implemented window; the crate writes the four entry dwords in
+  through `MsixTableAccess`, a caller-implemented window. The crate writes the four entry dwords in
   order and answers `MsixProgrammingError` for an I/O-space register, an index past the table
   count or an entry past the register's size, before any write.
 
@@ -353,10 +353,10 @@ cd fuzz && cargo +nightly fuzz run pci_configuration_space_walks -- -max_total_t
   segment groups gives each one an access of its own.
 - The crate does not decode the Mask Bits and Pending Bits registers of a Message Signaled
   Interrupt (MSI) capability; it programs MSI-X table entries, not MSI vector masks.
-- The caller owns the sequence around table programming. An entry that was armed before
+- The caller owns the sequence around table programming. An entry that arrives armed before
   `program_entry` can deliver on its old contents until the first write masks it, so the caller sets
-  `MSIX_FUNCTION_MASK` before programming the table and clears it only after every entry is
-  programmed.
+  `MSIX_FUNCTION_MASK` before programming the table and clears it only after programming every
+  entry.
 
 ## How it differs from other crates
 
