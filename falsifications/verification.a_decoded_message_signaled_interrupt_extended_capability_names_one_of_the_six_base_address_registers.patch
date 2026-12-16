@@ -7,6 +7,8 @@ a caller that indexes its six BAR slots with the value then panics or reads past
 Expected to fail: the harness's `assert!(capability.table_base_address_register_index < 6 && capability.pending_bit_array_base_address_register_index < 6)`,
 on a capability whose table offset dword has 6 or 7 in its low three bits.
 
+Region: 1 src/capabilities.rs message_signaled_interrupt_extended_capability sha256:b45fd94347e75b6474cc03c5e698ac29f7a420169afd1eeee9cfb85bd30cf84e
+
 diff --git a/src/capabilities.rs b/src/capabilities.rs
 --- a/src/capabilities.rs
 +++ b/src/capabilities.rs
@@ -14,12 +16,12 @@ diff --git a/src/capabilities.rs b/src/capabilities.rs
              let table = access.read_u32(bus_device_function, Register::new(at + 4));
              let pending = access.read_u32(bus_device_function, Register::new(at + 8));
              let (table_index, pending_index) = ((table & 0x7) as u8, (pending & 0x7) as u8);
--            if table_index >= BAR_SLOTS {
+-            if table_index >= BASE_ADDRESS_REGISTER_SLOTS {
 -                return Err(MessageSignaledInterruptExtendedCapabilityError::TableBaseAddressRegisterOutOfRange {
 -                    offset: at,
 -                    index: table_index,
 -                });
 -            }
-             if pending_index >= BAR_SLOTS {
+             if pending_index >= BASE_ADDRESS_REGISTER_SLOTS {
                  return Err(MessageSignaledInterruptExtendedCapabilityError::PendingBitArrayBaseAddressRegisterOutOfRange {
                      offset: at,

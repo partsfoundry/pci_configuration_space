@@ -11,7 +11,7 @@ const VENDOR_ID_DOUBLE_WORD: u32 = VENDOR_ID_REGISTER.offset();
 const COMMAND_DOUBLE_WORD: u32 = COMMAND_REGISTER.offset();
 const CLASS_REVISION_DOUBLE_WORD: u32 = CLASS_REVISION_REGISTER.offset();
 const HEADER_TYPE_DOUBLE_WORD: u32 = HEADER_TYPE_REGISTER.offset() & !3;
-const BAR0_DOUBLE_WORD: u32 = BASE_ADDRESS_REGISTER_0.offset();
+const BASE_ADDRESS_REGISTER_0_DOUBLE_WORD: u32 = BASE_ADDRESS_REGISTER_0.offset();
 const BUS_NUMBERS_DOUBLE_WORD: u32 = BUS_NUMBERS_REGISTER.offset();
 const CAPABILITIES_POINTER_DOUBLE_WORD: u32 = CAPABILITIES_POINTER_REGISTER.offset();
 const INTERRUPT_DOUBLE_WORD: u32 = INTERRUPT_PIN_REGISTER.offset() & !3;
@@ -33,7 +33,11 @@ fn at(bus: u8, device: u8, function: u8) -> BusDeviceFunction {
 }
 
 /// A memory BAR that is not prefetchable.
-fn memory_bar(base_physical_address: u64, size_bytes: u64, is_64_bit: bool) -> BaseAddressRegister {
+fn memory_base_address_register(
+    base_physical_address: u64,
+    size_bytes: u64,
+    is_64_bit: bool,
+) -> BaseAddressRegister {
     BaseAddressRegister {
         base_physical_address,
         size_bytes,
@@ -52,19 +56,21 @@ fn sized<A: ConfigurationAccess + ?Sized>(
     [Option<BaseAddressRegister>; 6],
     Vec<(usize, BaseAddressRegisterError)>,
 ) {
-    let mut bars = [None; 6];
+    let mut base_address_registers = [None; 6];
     let mut refusals = Vec::new();
     for (slot, answer) in read_base_address_registers(function, access)
         .unwrap()
         .enumerate()
     {
         match answer {
-            Ok(BaseAddressRegisterSlot::Sized(bar)) => bars[slot] = Some(bar),
+            Ok(BaseAddressRegisterSlot::Sized(base_address_register)) => {
+                base_address_registers[slot] = Some(base_address_register);
+            }
             Ok(_) => {}
             Err(reason) => refusals.push((slot, reason)),
         }
     }
-    (bars, refusals)
+    (base_address_registers, refusals)
 }
 
 /// [`sized`], for a function none of whose slots may be refused.
@@ -72,14 +78,14 @@ fn sized_without_refusal<A: ConfigurationAccess + ?Sized>(
     function: BusDeviceFunction,
     access: &mut A,
 ) -> [Option<BaseAddressRegister>; 6] {
-    let (bars, refusals) = sized(function, access);
+    let (base_address_registers, refusals) = sized(function, access);
     assert!(refusals.is_empty(), "refused: {refusals:?}");
-    bars
+    base_address_registers
 }
 
 /// The byte offset of BAR slot `slot`.
-const fn bar_offset(slot: u32) -> u32 {
-    BAR0_DOUBLE_WORD + 4 * slot
+const fn base_address_register_offset(slot: u32) -> u32 {
+    BASE_ADDRESS_REGISTER_0_DOUBLE_WORD + 4 * slot
 }
 
 /// A device whose reads are a closure and whose writes go nowhere.
@@ -152,14 +158,14 @@ impl FakeCfg {
         s.insert((f.0, f.1, f.2, 0x04), (0x0010u32) << 16);
         // header type 0, single-function
         s.insert((f.0, f.1, f.2, 0x0c), 0);
-        // BAR0_DOUBLE_WORD: 32-bit memory at 0x4000_0000 (assigned), size 0x1000
+        // BASE_ADDRESS_REGISTER_0_DOUBLE_WORD: 32-bit memory at 0x4000_0000 (assigned), size 0x1000
         s.insert((f.0, f.1, f.2, 0x10), 0x4000_0000);
         // BAR4: 64-bit memory, unassigned (base 0), size 0x4000
         s.insert((f.0, f.1, f.2, 0x20), 0b100);
         s.insert((f.0, f.1, f.2, 0x24), 0);
         // BAR1 to BAR3 are unimplemented: wired to zero, so the probe reads zero back.
         for slot in 1..4 {
-            s.insert((f.0, f.1, f.2, bar_offset(slot)), 0);
+            s.insert((f.0, f.1, f.2, base_address_register_offset(slot)), 0);
         }
         // capability list: 0x40 -> vendor cap (common, bar 4, off 0x0, len 0x1000)
         //                  0x50 -> vendor cap (notify, bar 4, off 0x3000, len 0x1000, mult 4;
@@ -210,7 +216,7 @@ impl FakeCfg {
         s.insert((0, 3, 0, 0x10), 0xc000_0004); // 64-bit memory BAR, base 0x1_c000_0000
         s.insert((0, 3, 0, 0x14), 0x0000_0001);
         for slot in 2..6 {
-            s.insert((0, 3, 0, bar_offset(slot)), 0);
+            s.insert((0, 3, 0, base_address_register_offset(slot)), 0);
         }
 
         FakeCfg { space: s }
@@ -246,11 +252,11 @@ impl ConfigurationAccess for FakeCfg {
         // Keyed on the device too: 00:01 and 00:03 both have a BAR at 0x10 and they are
         // different sizes.
         let v = match (function.device(), offset & !3) {
-            (1, 0x10) if v == u32::MAX => !(0x1000u32 - 1), // BAR0_DOUBLE_WORD: size 0x1000
+            (1, 0x10) if v == u32::MAX => !(0x1000u32 - 1), // BASE_ADDRESS_REGISTER_0_DOUBLE_WORD: size 0x1000
             (1, 0x20) if v == u32::MAX => (!(0x4000u32 - 1)) | 0b100, // BAR4 low: size 0x4000, keep type bits
             (1, 0x24) if v == u32::MAX => u32::MAX, // BAR4 high: all bits writable
-            (3, 0x10) if v == u32::MAX => (!(0x2000u32 - 1)) | 0b100, // BAR0_DOUBLE_WORD low: size 0x2000
-            (3, 0x14) if v == u32::MAX => u32::MAX,                   // BAR0_DOUBLE_WORD high
+            (3, 0x10) if v == u32::MAX => (!(0x2000u32 - 1)) | 0b100, // BASE_ADDRESS_REGISTER_0_DOUBLE_WORD low: size 0x2000
+            (3, 0x14) if v == u32::MAX => u32::MAX, // BASE_ADDRESS_REGISTER_0_DOUBLE_WORD high
             // Every other BAR is unimplemented: wired to zero, it ignores the probe.
             (_, 0x10..=0x24) if v == u32::MAX => 0,
             _ => v,
@@ -552,26 +558,32 @@ fn an_empty_slot_costs_one_configuration_read() {
 /// both by the write-ones dance, marks widths, and restores the original values (the probe
 /// must not leave the device reprogrammed).
 #[test]
-fn bars_are_sized_and_restored() {
+fn base_address_registers_are_sized_and_restored() {
     let mut cfg = FakeCfg::new();
     let function = at(0, 1, 0);
-    let bars = sized_without_refusal(function, &mut cfg);
+    let base_address_registers = sized_without_refusal(function, &mut cfg);
 
-    assert_eq!(bars[0], Some(memory_bar(0x4000_0000, 0x1000, false)));
-    assert_eq!(bars[4], Some(memory_bar(0, 0x4000, true)));
-    assert_eq!(bars[1], None);
     assert_eq!(
-        bars[5], None,
+        base_address_registers[0],
+        Some(memory_base_address_register(0x4000_0000, 0x1000, false))
+    );
+    assert_eq!(
+        base_address_registers[4],
+        Some(memory_base_address_register(0, 0x4000, true))
+    );
+    assert_eq!(base_address_registers[1], None);
+    assert_eq!(
+        base_address_registers[5], None,
         "the upper half of a 64-bit BAR is not its own BAR"
     );
-    let bar = bars[0].unwrap();
+    let base_address_register = base_address_registers[0].unwrap();
     assert_eq!(
         (
-            bar.base_physical_address(),
-            bar.size_bytes(),
-            bar.space(),
-            bar.is_64_bit(),
-            bar.is_prefetchable()
+            base_address_register.base_physical_address(),
+            base_address_register.size_bytes(),
+            base_address_register.space(),
+            base_address_register.is_64_bit(),
+            base_address_register.is_prefetchable()
         ),
         (
             0x4000_0000,
@@ -592,13 +604,16 @@ fn bars_are_sized_and_restored() {
 /// on the blk device, whose 64-bit BAR is unassigned and sits in the last pair, so a base
 /// that ignored its high half and a walk that ran one slot long both read as correct there.
 #[test]
-fn a_64_bit_bar_in_the_first_slot_keeps_its_high_half() {
+fn a_64_bit_base_address_register_in_the_first_slot_keeps_its_high_half() {
     let mut cfg = Watched::new(FakeCfg::new());
-    let bars = sized_without_refusal(at(0, 3, 0), &mut cfg);
+    let base_address_registers = sized_without_refusal(at(0, 3, 0), &mut cfg);
 
-    assert_eq!(bars[0], Some(memory_bar(0x1_c000_0000, 0x2000, true)));
     assert_eq!(
-        bars[1], None,
+        base_address_registers[0],
+        Some(memory_base_address_register(0x1_c000_0000, 0x2000, true))
+    );
+    assert_eq!(
+        base_address_registers[1], None,
         "the upper half of a 64-bit BAR is not its own BAR"
     );
 
@@ -606,12 +621,12 @@ fn a_64_bit_bar_in_the_first_slot_keeps_its_high_half() {
     // and a walk that ran one slot long would size that pointer as if it were a BAR.
     assert_eq!(
         cfg.highest,
-        bar_offset(5),
+        base_address_register_offset(5),
         "the probe touched a register outside the six BAR slots"
     );
 }
 
-/// A device answering the BAR probe from a table: `BAR0_DOUBLE_WORD + 4 * slot` holds `(value, mask)`, and an
+/// A device answering the BAR probe from a table: `BASE_ADDRESS_REGISTER_0_DOUBLE_WORD + 4 * slot` holds `(value, mask)`, and an
 /// all-ones write to a slot reads back its mask until the next write restores a value. The header
 /// type dword reads `header_type << 16`, and any other register reads zero.
 struct ProbeTable {
@@ -634,9 +649,9 @@ impl ProbeTable {
     }
 
     fn slot(offset: u32) -> Option<usize> {
-        (BAR0_DOUBLE_WORD..bar_offset(6))
+        (BASE_ADDRESS_REGISTER_0_DOUBLE_WORD..base_address_register_offset(6))
             .contains(&offset)
-            .then(|| ((offset - BAR0_DOUBLE_WORD) / 4) as usize)
+            .then(|| ((offset - BASE_ADDRESS_REGISTER_0_DOUBLE_WORD) / 4) as usize)
     }
 
     /// Run `read_base_address_registers` over this table, returning the BAR registers and every refusal it reported.
@@ -678,17 +693,17 @@ impl ConfigurationAccess for ProbeTable {
 /// complement of the mask would have called this one `0x1001_0000` bytes, which is not a power of
 /// two and so cannot be aligned.
 #[test]
-fn a_bar_mask_with_a_hole_is_refused() {
+fn a_base_address_register_mask_with_a_hole_is_refused() {
     let mut slots = [(0, 0); 6];
     slots[0] = (0, 0xefff_0000);
-    let (bars, refusals) = ProbeTable::new(slots).read_all();
-    assert_eq!(bars, [None; 6]);
+    let (base_address_registers, refusals) = ProbeTable::new(slots).read_all();
+    assert_eq!(base_address_registers, [None; 6]);
     assert_eq!(
         refusals,
         vec![(
             0,
             BaseAddressRegisterError::MaskNotContiguous {
-                offset: bar_offset(0)
+                offset: base_address_register_offset(0)
             }
         )]
     );
@@ -697,18 +712,18 @@ fn a_bar_mask_with_a_hole_is_refused() {
 /// A 64-bit BAR whose upper half reads back zero cannot be placed above 4 GiB, and the complement
 /// of its mask is a size near `u64::MAX`. It is refused, not sized from its lower half.
 #[test]
-fn a_64_bit_bar_whose_upper_half_reads_zero_is_refused() {
+fn a_64_bit_base_address_register_whose_upper_half_reads_zero_is_refused() {
     let mut slots = [(0, 0); 6];
     slots[0] = (0b100, 0xffff_c004);
     slots[1] = (0, 0);
-    let (bars, refusals) = ProbeTable::new(slots).read_all();
-    assert_eq!(bars, [None; 6]);
+    let (base_address_registers, refusals) = ProbeTable::new(slots).read_all();
+    assert_eq!(base_address_registers, [None; 6]);
     assert_eq!(
         refusals,
         vec![(
             0,
             BaseAddressRegisterError::MaskNotContiguous {
-                offset: bar_offset(0)
+                offset: base_address_register_offset(0)
             }
         )]
     );
@@ -718,26 +733,26 @@ fn a_64_bit_bar_whose_upper_half_reads_zero_is_refused() {
 /// bit is refused. A slot that reads zero before and after the probe is unimplemented, which is
 /// ordinary, and is neither kept nor reported. Each refusal names its own register.
 #[test]
-fn a_bar_with_no_writable_bits_is_refused() {
+fn a_base_address_register_with_no_writable_bits_is_refused() {
     let mut slots = [(0, 0); 6];
     slots[0] = (0b100, 0b100);
     slots[1] = (0, 0);
     slots[2] = (0b1000, 0b1000); // prefetchable 32-bit, nothing writable
-    let (bars, refusals) = ProbeTable::new(slots).read_all();
-    assert_eq!(bars, [None; 6]);
+    let (base_address_registers, refusals) = ProbeTable::new(slots).read_all();
+    assert_eq!(base_address_registers, [None; 6]);
     assert_eq!(
         refusals,
         vec![
             (
                 0,
                 BaseAddressRegisterError::NoWritableBits {
-                    offset: bar_offset(0)
+                    offset: base_address_register_offset(0)
                 }
             ),
             (
                 2,
                 BaseAddressRegisterError::NoWritableBits {
-                    offset: bar_offset(2)
+                    offset: base_address_register_offset(2)
                 }
             ),
         ],
@@ -747,18 +762,18 @@ fn a_bar_with_no_writable_bits_is_refused() {
 /// A 64-bit BAR assigned so high that its base plus its size passes the top of the address space
 /// is refused, because every caller adds the two.
 #[test]
-fn a_bar_whose_end_overflows_is_refused() {
+fn a_base_address_register_whose_end_overflows_is_refused() {
     let mut slots = [(0, 0); 6];
     slots[0] = (0xffff_f004, 0xffff_e004); // a 0x2000-byte BAR, low half of the base 0xffff_f000
     slots[1] = (u32::MAX, u32::MAX);
-    let (bars, refusals) = ProbeTable::new(slots).read_all();
-    assert_eq!(bars, [None; 6]);
+    let (base_address_registers, refusals) = ProbeTable::new(slots).read_all();
+    assert_eq!(base_address_registers, [None; 6]);
     assert_eq!(
         refusals,
         vec![(
             0,
             BaseAddressRegisterError::EndOverflows {
-                offset: bar_offset(0)
+                offset: base_address_register_offset(0)
             }
         )]
     );
@@ -767,24 +782,24 @@ fn a_bar_whose_end_overflows_is_refused() {
 /// A 64-bit BAR in slot 5 would take 0x28, the `CardBus` CIS pointer, as its upper half. It is
 /// refused before the probe, so nothing past the six slots is read or written.
 #[test]
-fn a_64_bit_bar_in_the_last_slot_is_refused_without_probing_past_it() {
+fn a_64_bit_base_address_register_in_the_last_slot_is_refused_without_probing_past_it() {
     let mut slots = [(0, 0); 6];
     slots[5] = (0b100, 0xffff_f004);
     let mut device = ProbeTable::new(slots);
-    let (bars, refusals) = device.read_all();
-    assert_eq!(bars, [None; 6]);
+    let (base_address_registers, refusals) = device.read_all();
+    assert_eq!(base_address_registers, [None; 6]);
     assert_eq!(
         refusals,
         vec![(
             5,
             BaseAddressRegisterError::SixtyFourBitInLastSlot {
-                offset: bar_offset(5)
+                offset: base_address_register_offset(5)
             }
         )]
     );
     assert_eq!(
         device.highest,
-        bar_offset(5),
+        base_address_register_offset(5),
         "the probe touched a register past the BAR registers"
     );
 }
@@ -793,41 +808,44 @@ fn a_64_bit_bar_in_the_last_slot_is_refused_without_probing_past_it() {
 /// numbers. Those are never probed, and a 64-bit BAR in a bridge's second slot is refused for
 /// the same reason as one in an endpoint's sixth.
 #[test]
-fn a_bridge_has_two_bar_slots() {
+fn a_bridge_has_two_base_address_register_slots() {
     let mut slots = [(0, 0); 6];
     slots[0] = (0x4000_0000, 0xffff_f000);
     slots[1] = (0b100, 0xffff_f004);
     slots[2] = (0x0001_0100, 0xffff_ffff); // what the bus numbers would read back as
     let mut device = ProbeTable::new(slots);
     device.header_type = HEADER_TYPE_BRIDGE;
-    let (bars, refusals) = device.read_all();
-    assert_eq!(bars[0], Some(memory_bar(0x4000_0000, 0x1000, false)));
-    assert_eq!(&bars[1..], &[None; 5]);
+    let (base_address_registers, refusals) = device.read_all();
+    assert_eq!(
+        base_address_registers[0],
+        Some(memory_base_address_register(0x4000_0000, 0x1000, false))
+    );
+    assert_eq!(&base_address_registers[1..], &[None; 5]);
     assert_eq!(
         refusals,
         vec![(
             1,
             BaseAddressRegisterError::SixtyFourBitInLastSlot {
-                offset: bar_offset(1)
+                offset: base_address_register_offset(1)
             }
         )]
     );
     assert_eq!(
         device.highest,
-        bar_offset(1),
+        base_address_register_offset(1),
         "the probe touched the bus numbers"
     );
 }
 
 /// A header layout this crate does not know (2, `CardBus`) has no BAR registers it will probe.
 #[test]
-fn an_unknown_header_layout_has_no_bars() {
+fn an_unknown_header_layout_has_no_base_address_registers() {
     let mut slots = [(0, 0); 6];
     slots[0] = (0x4000_0000, 0xffff_f000);
     let mut device = ProbeTable::new(slots);
     device.header_type = 2;
-    let (bars, refusals) = device.read_all();
-    assert_eq!(bars, [None; 6]);
+    let (base_address_registers, refusals) = device.read_all();
+    assert_eq!(base_address_registers, [None; 6]);
     assert!(refusals.is_empty());
     assert_eq!(device.highest, HEADER_TYPE_DOUBLE_WORD);
 }
@@ -841,10 +859,16 @@ fn the_largest_regions_are_sized() {
     slots[0] = (0, 0x8000_0000);
     slots[1] = (0b100, 0b100);
     slots[2] = (0, 0x8000_0000);
-    let (bars, refusals) = ProbeTable::new(slots).read_all();
+    let (base_address_registers, refusals) = ProbeTable::new(slots).read_all();
     assert!(refusals.is_empty(), "{refusals:?}");
-    assert_eq!(bars[0].map(|b| b.size_bytes()), Some(0x8000_0000));
-    assert_eq!(bars[1].map(|b| b.size_bytes()), Some(1 << 63));
+    assert_eq!(
+        base_address_registers[0].map(|b| b.size_bytes()),
+        Some(0x8000_0000)
+    );
+    assert_eq!(
+        base_address_registers[1].map(|b| b.size_bytes()),
+        Some(1 << 63)
+    );
 }
 
 /// **An I/O BAR is decoded as I/O, and sized over the bits it has.** Bit 0 says I/O; bit 1 is
@@ -853,13 +877,13 @@ fn the_largest_regions_are_sized() {
 /// lets it, and is sized over those rather than refused for a hole at bit 16. An I/O BAR is never
 /// 64-bit and never prefetchable, whatever its bits 2 and 3 say.
 #[test]
-fn an_input_output_bar_is_decoded_and_sized() {
+fn an_input_output_base_address_register_is_decoded_and_sized() {
     let mut slots = [(0, 0); 6];
     slots[0] = (0x0000_c001, 0xffff_ffe1); // 32 ports at 0xc000, 32 decode bits
     slots[1] = (0x0000_d00d, 0x0000_fffd); // 4 ports at 0xd00c, 16 decode bits, bits 2 and 3 set
     slots[2] = (0x0000_e001, 0x0000_ff01); // 256 ports at 0xe000, 16 decode bits
     slots[3] = (0x0000_0001, 0x0001_fff1); // a hole between bit 16 and the top
-    let (bars, refusals) = ProbeTable::new(slots).read_all();
+    let (base_address_registers, refusals) = ProbeTable::new(slots).read_all();
     let input_output = |base, size| BaseAddressRegister {
         base_physical_address: base,
         size_bytes: size,
@@ -867,16 +891,16 @@ fn an_input_output_bar_is_decoded_and_sized() {
         is_64_bit: false,
         is_prefetchable: false,
     };
-    assert_eq!(bars[0], Some(input_output(0xc000, 32)));
-    assert_eq!(bars[1], Some(input_output(0xd00c, 4)));
-    assert_eq!(bars[2], Some(input_output(0xe000, 256)));
-    assert_eq!(bars[3], None);
+    assert_eq!(base_address_registers[0], Some(input_output(0xc000, 32)));
+    assert_eq!(base_address_registers[1], Some(input_output(0xd00c, 4)));
+    assert_eq!(base_address_registers[2], Some(input_output(0xe000, 256)));
+    assert_eq!(base_address_registers[3], None);
     assert_eq!(
         refusals,
         vec![(
             3,
             BaseAddressRegisterError::MaskNotContiguous {
-                offset: bar_offset(3)
+                offset: base_address_register_offset(3)
             }
         )]
     );
@@ -884,20 +908,26 @@ fn an_input_output_bar_is_decoded_and_sized() {
 
 /// **A prefetchable memory BAR says so**: bit 3, read whatever the width.
 #[test]
-fn a_prefetchable_bar_says_so() {
+fn a_prefetchable_base_address_register_says_so() {
     let mut slots = [(0, 0); 6];
     slots[0] = (0x4000_0008, 0xffff_f008); // 32-bit, prefetchable
     slots[1] = (0x0000_000c, 0xffff_c00c); // 64-bit, prefetchable
     slots[2] = (0, u32::MAX);
-    let (bars, refusals) = ProbeTable::new(slots).read_all();
+    let (base_address_registers, refusals) = ProbeTable::new(slots).read_all();
     assert!(refusals.is_empty(), "{refusals:?}");
-    assert!(bars[0].unwrap().is_prefetchable() && !bars[0].unwrap().is_64_bit());
-    assert!(bars[1].unwrap().is_prefetchable() && bars[1].unwrap().is_64_bit());
+    assert!(
+        base_address_registers[0].unwrap().is_prefetchable()
+            && !base_address_registers[0].unwrap().is_64_bit()
+    );
+    assert!(
+        base_address_registers[1].unwrap().is_prefetchable()
+            && base_address_registers[1].unwrap().is_64_bit()
+    );
 }
 
 /// Each BAR refusal prints the register it is about.
 #[test]
-fn a_bar_refusal_prints_its_register() {
+fn a_base_address_register_refusal_prints_its_register() {
     assert_eq!(
         BaseAddressRegisterError::MaskNotContiguous { offset: 0x14 }.to_string(),
         "base address register at 0x14 has writable address bits that are not contiguous"
@@ -1085,7 +1115,7 @@ fn the_msix_capability_decodes_with_its_table_size_off_by_one_corrected() {
 /// A function has six base address registers, so index 6 or 7 names nothing; a caller that
 /// indexed its six BAR slots with it would panic or map the wrong one. The table is checked first.
 #[test]
-fn an_msix_bar_index_above_five_is_refused() {
+fn an_msix_base_address_register_index_above_five_is_refused() {
     let capability = |table: u32, pending: u32| {
         message_signaled_interrupt_extended_capability(
             at(0, 1, 0),
@@ -1397,13 +1427,14 @@ fn the_iterators_describe_themselves() {
         "{walking}"
     );
     let mut access = FifthSlotOnly { reads: 0 };
-    let bars = format!(
+    let base_address_registers = format!(
         "{:?}",
         read_base_address_registers(at(0, 5, 0), &mut access).unwrap()
     );
     assert!(
-        bars.starts_with("BaseAddressRegisters {") && bars.contains("slot: 0"),
-        "{bars}"
+        base_address_registers.starts_with("BaseAddressRegisters {")
+            && base_address_registers.contains("slot: 0"),
+        "{base_address_registers}"
     );
 }
 
@@ -1521,12 +1552,12 @@ fn a_bridge_naming_a_lower_bus_is_not_entered() {
 #[test]
 fn the_iterators_keep_the_standard_contract() {
     let mut cfg = ProbeTable::new([(0x4000_0000, 0xffff_f000); 6]);
-    let mut bars = read_base_address_registers(at(0, 0, 0), &mut cfg).unwrap();
-    assert_eq!(bars.size_hint(), (0, Some(6)));
-    bars.next();
-    assert_eq!(bars.size_hint(), (5, Some(5)));
-    assert_eq!(bars.by_ref().count(), 5);
-    assert!(bars.next().is_none() && bars.next().is_none());
+    let mut base_address_registers = read_base_address_registers(at(0, 0, 0), &mut cfg).unwrap();
+    assert_eq!(base_address_registers.size_hint(), (0, Some(6)));
+    base_address_registers.next();
+    assert_eq!(base_address_registers.size_hint(), (5, Some(5)));
+    assert_eq!(base_address_registers.by_ref().count(), 5);
+    assert!(base_address_registers.next().is_none() && base_address_registers.next().is_none());
 
     let mut cfg = BridgedCfg::new();
     let mut functions = walk(&mut cfg, SegmentGroup::ZERO, 0, 256).unwrap();
@@ -1536,7 +1567,7 @@ fn the_iterators_keep_the_standard_contract() {
 
 /// **A caller that stops at a 64-bit BAR has had its two registers probed and no more.**
 #[test]
-fn a_caller_stopping_at_a_64_bit_bar_probes_its_pair_alone() {
+fn a_caller_stopping_at_a_64_bit_base_address_register_probes_its_pair_alone() {
     let mut slots = [(0, 0); 6];
     // A 64-bit memory BAR of 8 KiB at 0x1_c000_0000 in slots 0 and 1, then a 32-bit one.
     slots[0] = (0xc000_0004, 0xffff_e004);
@@ -1548,13 +1579,11 @@ fn a_caller_stopping_at_a_64_bit_bar_probes_its_pair_alone() {
         .next();
     assert_eq!(
         first,
-        Some(Ok(BaseAddressRegisterSlot::Sized(memory_bar(
-            0x1_c000_0000,
-            0x2000,
-            true
-        ))))
+        Some(Ok(BaseAddressRegisterSlot::Sized(
+            memory_base_address_register(0x1_c000_0000, 0x2000, true)
+        )))
     );
-    assert_eq!(device.highest, bar_offset(1));
+    assert_eq!(device.highest, base_address_register_offset(1));
 }
 
 /// **A root bus at or above the ceiling is not mapped, so the walk reads nothing at all.**
@@ -1570,7 +1599,7 @@ fn a_root_bus_at_the_ceiling_reads_nothing() {
 /// BAR in the first slot and in the last pair, on a bridge, and on a header layout this crate
 /// does not know; and refuses the slot past the header's last.
 #[test]
-fn read_bar_agrees_with_read_bars_on_every_slot() {
+fn read_base_address_register_agrees_with_read_base_address_registers_on_every_slot() {
     let bridge = {
         let mut slots = [(0, 0); 6];
         slots[0] = (0x4000_0000, 0xffff_f000);
@@ -1636,17 +1665,13 @@ fn each_slot_says_what_it_holds() {
     assert_eq!(
         all,
         vec![
-            Ok(BaseAddressRegisterSlot::Sized(memory_bar(
-                0x4_4000_0000,
-                0x1000,
-                true
-            ))),
+            Ok(BaseAddressRegisterSlot::Sized(
+                memory_base_address_register(0x4_4000_0000, 0x1000, true)
+            )),
             Ok(BaseAddressRegisterSlot::UpperHalf),
-            Ok(BaseAddressRegisterSlot::Sized(memory_bar(
-                0x5000_0000,
-                0x1000,
-                false
-            ))),
+            Ok(BaseAddressRegisterSlot::Sized(
+                memory_base_address_register(0x5000_0000, 0x1000, false)
+            )),
             Ok(BaseAddressRegisterSlot::Unimplemented),
             Ok(BaseAddressRegisterSlot::Unimplemented),
             Ok(BaseAddressRegisterSlot::Unimplemented),
@@ -1654,18 +1679,16 @@ fn each_slot_says_what_it_holds() {
     );
     assert_eq!(
         read_base_address_register(at(0, 0, 0), &mut device, 2),
-        Ok(BaseAddressRegisterSlot::Sized(memory_bar(
-            0x5000_0000,
-            0x1000,
-            false
-        )))
+        Ok(BaseAddressRegisterSlot::Sized(
+            memory_base_address_register(0x5000_0000, 0x1000, false)
+        ))
     );
 }
 
 /// **A refused 64-bit BAR still owns its upper half**, so the register after it is not sized as a
 /// BAR of its own: the refusal is in the BAR's slot and the next slot is its upper half.
 #[test]
-fn a_refused_64_bit_bar_keeps_its_upper_half() {
+fn a_refused_64_bit_base_address_register_keeps_its_upper_half() {
     let mut slots = [(0, 0); 6];
     slots[0] = (0b100, 0xefff_0004); // a hole in the writable bits
     slots[1] = (0, 0xffff_ffff);
@@ -1678,7 +1701,7 @@ fn a_refused_64_bit_bar_keeps_its_upper_half() {
         all,
         vec![
             Err(BaseAddressRegisterError::MaskNotContiguous {
-                offset: bar_offset(0)
+                offset: base_address_register_offset(0)
             }),
             Ok(BaseAddressRegisterSlot::UpperHalf),
         ]
@@ -1700,14 +1723,14 @@ fn an_upper_half_is_found_without_a_probe() {
         read_base_address_register(at(0, 0, 0), &mut device, 1),
         Ok(BaseAddressRegisterSlot::UpperHalf)
     );
-    assert_eq!(device.highest, bar_offset(0));
+    assert_eq!(device.highest, base_address_register_offset(0));
     assert_eq!(device.writes, 0);
 }
 
 /// **A caller that stops the iterator stops the probes**: the first slot probes slot 0 and no
 /// register after it.
 #[test]
-fn the_bar_iterator_probes_nothing_past_where_the_caller_stops() {
+fn the_base_address_register_iterator_probes_nothing_past_where_the_caller_stops() {
     let mut slots = [(0x4000_0000, 0xffff_f000); 6];
     slots[1] = (0x5000_0000, 0xffff_f000);
     let mut device = ProbeTable::new(slots);
@@ -1716,13 +1739,11 @@ fn the_bar_iterator_probes_nothing_past_where_the_caller_stops() {
         .next();
     assert_eq!(
         first,
-        Some(Ok(BaseAddressRegisterSlot::Sized(memory_bar(
-            0x4000_0000,
-            0x1000,
-            false
-        ))))
+        Some(Ok(BaseAddressRegisterSlot::Sized(
+            memory_base_address_register(0x4000_0000, 0x1000, false)
+        )))
     );
-    assert_eq!(device.highest, bar_offset(0));
+    assert_eq!(device.highest, base_address_register_offset(0));
 }
 
 /// A bridge of [`answers_every_device_number`]: its bus, its secondary bus and its capability.
@@ -1872,7 +1893,10 @@ fn sizing_a_register_clears_decoding_for_the_probe_and_restores_it() {
             if offset == COMMAND_DOUBLE_WORD {
                 self.command_writes.push(value);
             }
-            if value == u32::MAX && (BAR0_DOUBLE_WORD..BAR0_DOUBLE_WORD + 24).contains(&offset) {
+            if value == u32::MAX
+                && (BASE_ADDRESS_REGISTER_0_DOUBLE_WORD..BASE_ADDRESS_REGISTER_0_DOUBLE_WORD + 24)
+                    .contains(&offset)
+            {
                 let command = self
                     .inner
                     .read_u32(function, Register::new(COMMAND_DOUBLE_WORD))

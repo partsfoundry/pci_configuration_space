@@ -177,17 +177,21 @@ fn read_base_address_registers_is_total_for_any_device() {
     for answer in read_base_address_registers(any_function(), &mut AnyDevice).unwrap() {
         slots += 1;
         assert!(slots <= 6);
-        let Ok(BaseAddressRegisterSlot::Sized(bar)) = answer else {
+        let Ok(BaseAddressRegisterSlot::Sized(base_address_register)) = answer else {
             continue;
         };
-        let least = match bar.space {
+        let least = match base_address_register.space {
             BaseAddressRegisterSpace::Memory => 16,
             BaseAddressRegisterSpace::Io => 4,
         };
-        assert!(bar.size_bytes.is_power_of_two() && bar.size_bytes >= least);
         assert!(
-            bar.base_physical_address
-                .checked_add(bar.size_bytes)
+            base_address_register.size_bytes.is_power_of_two()
+                && base_address_register.size_bytes >= least
+        );
+        assert!(
+            base_address_register
+                .base_physical_address
+                .checked_add(base_address_register.size_bytes)
                 .is_some()
         );
     }
@@ -265,10 +269,10 @@ fn one_slot_reads_as_the_iterator_reads_it() {
 #[doc(alias = "a_bar_size_is_where_the_writable_bits_begin")]
 fn a_base_address_register_size_is_where_the_writable_bits_begin() {
     let decode_bits = match kani::any::<u8>() % 4 {
-        0 => BAR_DECODE_BITS_64,
-        1 => BAR_DECODE_BITS_32,
-        2 => BAR_DECODE_BITS_INPUT_OUTPUT,
-        _ => BAR_DECODE_BITS_INPUT_OUTPUT_16,
+        0 => BASE_ADDRESS_REGISTER_DECODE_BITS_64,
+        1 => BASE_ADDRESS_REGISTER_DECODE_BITS_32,
+        2 => BASE_ADDRESS_REGISTER_DECODE_BITS_INPUT_OUTPUT,
+        _ => BASE_ADDRESS_REGISTER_DECODE_BITS_INPUT_OUTPUT_16,
     };
     let mask = kani::any::<u64>() & decode_bits;
     if let Ok(size) = size_from_mask(mask, decode_bits) {
@@ -621,7 +625,7 @@ struct FourWrites {
 }
 
 impl MessageSignaledInterruptExtendedTableAccess for FourWrites {
-    fn write32(&mut self, table_offset: u32, value: u32) {
+    fn write(&mut self, table_offset: u32, value: u32) {
         assert!(self.count < 4, "more than four writes to one table entry");
         let (expected_offset, expected_value) = self.expected[self.count];
         assert!(
@@ -640,7 +644,7 @@ impl MessageSignaledInterruptExtendedTableAccess for FourWrites {
 struct PanicTable;
 
 impl MessageSignaledInterruptExtendedTableAccess for PanicTable {
-    fn write32(&mut self, _: u32, _: u32) {
+    fn write(&mut self, _: u32, _: u32) {
         panic!("a refused call wrote to the table");
     }
 }
@@ -649,21 +653,21 @@ impl MessageSignaledInterruptExtendedTableAccess for PanicTable {
 struct SinkTable;
 
 impl MessageSignaledInterruptExtendedTableAccess for SinkTable {
-    fn write32(&mut self, _: u32, _: u32) {}
+    fn write(&mut self, _: u32, _: u32) {}
 }
 
 /// The refusal the three checks must answer, in their documented order, or `Ok` for an accepted
 /// call. This is the independent model the harnesses compare the implementation against.
 fn expected_refusal(
     capability: &MessageSignaledInterruptExtendedCapability,
-    bar: &BaseAddressRegister,
+    base_address_register: &BaseAddressRegister,
     index: u16,
 ) -> Result<(), MessageSignaledInterruptExtendedProgrammingError> {
-    if bar.space() != BaseAddressRegisterSpace::Memory {
+    if base_address_register.space() != BaseAddressRegisterSpace::Memory {
         return Err(
-            MessageSignaledInterruptExtendedProgrammingError::TableBarIsNotMemory {
+            MessageSignaledInterruptExtendedProgrammingError::TableBaseAddressRegisterIsNotMemory {
                 offset: capability.capability_offset,
-                bar: capability.table_base_address_register_index,
+                base_address_register_index: capability.table_base_address_register_index,
             },
         );
     }
@@ -671,22 +675,22 @@ fn expected_refusal(
         return Err(
             MessageSignaledInterruptExtendedProgrammingError::EntryOutOfRange {
                 offset: capability.capability_offset,
-                entries: capability.table_entry_count,
+                table_entry_count: capability.table_entry_count,
                 index,
             },
         );
     }
-    let bar_offset_bytes = u64::from(capability.table_offset)
+    let base_address_register_offset_bytes = u64::from(capability.table_offset)
         + u64::from(index) * MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES
         + MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES;
-    if bar_offset_bytes > bar.size_bytes() {
+    if base_address_register_offset_bytes > base_address_register.size_bytes() {
         return Err(
             MessageSignaledInterruptExtendedProgrammingError::EntryDoesNotFitBaseAddressRegister {
                 offset: capability.capability_offset,
-                bar: capability.table_base_address_register_index,
+                base_address_register_index: capability.table_base_address_register_index,
                 index,
-                bar_offset_bytes,
-                size_bytes: bar.size_bytes(),
+                base_address_register_offset_bytes,
+                size_bytes: base_address_register.size_bytes(),
             },
         );
     }
@@ -697,12 +701,12 @@ fn expected_refusal(
 fn any_capability(
     entries: u16,
     table_offset: u32,
-    table_bar: u8,
+    table_base_address_register: u8,
 ) -> MessageSignaledInterruptExtendedCapability {
     MessageSignaledInterruptExtendedCapability {
         capability_offset: 0x40,
         table_entry_count: entries,
-        table_base_address_register_index: table_bar,
+        table_base_address_register_index: table_base_address_register,
         table_offset,
         pending_bit_array_base_address_register_index: 0,
         pending_bit_array_offset: 0,
@@ -710,7 +714,7 @@ fn any_capability(
 }
 
 /// A `BaseAddressRegister` with any space, size and flags.
-fn any_bar(space: BaseAddressRegisterSpace) -> BaseAddressRegister {
+fn any_base_address_register(space: BaseAddressRegisterSpace) -> BaseAddressRegister {
     BaseAddressRegister {
         base_physical_address: kani::any(),
         size_bytes: kani::any(),
@@ -741,7 +745,7 @@ fn programming_one_table_entry_writes_four_dwords_and_leaves_it_masked() {
     let size_bytes = u64::from(table_offset)
         + u64::from(index) * MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES
         + MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES;
-    let bar = BaseAddressRegister {
+    let base_address_register = BaseAddressRegister {
         base_physical_address: kani::any(),
         size_bytes,
         space: BaseAddressRegisterSpace::Memory,
@@ -763,7 +767,7 @@ fn programming_one_table_entry_writes_four_dwords_and_leaves_it_masked() {
         entry_control: 0,
     };
     let answer = capability.program_entry(
-        &bar,
+        &base_address_register,
         &mut table,
         index,
         message_physical_address,
@@ -779,7 +783,7 @@ fn programming_one_table_entry_writes_four_dwords_and_leaves_it_masked() {
 /// or `set_entry_masked` and any inputs, the answer is the refusal the three checks give in their
 /// order: I/O space first, then the index against the entries, then the entry's end against the
 /// register's size, with the variant naming the values the caller gave. On every refused input no
-/// write reaches the table, whose `write32` panics. The refused side of the fit boundary is one
+/// write reaches the table, whose `write` panics. The refused side of the fit boundary is one
 /// byte under the entry's end, and an index at or above the entry count is refused.
 #[kani::proof]
 fn a_refused_table_entry_writes_nothing() {
@@ -793,8 +797,8 @@ fn a_refused_table_entry_writes_nothing() {
     } else {
         BaseAddressRegisterSpace::Io
     };
-    let bar = any_bar(space);
-    let expected = expected_refusal(&capability, &bar, index);
+    let base_address_register = any_base_address_register(space);
+    let expected = expected_refusal(&capability, &base_address_register, index);
     let mask_only: bool = kani::any();
     let masked: bool = kani::any();
     let message_physical_address: u64 = kani::any();
@@ -802,10 +806,10 @@ fn a_refused_table_entry_writes_nothing() {
     let answer = if expected.is_err() {
         let mut table = PanicTable;
         if mask_only {
-            capability.set_entry_masked(&bar, &mut table, index, masked)
+            capability.set_entry_masked(&base_address_register, &mut table, index, masked)
         } else {
             capability.program_entry(
-                &bar,
+                &base_address_register,
                 &mut table,
                 index,
                 message_physical_address,
@@ -815,10 +819,10 @@ fn a_refused_table_entry_writes_nothing() {
     } else {
         let mut table = SinkTable;
         if mask_only {
-            capability.set_entry_masked(&bar, &mut table, index, masked)
+            capability.set_entry_masked(&base_address_register, &mut table, index, masked)
         } else {
             capability.program_entry(
-                &bar,
+                &base_address_register,
                 &mut table,
                 index,
                 message_physical_address,
@@ -837,7 +841,7 @@ struct OneWrite {
 }
 
 impl MessageSignaledInterruptExtendedTableAccess for OneWrite {
-    fn write32(&mut self, table_offset: u32, value: u32) {
+    fn write(&mut self, table_offset: u32, value: u32) {
         assert!(self.count == 0, "the mask call wrote more than once");
         assert!(
             table_offset == self.expected_offset,
@@ -851,13 +855,13 @@ impl MessageSignaledInterruptExtendedTableAccess for OneWrite {
     }
 }
 
-/// Falsification: replayable `falsifications/verification.masking_one_table_entry_writes_only_its_control_dword.patch`
+/// Falsification: replayable `falsifications/verification.masking_one_table_entry_writes_only_its_control_double_word.patch`
 /// **Masking one table entry writes only its control dword.** For any accepted index and either
 /// value of `masked`, exactly one write reaches the table, at
 /// `index * MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES + 12`, with `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED` for true and `0` for false. An
 /// I/O-space, out-of-range or over-size refusal answers its variant and writes nothing.
 #[kani::proof]
-fn masking_one_table_entry_writes_only_its_control_dword() {
+fn masking_one_table_entry_writes_only_its_control_double_word() {
     let entries: u16 = kani::any();
     kani::assume((1..=2048).contains(&entries));
     let table_offset: u32 = kani::any();
@@ -869,11 +873,11 @@ fn masking_one_table_entry_writes_only_its_control_dword() {
     } else {
         BaseAddressRegisterSpace::Io
     };
-    let bar = any_bar(space);
-    let expected = expected_refusal(&capability, &bar, index);
+    let base_address_register = any_base_address_register(space);
+    let expected = expected_refusal(&capability, &base_address_register, index);
     if expected.is_err() {
         let mut table = PanicTable;
-        let answer = capability.set_entry_masked(&bar, &mut table, index, masked);
+        let answer = capability.set_entry_masked(&base_address_register, &mut table, index, masked);
         assert!(answer == expected);
     } else {
         let expected_offset =
@@ -888,7 +892,7 @@ fn masking_one_table_entry_writes_only_its_control_dword() {
             expected_value,
             count: 0,
         };
-        let answer = capability.set_entry_masked(&bar, &mut table, index, masked);
+        let answer = capability.set_entry_masked(&base_address_register, &mut table, index, masked);
         assert!(answer.is_ok());
         assert!(table.count == 1);
     }

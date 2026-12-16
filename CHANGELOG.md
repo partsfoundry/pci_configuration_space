@@ -15,14 +15,33 @@ sentence beside it.
   `MessageSignaledInterruptExtendedTableAccess` window, refuse an I/O-space register, an index past
   the table count or an entry past the register's size with
   `MessageSignaledInterruptExtendedProgrammingError`, and run all three checks before any write.
-  `MessageSignaledInterruptExtendedTableAccess` takes `&mut self` for a write-only table window;
-  `ConfigurationAccess` keeps `&mut self` until issue #48's `&self` receiver lands in 0.3.0.
-  Provisional names: `MessageSignaledInterruptExtendedTableAccess`,
-  `MessageSignaledInterruptExtendedProgrammingError` and its three variants,
-  `MessageSignaledInterruptExtendedCapability::program_entry` and
-  `MessageSignaledInterruptExtendedCapability::set_entry_masked`.
+  `MessageSignaledInterruptExtendedTableAccess` takes `&mut self` for a write-only table window and
+  has one `write` method that writes a 32-bit value at a table offset;
+  `ConfigurationAccess` keeps `&mut self` until issue #48's `&self` receiver lands in 0.3.0. The
+  trait, its error and variants, `program_entry` and `set_entry_masked` are ratified 2026-12-16
+  (UTC) by the names round of #41.
 ### Breaking changes
 
+- `MessageSignaledInterruptExtendedTableAccess::write32` becomes `write`, because a trait that
+  serves one width names the width in its doc, and
+  `MessageSignaledInterruptExtendedProgrammingError::EntryOutOfRange::entries` becomes
+  `table_entry_count`, the same name the capability's count method uses. Both are in the
+  unreleased MSI-X table addition.
+- The remaining base address register identifiers spell the acronym out, as the acronym rule
+  requires: `BAR_DECODE_BITS_32`, `BAR_DECODE_BITS_64`, `BAR_DECODE_BITS_INPUT_OUTPUT`,
+  `BAR_DECODE_BITS_INPUT_OUTPUT_16` and `BAR_SLOTS` become
+  `BASE_ADDRESS_REGISTER_DECODE_BITS_32`, `BASE_ADDRESS_REGISTER_DECODE_BITS_64`,
+  `BASE_ADDRESS_REGISTER_DECODE_BITS_INPUT_OUTPUT`,
+  `BASE_ADDRESS_REGISTER_DECODE_BITS_INPUT_OUTPUT_16` and `BASE_ADDRESS_REGISTER_SLOTS`.
+  `MessageSignaledInterruptExtendedProgrammingError::TableBarIsNotMemory` becomes
+  `TableBaseAddressRegisterIsNotMemory`; its `bar` field and the `bar` field of
+  `EntryDoesNotFitBaseAddressRegister` become `base_address_register_index`;
+  `bar_offset_bytes` becomes `base_address_register_offset_bytes`; and the `bar` parameters of
+  `program_entry`, `set_entry_masked` and the private `entry_base_offset` become
+  `base_address_register`. Private helpers `bar_slots`, `bar_register`, `probe_bar`,
+  `memory_bar`, `bar_offset`, the test constant `BAR0_DOUBLE_WORD` and the test locals and names
+  follow the same rule, as does the doctest local `bar1`. The #57 ruling ratified the changed
+  public names on 2026-12-16 UTC.
 - The base address register family spells `bar` out. `bar` is met only by a driver author, and a
   stranger should read the crate without asking. `Bar` becomes `BaseAddressRegister`, `Bars`
   becomes `BaseAddressRegisters`, and `BarSlot` becomes `BaseAddressRegisterSlot` with `Sized`
