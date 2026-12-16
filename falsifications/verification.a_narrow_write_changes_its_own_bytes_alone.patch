@@ -8,14 +8,14 @@ and ORs the new value over the old one.
 Expected to fail: the harness's assertion that the bytes outside the register keep their value,
 at any offset that is not a multiple of four.
 
-Region: 1 src/register.rs ConfigurationAccess::write_u8 sha256:3b137807cb124f30bbfbe27fa8f116edd3d12adcb6309719b7285c9efc3395ec
+Region: 1 src/register.rs ConfigurationAccess::write_u8 sha256:ecd8e3354bbba278eb0602b4f2efd6d31bf302e9a8134656ff0377fb56f65bad
 
 diff --git a/src/register.rs b/src/register.rs
 --- a/src/register.rs
 +++ b/src/register.rs
-@@ -111,7 +111,7 @@
+@@ -112,7 +112,7 @@
      #[doc(alias = "write8")]
-     fn write_u8(&mut self, function: BusDeviceFunction, register: Register<u8>, value: u8) {
+     fn write_u8(&self, function: BusDeviceFunction, register: Register<u8>, value: u8) {
          let double_word = register.double_word();
 -        let kept = self.read_u32(function, double_word) & !(0xff << register.shift());
 +        let kept = self.read_u32(function, double_word) & !0xff;

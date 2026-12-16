@@ -1,53 +1,56 @@
 //! The registers and the derived narrow accesses, against two hosts: one with dword access alone
 //! and one with native byte and word access.
 
+use core::cell::{Cell, RefCell};
+
 use crate::*;
 
 /// One function's 4 KiB as dwords, with dword access alone, so every narrow access goes through
 /// the trait's derived methods.
-struct DoubleWordSpace([u32; 1024]);
+struct DoubleWordSpace(RefCell<[u32; 1024]>);
 
 impl ConfigurationAccess for DoubleWordSpace {
-    fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
-        self.0[register.offset() as usize / 4]
+    fn read_u32(&self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+        self.0.borrow()[register.offset() as usize / 4]
     }
-    fn write_u32(&mut self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
-        self.0[register.offset() as usize / 4] = value;
+    fn write_u32(&self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
+        self.0.borrow_mut()[register.offset() as usize / 4] = value;
     }
 }
 
 /// The same space with native byte and word access, which records the narrow calls it takes.
 struct NativeSpace {
-    bytes: [u8; 4096],
-    narrow_calls: u32,
+    bytes: RefCell<[u8; 4096]>,
+    narrow_calls: Cell<u32>,
 }
 
 impl ConfigurationAccess for NativeSpace {
-    fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+    fn read_u32(&self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
         let at = register.offset() as usize;
-        u32::from_le_bytes(self.bytes[at..at + 4].try_into().unwrap())
+        u32::from_le_bytes(self.bytes.borrow()[at..at + 4].try_into().unwrap())
     }
-    fn write_u32(&mut self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
+    fn write_u32(&self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
         let at = register.offset() as usize;
-        self.bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        self.bytes.borrow_mut()[at..at + 4].copy_from_slice(&value.to_le_bytes());
     }
-    fn read_u16(&mut self, _: BusDeviceFunction, register: Register<u16>) -> u16 {
-        self.narrow_calls += 1;
+    fn read_u16(&self, _: BusDeviceFunction, register: Register<u16>) -> u16 {
+        self.narrow_calls.set(self.narrow_calls.get() + 1);
         let at = register.offset() as usize;
-        u16::from_le_bytes([self.bytes[at], self.bytes[at + 1]])
+        let bytes = self.bytes.borrow();
+        u16::from_le_bytes([bytes[at], bytes[at + 1]])
     }
-    fn write_u16(&mut self, _: BusDeviceFunction, register: Register<u16>, value: u16) {
-        self.narrow_calls += 1;
+    fn write_u16(&self, _: BusDeviceFunction, register: Register<u16>, value: u16) {
+        self.narrow_calls.set(self.narrow_calls.get() + 1);
         let at = register.offset() as usize;
-        self.bytes[at..at + 2].copy_from_slice(&value.to_le_bytes());
+        self.bytes.borrow_mut()[at..at + 2].copy_from_slice(&value.to_le_bytes());
     }
-    fn read_u8(&mut self, _: BusDeviceFunction, register: Register<u8>) -> u8 {
-        self.narrow_calls += 1;
-        self.bytes[register.offset() as usize]
+    fn read_u8(&self, _: BusDeviceFunction, register: Register<u8>) -> u8 {
+        self.narrow_calls.set(self.narrow_calls.get() + 1);
+        self.bytes.borrow()[register.offset() as usize]
     }
-    fn write_u8(&mut self, _: BusDeviceFunction, register: Register<u8>, value: u8) {
-        self.narrow_calls += 1;
-        self.bytes[register.offset() as usize] = value;
+    fn write_u8(&self, _: BusDeviceFunction, register: Register<u8>, value: u8) {
+        self.narrow_calls.set(self.narrow_calls.get() + 1);
+        self.bytes.borrow_mut()[register.offset() as usize] = value;
     }
 }
 
@@ -130,49 +133,36 @@ fn a_register_and_its_refusals_print_what_they_are() {
 
 #[test]
 fn narrow_reads_take_their_bytes_from_the_double_word() {
-    let mut space = DoubleWordSpace([0; 1024]);
-    space.0[0x3c / 4] = 0x4433_2211;
+    let space = DoubleWordSpace(RefCell::new([0; 1024]));
+    space.0.borrow_mut()[0x3c / 4] = 0x4433_2211;
     let function = BusDeviceFunction::new(0, 1, 0).unwrap();
     for (offset, byte) in [(0x3c, 0x11), (0x3d, 0x22), (0x3e, 0x33), (0x3f, 0x44)] {
-        assert_eq!(
-            read(function, &mut space, Register::<u8>::new(offset)),
-            byte
-        );
+        assert_eq!(read(function, &space, Register::<u8>::new(offset)), byte);
     }
+    assert_eq!(read(function, &space, Register::<u16>::new(0x3c)), 0x2211);
+    assert_eq!(read(function, &space, Register::<u16>::new(0x3e)), 0x4433);
     assert_eq!(
-        read(function, &mut space, Register::<u16>::new(0x3c)),
-        0x2211
-    );
-    assert_eq!(
-        read(function, &mut space, Register::<u16>::new(0x3e)),
-        0x4433
-    );
-    assert_eq!(
-        read(function, &mut space, Register::<u32>::new(0x3c)),
+        read(function, &space, Register::<u32>::new(0x3c)),
         0x4433_2211
     );
 }
 
 #[test]
 fn narrow_writes_change_their_own_bytes_alone() {
-    let mut space = DoubleWordSpace([0x4433_2211; 1024]);
+    let space = DoubleWordSpace(RefCell::new([0x4433_2211; 1024]));
     let function = BusDeviceFunction::new(0, 1, 0).unwrap();
-    write(function, &mut space, Register::<u8>::new(0x3e), 0xaa);
-    assert_eq!(space.0[0x3c / 4], 0x44aa_2211);
-    write(function, &mut space, Register::<u16>::new(0x3c), 0xbbcc);
-    assert_eq!(space.0[0x3c / 4], 0x44aa_bbcc);
-    write(function, &mut space, Register::<u16>::new(0x3e), 0x1234);
-    assert_eq!(space.0[0x3c / 4], 0x1234_bbcc);
-    write(
-        function,
-        &mut space,
-        Register::<u32>::new(0x3c),
-        0x0102_0304,
-    );
-    assert_eq!(space.0[0x3c / 4], 0x0102_0304);
+    write(function, &space, Register::<u8>::new(0x3e), 0xaa);
+    assert_eq!(space.0.borrow()[0x3c / 4], 0x44aa_2211);
+    write(function, &space, Register::<u16>::new(0x3c), 0xbbcc);
+    assert_eq!(space.0.borrow()[0x3c / 4], 0x44aa_bbcc);
+    write(function, &space, Register::<u16>::new(0x3e), 0x1234);
+    assert_eq!(space.0.borrow()[0x3c / 4], 0x1234_bbcc);
+    write(function, &space, Register::<u32>::new(0x3c), 0x0102_0304);
+    assert_eq!(space.0.borrow()[0x3c / 4], 0x0102_0304);
     assert!(
         space
             .0
+            .borrow()
             .iter()
             .enumerate()
             .all(|(i, d)| i == 0x3c / 4 || *d == 0x4433_2211)
@@ -181,43 +171,41 @@ fn narrow_writes_change_their_own_bytes_alone() {
 
 #[test]
 fn a_host_with_native_narrow_access_is_called_for_narrow_registers() {
-    let mut space = NativeSpace {
-        bytes: [0; 4096],
-        narrow_calls: 0,
+    let space = NativeSpace {
+        bytes: RefCell::new([0; 4096]),
+        narrow_calls: Cell::new(0),
     };
-    space.bytes[0x0e] = 0x81;
-    space.bytes[0x3d] = 2;
+    space.bytes.borrow_mut()[0x0e] = 0x81;
+    space.bytes.borrow_mut()[0x3d] = 2;
     let function = BusDeviceFunction::new(0, 1, 0).unwrap();
-    assert_eq!(header_type(function, &mut space), HEADER_TYPE_BRIDGE);
-    assert!(is_multifunction(function, &mut space));
-    assert_eq!(
-        interrupt_pin(function, &mut space),
-        Ok(Some(InterruptPin::B))
-    );
-    write(function, &mut space, COMMAND_REGISTER, 0x0006);
-    assert_eq!(command(function, &mut space), 0x0006);
-    assert_eq!(space.narrow_calls, 5);
-    assert_eq!(&space.bytes[0x04..0x08], &[0x06, 0, 0, 0]);
+    assert_eq!(header_type(function, &space), HEADER_TYPE_BRIDGE);
+    assert!(is_multifunction(function, &space));
+    assert_eq!(interrupt_pin(function, &space), Ok(Some(InterruptPin::B)));
+    write(function, &space, COMMAND_REGISTER, 0x0006);
+    assert_eq!(command(function, &space), 0x0006);
+    assert_eq!(space.narrow_calls.get(), 5);
+    assert_eq!(&space.bytes.borrow()[0x04..0x08], &[0x06, 0, 0, 0]);
 }
 
 #[test]
 fn write_command_never_writes_a_one_into_the_status_half() {
     // Status bits 15:11 are write-one-to-clear and read set. The derived word write of the
     // command would write them back as ones; write_command writes zeros there.
-    let mut space = DoubleWordSpace([0; 1024]);
-    space.0[1] = 0xf810_0000;
+    let space = DoubleWordSpace(RefCell::new([0; 1024]));
+    space.0.borrow_mut()[1] = 0xf810_0000;
     let function = BusDeviceFunction::new(0, 1, 0).unwrap();
-    write_command(function, &mut space, COMMAND_MEMORY_SPACE_ENABLE);
-    assert_eq!(space.0[1], 0x0000_0002);
-    space.0[1] = 0xf810_0000;
+    write_command(function, &space, COMMAND_MEMORY_SPACE_ENABLE);
+    assert_eq!(space.0.borrow()[1], 0x0000_0002);
+    space.0.borrow_mut()[1] = 0xf810_0000;
     write(
         function,
-        &mut space,
+        &space,
         COMMAND_REGISTER,
         COMMAND_MEMORY_SPACE_ENABLE,
     );
     assert_eq!(
-        space.0[1], 0xf810_0002,
+        space.0.borrow()[1],
+        0xf810_0002,
         "the derived write keeps what it read"
     );
 }

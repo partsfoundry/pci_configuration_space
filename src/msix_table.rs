@@ -192,27 +192,27 @@ impl MessageSignaledInterruptExtendedCapability {
     /// };
     ///
     /// struct Function {
-    ///     bar1: u32,
-    ///     probing: bool,
+    ///     bar1: core::cell::Cell<u32>,
+    ///     probing: core::cell::Cell<bool>,
     /// }
     ///
     /// impl ConfigurationAccess for Function {
-    ///     fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+    ///     fn read_u32(&self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
     ///         match register.offset() {
     ///             0x04 => 1 << 20,
-    ///             0x14 if self.probing => 0xffff_f000,
-    ///             0x14 => self.bar1,
+    ///             0x14 if self.probing.get() => 0xffff_f000,
+    ///             0x14 => self.bar1.get(),
     ///             0x34 => 0x40,
     ///             0x40 => 0x0002_0011,
     ///             0x44 => 1,
     ///             _ => 0,
     ///         }
     ///     }
-    ///     fn write_u32(&mut self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
+    ///     fn write_u32(&self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
     ///         if register.offset() == 0x14 {
-    ///             self.probing = value == u32::MAX;
-    ///             if !self.probing {
-    ///                 self.bar1 = value;
+    ///             self.probing.set(value == u32::MAX);
+    ///             if !self.probing.get() {
+    ///                 self.bar1.set(value);
     ///             }
     ///         }
     ///     }
@@ -228,12 +228,12 @@ impl MessageSignaledInterruptExtendedCapability {
     /// }
     ///
     /// let function = BusDeviceFunction::new(0, 1, 0).unwrap();
-    /// let mut window = Function {
-    ///     bar1: 0x4000_0000,
-    ///     probing: false,
+    /// let window = Function {
+    ///     bar1: core::cell::Cell::new(0x4000_0000),
+    ///     probing: core::cell::Cell::new(false),
     /// };
-    /// let msix = message_signaled_interrupt_extended_capability(function, &mut window).unwrap().unwrap();
-    /// let Ok(BaseAddressRegisterSlot::Sized(bar)) = read_base_address_register(function, &mut window, usize::from(msix.table_base_address_register_index()))
+    /// let msix = message_signaled_interrupt_extended_capability(function, &window).unwrap().unwrap();
+    /// let Ok(BaseAddressRegisterSlot::Sized(bar)) = read_base_address_register(function, &window, usize::from(msix.table_base_address_register_index()))
     /// else {
     ///     panic!("BAR 1 was not sized");
     /// };

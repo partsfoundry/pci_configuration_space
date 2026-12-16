@@ -15,14 +15,27 @@ sentence beside it.
   `MessageSignaledInterruptExtendedTableAccess` window, refuse an I/O-space register, an index past
   the table count or an entry past the register's size with
   `MessageSignaledInterruptExtendedProgrammingError`, and run all three checks before any write.
-  `MessageSignaledInterruptExtendedTableAccess` takes `&mut self` for a write-only table window;
-  `ConfigurationAccess` keeps `&mut self` until issue #48's `&self` receiver lands in 0.3.0.
+  `MessageSignaledInterruptExtendedTableAccess` takes `&mut self` for a write-only table window.
   Provisional names: `MessageSignaledInterruptExtendedTableAccess`,
   `MessageSignaledInterruptExtendedProgrammingError` and its three variants,
   `MessageSignaledInterruptExtendedCapability::program_entry` and
   `MessageSignaledInterruptExtendedCapability::set_entry_masked`.
 ### Breaking changes
 
+- `ConfigurationAccess`'s six accessors (`read_u32`, `write_u32`, `read_u16`, `write_u16`,
+  `read_u8` and `write_u8`) take `&self`, and every function, iterator and method generic over
+  `A: ConfigurationAccess` takes `&A`. `segment_group(&self)` is unchanged. One shared window now
+  serves several readers without interior mutability in the caller. The crate can no longer prove
+  that two reads never overlap: a caller may hold one window from two contexts, and the ordering
+  between them is the caller's to keep. The safe call site stays and the exclusivity guarantee
+  goes.
+- To migrate, every `ConfigurationAccess` implementation changes its six methods to `&self` and
+  carries whatever interior mutability its writes need: the crate's own
+  `SimulatedConfigurationSpace` holds its pages in a `RefCell`, and its tests, proofs and fuzz
+  targets hold their state in `Cell` and `RefCell`. Every call site changes `&mut access` to
+  `&access`. In the nife consumer tree, the implementations at
+  `kernel/src/drivers/jh7110_pci_express.rs` and
+  `crates/driver_process_contract/src/virtual_io.rs` (`ReadOnly<F>`) make the same change.
 - The base address register family spells `bar` out. `bar` is met only by a driver author, and a
   stranger should read the crate without asking. `Bar` becomes `BaseAddressRegister`, `Bars`
   becomes `BaseAddressRegisters`, and `BarSlot` becomes `BaseAddressRegisterSlot` with `Sized`

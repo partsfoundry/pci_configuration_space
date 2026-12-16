@@ -71,7 +71,7 @@ impl CapabilityEntry {
     /// // word at 0x44 reads 0x0003.
     /// struct Function;
     /// impl ConfigurationAccess for Function {
-    ///     fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+    ///     fn read_u32(&self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
     ///         match register.offset() {
     ///             0x04 => 1 << (16 + 4), // status: a capability list exists
     ///             0x34 => 0x40,
@@ -80,16 +80,16 @@ impl CapabilityEntry {
     ///             _ => 0,
     ///         }
     ///     }
-    ///     fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+    ///     fn write_u32(&self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
     /// }
     ///
     /// let function = BusDeviceFunction::new(0, 2, 0).unwrap();
-    /// let power = capability_entries(function, &mut Function)
+    /// let power = capability_entries(function, &Function)
     ///     .unwrap()
     ///     .find(|entry| entry.id() == 0x01)
     ///     .unwrap();
     /// let control_and_status = power.register::<u16>(4).unwrap();
-    /// assert_eq!(read(function, &mut Function, control_and_status) & 0b11, 3);
+    /// assert_eq!(read(function, &Function, control_and_status) & 0b11, 3);
     ///
     /// // A word one byte in is not aligned, and is refused.
     /// assert!(power.register::<u16>(1).is_err());
@@ -123,7 +123,7 @@ impl CapabilityEntry {
 /// // A function with two capabilities: identifier 0x01 at 0x40, identifier 0x10 at 0x50.
 /// struct Function;
 /// impl ConfigurationAccess for Function {
-///     fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+///     fn read_u32(&self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
 ///         match register.offset() {
 ///             0x04 => 1 << (16 + 4), // status: a capability list exists
 ///             0x34 => 0x40,
@@ -132,12 +132,12 @@ impl CapabilityEntry {
 ///             _ => 0,
 ///         }
 ///     }
-///     fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+///     fn write_u32(&self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 /// }
 ///
 /// let function = BusDeviceFunction::new(0, 2, 0).unwrap();
-/// let mut access = Function;
-/// let mut entries = capability_entries(function, &mut access).unwrap();
+/// let access = Function;
+/// let mut entries = capability_entries(function, &access).unwrap();
 /// assert_eq!(entries.next().map(|entry| entry.id()), Some(0x01));
 /// assert_eq!(entries.next().map(|entry| entry.id()), Some(0x10));
 /// assert!(entries.next().is_none());
@@ -146,7 +146,7 @@ impl CapabilityEntry {
 #[must_use = "the iterator reads nothing until it is iterated"]
 pub fn capability_entries<A: ConfigurationAccess + ?Sized>(
     bus_device_function: BusDeviceFunction,
-    access: &mut A,
+    access: &A,
 ) -> Result<CapabilityEntries<'_, A>, SegmentGroupError> {
     crate::ensure_served(bus_device_function.segment_group(), access)?;
     Ok(CapabilityEntries {
@@ -160,7 +160,7 @@ pub fn capability_entries<A: ConfigurationAccess + ?Sized>(
 /// **The iterator [`capability_entries`] returns**. It holds the access for as long as it lives.
 /// Name: ratified 2026-12-16 (UTC).
 pub struct CapabilityEntries<'a, A: ConfigurationAccess + ?Sized> {
-    access: &'a mut A,
+    access: &'a A,
     bus_device_function: BusDeviceFunction,
     /// The next entry's offset; `None` before the first step.
     at: Option<u32>,

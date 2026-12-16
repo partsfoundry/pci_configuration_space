@@ -27,8 +27,8 @@ pub(crate) const CAPABILITY_HOPS: usize = 64;
 /// [`CAPABILITY_HOPS`] entries are visited, so a cycle ends the walk.
 fn capabilities<A: ConfigurationAccess + ?Sized, T>(
     bus_device_function: BusDeviceFunction,
-    access: &mut A,
-    mut visit: impl FnMut(u32, u32, &mut A) -> Option<T>,
+    access: &A,
+    mut visit: impl FnMut(u32, u32, &A) -> Option<T>,
 ) -> Option<T> {
     if read(bus_device_function, access, STATUS_REGISTER) & STATUS_CAPABILITIES_LIST == 0 {
         return None;
@@ -63,7 +63,7 @@ const ARI_FORWARDING_ENABLE: u32 = 1 << 5;
 /// conventional one, with 32 devices behind it.
 pub(crate) fn leads_to_one_device<A: ConfigurationAccess + ?Sized>(
     bridge: BusDeviceFunction,
-    access: &mut A,
+    access: &A,
 ) -> bool {
     capabilities(bridge, access, |at, head, access| {
         ((head & 0xff) as u8 == CAPABILITY_ID_PCI_EXPRESS).then(|| {
@@ -181,7 +181,7 @@ impl MessageSignaledInterruptExtendedCapability {
     pub fn message_control<A: ConfigurationAccess + ?Sized>(
         &self,
         function: BusDeviceFunction,
-        access: &mut A,
+        access: &A,
     ) -> u16 {
         read(function, access, self.message_control_register())
     }
@@ -193,7 +193,7 @@ impl MessageSignaledInterruptExtendedCapability {
     pub fn write_message_control<A: ConfigurationAccess + ?Sized>(
         &self,
         function: BusDeviceFunction,
-        access: &mut A,
+        access: &A,
         control: u16,
     ) {
         write(function, access, self.message_control_register(), control);
@@ -394,7 +394,7 @@ impl MessageSignaledInterruptCapability {
     pub fn message_control<A: ConfigurationAccess + ?Sized>(
         &self,
         function: BusDeviceFunction,
-        access: &mut A,
+        access: &A,
     ) -> u16 {
         read(function, access, self.message_control_register())
     }
@@ -406,7 +406,7 @@ impl MessageSignaledInterruptCapability {
     pub fn write_message_control<A: ConfigurationAccess + ?Sized>(
         &self,
         function: BusDeviceFunction,
-        access: &mut A,
+        access: &A,
         control: u16,
     ) {
         write(function, access, self.message_control_register(), control);
@@ -430,16 +430,16 @@ impl MessageSignaledInterruptCapability {
 ///
 /// struct Words(&'static [(u32, u32)]);
 /// impl ConfigurationAccess for Words {
-///     fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+///     fn read_u32(&self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
 ///         self.0.iter().find(|(at, _)| *at == register.offset()).map_or(0, |(_, word)| *word)
 ///     }
-///     fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+///     fn write_u32(&self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 /// }
 ///
 /// // Status: a capability list exists. The list holds one entry at 0x40: identifier 0x05 (MSI)
 /// // whose message control has the 64-bit address bit (bit 7) set.
-/// let mut function = Words(&[(0x04, 1 << 20), (0x34, 0x40), (0x40, 0x0080_0005)]);
-/// let msi = message_signaled_interrupt_capability(BusDeviceFunction::new(0, 2, 0).unwrap(), &mut function)
+/// let function = Words(&[(0x04, 1 << 20), (0x34, 0x40), (0x40, 0x0080_0005)]);
+/// let msi = message_signaled_interrupt_capability(BusDeviceFunction::new(0, 2, 0).unwrap(), &function)
 ///     .unwrap()
 ///     .unwrap();
 /// assert_eq!(msi.capability_offset(), 0x40);
@@ -450,7 +450,7 @@ impl MessageSignaledInterruptCapability {
 #[doc(alias = "msi_capability")]
 pub fn message_signaled_interrupt_capability<A: ConfigurationAccess + ?Sized>(
     bus_device_function: BusDeviceFunction,
-    access: &mut A,
+    access: &A,
 ) -> Result<Option<MessageSignaledInterruptCapability>, SegmentGroupError> {
     ensure_served(bus_device_function.segment_group(), access)?;
     Ok(capabilities(bus_device_function, access, |at, head, _| {
@@ -509,22 +509,22 @@ pub const MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED: u32 = 1;
 ///
 /// struct Words(&'static [(u32, u32)]);
 /// impl ConfigurationAccess for Words {
-///     fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+///     fn read_u32(&self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
 ///         self.0.iter().find(|(at, _)| *at == register.offset()).map_or(0, |(_, word)| *word)
 ///     }
-///     fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+///     fn write_u32(&self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 /// }
 ///
 /// // One entry at 0x40: identifier 0x11 (MSI-X), a table of 4 entries (the field holds the count
 /// // minus one) in BAR 1 at offset 0x2000, and the pending bit array in BAR 1 at offset 0x3000.
-/// let mut function = Words(&[
+/// let function = Words(&[
 ///     (0x04, 1 << 20),
 ///     (0x34, 0x40),
 ///     (0x40, 0x0003_0011),
 ///     (0x44, 0x2001),
 ///     (0x48, 0x3001),
 /// ]);
-/// let msix = message_signaled_interrupt_extended_capability(BusDeviceFunction::new(0, 2, 0).unwrap(), &mut function)
+/// let msix = message_signaled_interrupt_extended_capability(BusDeviceFunction::new(0, 2, 0).unwrap(), &function)
 ///     .unwrap()
 ///     .unwrap();
 /// assert_eq!((msix.table_entry_count(), msix.table_base_address_register_index(), msix.table_offset()), (4, 1, 0x2000));
@@ -533,7 +533,7 @@ pub const MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED: u32 = 1;
 #[doc(alias = "msix_capability")]
 pub fn message_signaled_interrupt_extended_capability<A: ConfigurationAccess + ?Sized>(
     bus_device_function: BusDeviceFunction,
-    access: &mut A,
+    access: &A,
 ) -> Result<
     Option<MessageSignaledInterruptExtendedCapability>,
     MessageSignaledInterruptExtendedCapabilityError,

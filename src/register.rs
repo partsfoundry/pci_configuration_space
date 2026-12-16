@@ -27,23 +27,24 @@ use crate::{BusDeviceFunction, SegmentGroup};
 /// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, Register};
 ///
 /// /// One function's configuration space, and nothing anywhere else.
-/// struct OneFunction([u32; 1024]);
+/// struct OneFunction(core::cell::RefCell<[u32; 1024]>);
 ///
 /// impl ConfigurationAccess for OneFunction {
-///     fn read_u32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
+///     fn read_u32(&self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
 ///         let index = register.offset() as usize / 4;
-///         if function.enhanced_configuration_access_mechanism_offset() == 0 { self.0[index] } else { u32::MAX }
+///         if function.enhanced_configuration_access_mechanism_offset() == 0 { self.0.borrow()[index] } else { u32::MAX }
 ///     }
-///     fn write_u32(&mut self, function: BusDeviceFunction, register: Register<u32>, value: u32) {
+///     fn write_u32(&self, function: BusDeviceFunction, register: Register<u32>, value: u32) {
 ///         let index = register.offset() as usize / 4;
-///         if function.enhanced_configuration_access_mechanism_offset() == 0 { self.0[index] = value }
+///         if function.enhanced_configuration_access_mechanism_offset() == 0 { self.0.borrow_mut()[index] = value }
 ///     }
 /// }
 /// ```
 ///
 /// **One access is one segment group's window.** [`segment_group`](Self::segment_group) says which
 /// segment group it is a window into, so a walk can refuse an address meant for another, and the
-/// methods below take no segment group: one window, one dword at a time.
+/// methods below take no segment group: one window, one dword at a time. The methods take `&self`,
+/// so a caller may share one window across contexts and keeps the ordering between them itself.
 /// Name: ratified 2026-12-16 (UTC).
 #[doc(alias = "ConfigRegionAccess")]
 #[doc(alias = "pci_read_config")]
@@ -66,18 +67,18 @@ pub trait ConfigurationAccess {
     /// answers `0xffff_ffff`, as the hardware does.
     /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "read32")]
-    fn read_u32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32;
+    fn read_u32(&self, function: BusDeviceFunction, register: Register<u32>) -> u32;
 
     /// Write `value` to the dword `register` of `function`'s configuration space.
     /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "write32")]
-    fn write_u32(&mut self, function: BusDeviceFunction, register: Register<u32>, value: u32);
+    fn write_u32(&self, function: BusDeviceFunction, register: Register<u32>, value: u32);
 
     /// Read the word `register`: by default, the two bytes of the dword that holds it, read with
     /// [`read_u32`](Self::read_u32).
     /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "read16")]
-    fn read_u16(&mut self, function: BusDeviceFunction, register: Register<u16>) -> u16 {
+    fn read_u16(&self, function: BusDeviceFunction, register: Register<u16>) -> u16 {
         (self.read_u32(function, register.double_word()) >> register.shift()) as u16
     }
 
@@ -86,7 +87,7 @@ pub trait ConfigurationAccess {
     /// they were read, with the hazard the trait's documentation names.
     /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "write16")]
-    fn write_u16(&mut self, function: BusDeviceFunction, register: Register<u16>, value: u16) {
+    fn write_u16(&self, function: BusDeviceFunction, register: Register<u16>, value: u16) {
         let double_word = register.double_word();
         let kept = self.read_u32(function, double_word) & !(0xffff << register.shift());
         self.write_u32(
@@ -100,7 +101,7 @@ pub trait ConfigurationAccess {
     /// [`read_u32`](Self::read_u32).
     /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "read8")]
-    fn read_u8(&mut self, function: BusDeviceFunction, register: Register<u8>) -> u8 {
+    fn read_u8(&self, function: BusDeviceFunction, register: Register<u8>) -> u8 {
         (self.read_u32(function, register.double_word()) >> register.shift()) as u8
     }
 
@@ -109,7 +110,7 @@ pub trait ConfigurationAccess {
     /// they were read, with the hazard the trait's documentation names.
     /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "write8")]
-    fn write_u8(&mut self, function: BusDeviceFunction, register: Register<u8>, value: u8) {
+    fn write_u8(&self, function: BusDeviceFunction, register: Register<u8>, value: u8) {
         let double_word = register.double_word();
         let kept = self.read_u32(function, double_word) & !(0xff << register.shift());
         self.write_u32(
@@ -144,7 +145,7 @@ mod sealed {
         const BYTES: u32;
         /// Read `register` through the access method of this width.
         fn read<A: ConfigurationAccess + ?Sized>(
-            access: &mut A,
+            access: &A,
             function: BusDeviceFunction,
             register: Register<Self>,
         ) -> Self
@@ -152,7 +153,7 @@ mod sealed {
             Self: RegisterWidth;
         /// Write `register` through the access method of this width.
         fn write<A: ConfigurationAccess + ?Sized>(
-            access: &mut A,
+            access: &A,
             function: BusDeviceFunction,
             register: Register<Self>,
             value: Self,
@@ -163,14 +164,14 @@ mod sealed {
     impl Sealed for u8 {
         const BYTES: u32 = 1;
         fn read<A: ConfigurationAccess + ?Sized>(
-            access: &mut A,
+            access: &A,
             function: BusDeviceFunction,
             register: Register<u8>,
         ) -> u8 {
             access.read_u8(function, register)
         }
         fn write<A: ConfigurationAccess + ?Sized>(
-            access: &mut A,
+            access: &A,
             function: BusDeviceFunction,
             register: Register<u8>,
             value: u8,
@@ -182,14 +183,14 @@ mod sealed {
     impl Sealed for u16 {
         const BYTES: u32 = 2;
         fn read<A: ConfigurationAccess + ?Sized>(
-            access: &mut A,
+            access: &A,
             function: BusDeviceFunction,
             register: Register<u16>,
         ) -> u16 {
             access.read_u16(function, register)
         }
         fn write<A: ConfigurationAccess + ?Sized>(
-            access: &mut A,
+            access: &A,
             function: BusDeviceFunction,
             register: Register<u16>,
             value: u16,
@@ -201,14 +202,14 @@ mod sealed {
     impl Sealed for u32 {
         const BYTES: u32 = 4;
         fn read<A: ConfigurationAccess + ?Sized>(
-            access: &mut A,
+            access: &A,
             function: BusDeviceFunction,
             register: Register<u32>,
         ) -> u32 {
             access.read_u32(function, register)
         }
         fn write<A: ConfigurationAccess + ?Sized>(
-            access: &mut A,
+            access: &A,
             function: BusDeviceFunction,
             register: Register<u32>,
             value: u32,
@@ -395,27 +396,27 @@ impl core::error::Error for RegisterError {}
 /// ```
 /// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, Register, read};
 ///
-/// struct Words([u32; 1024]);
+/// struct Words(core::cell::RefCell<[u32; 1024]>);
 /// impl ConfigurationAccess for Words {
-///     fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
-///         self.0[register.offset() as usize / 4]
+///     fn read_u32(&self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+///         self.0.borrow()[register.offset() as usize / 4]
 ///     }
-///     fn write_u32(&mut self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
-///         self.0[register.offset() as usize / 4] = value;
+///     fn write_u32(&self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
+///         self.0.borrow_mut()[register.offset() as usize / 4] = value;
 ///     }
 /// }
 ///
-/// let mut space = Words([0; 1024]);
-/// space.0[0x0c / 4] = 0x0080_0010; // header type 0x80 at byte 0x0e, cache line 0x10 at 0x0c
+/// let space = Words(core::cell::RefCell::new([0; 1024]));
+/// space.0.borrow_mut()[0x0c / 4] = 0x0080_0010; // header type 0x80 at byte 0x0e, cache line 0x10 at 0x0c
 /// let function = BusDeviceFunction::new(0, 1, 0).unwrap();
-/// assert_eq!(read(function, &mut space, Register::<u8>::new(0x0e)), 0x80);
-/// assert_eq!(read(function, &mut space, Register::<u16>::new(0x0c)), 0x0010);
+/// assert_eq!(read(function, &space, Register::<u8>::new(0x0e)), 0x80);
+/// assert_eq!(read(function, &space, Register::<u16>::new(0x0c)), 0x0010);
 /// ```
 /// Name: ratified 2026-12-16 (UTC).
 #[must_use]
 pub fn read<T: RegisterWidth, A: ConfigurationAccess + ?Sized>(
     function: BusDeviceFunction,
-    access: &mut A,
+    access: &A,
     register: Register<T>,
 ) -> T {
     T::read(access, function, register)
@@ -427,7 +428,7 @@ pub fn read<T: RegisterWidth, A: ConfigurationAccess + ?Sized>(
 /// Name: ratified 2026-12-16 (UTC).
 pub fn write<T: RegisterWidth, A: ConfigurationAccess + ?Sized>(
     function: BusDeviceFunction,
-    access: &mut A,
+    access: &A,
     register: Register<T>,
     value: T,
 ) {

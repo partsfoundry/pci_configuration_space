@@ -34,7 +34,7 @@ use pci_configuration_space::{walk, BusDeviceFunction, ConfigurationAccess, Regi
 struct OneDevice;
 
 impl ConfigurationAccess for OneDevice {
-    fn read_u32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
+    fn read_u32(&self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
         let present = function == BusDeviceFunction::new(0, 1, 0).unwrap();
         match register {
             VENDOR_ID_REGISTER if present => (0x1042 << 16) | 0x1af4,
@@ -42,11 +42,11 @@ impl ConfigurationAccess for OneDevice {
             _ => 0,
         }
     }
-    fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+    fn write_u32(&self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 }
 
 // Walk segment group 0 from root bus 0, through a window that maps bus 0 alone.
-let found: Vec<_> = walk(&mut OneDevice, SegmentGroup::ZERO, 0, 1)
+let found: Vec<_> = walk(&OneDevice, SegmentGroup::ZERO, 0, 1)
     .unwrap()
     .collect();
 assert_eq!(found.len(), 1);
@@ -111,13 +111,14 @@ ran over twelve CPU-minutes without finishing, so the crate does not keep it.
   `RegisterError` for an offset computed at run time. `read` and `write` access any register
   through the method of its width. `ConfigurationAccess` requires `read_u32` and `write_u32`, and
   derives `read_u16`, `write_u16`, `read_u8` and `write_u8` from them; a host with native narrow access
-  overrides those. A derived narrow write writes the rest of the dword back as it read it. That
+  overrides those. Its methods take `&self`, so one shared window serves several readers. A derived
+  narrow write writes the rest of the dword back as it read it. That
   clears a write-one-to-clear bit that reads one, so `write_command` writes the Command register
   without touching the Status register beside it.
 - The header registers as constants of their own widths: `VENDOR_ID_REGISTER`,
   `COMMAND_REGISTER`, `CLASS_REVISION_REGISTER`, `HEADER_TYPE_REGISTER`, `BASE_ADDRESS_REGISTER_0`,
   `BUS_NUMBERS_REGISTER`, `CAPABILITIES_POINTER_REGISTER` and `INTERRUPT_PIN_REGISTER`.
-- `BusDeviceFunction`: segment group, bus, device and function, with `segment_group` and `enhanced_configuration_access_mechanism_offset`
+- `BusDeviceFunction`: the address type, a segment group, bus, device and function, with `segment_group` and `enhanced_configuration_access_mechanism_offset`
   (4 KiB per function, `bus:8 | device:5 | function:3 | offset:12`) and `requester_id`. The ECAM
   offset is inside one window, so two functions that differ only in segment group share it, and
   they share the requester identifier too. The requester
@@ -212,7 +213,7 @@ window.add_function(endpoint, 0x1af4, 0x1042);
 assert_eq!(window.read_u32(endpoint, VENDOR_ID_REGISTER) & 0xffff, 0x1af4);
 
 // The walk yields the bridge and stops at its secondary bus, 0.
-let found: Vec<_> = walk(&mut window, SegmentGroup::ZERO, 0, 2)
+let found: Vec<_> = walk(&window, SegmentGroup::ZERO, 0, 2)
     .unwrap()
     .collect();
 assert_eq!(found.len(), 1);
@@ -224,7 +225,7 @@ assert_eq!(found[0].bridge().unwrap().secondary(), 0);
 window.write_u32(bridge, BUS_NUMBERS_REGISTER, 0 | (1 << 8) | (1 << 16));
 
 // Now the walk crosses the bridge and finds the endpoint.
-let found: Vec<_> = walk(&mut window, SegmentGroup::ZERO, 0, 2)
+let found: Vec<_> = walk(&window, SegmentGroup::ZERO, 0, 2)
     .unwrap()
     .collect();
 assert_eq!(found.len(), 2);
@@ -357,6 +358,8 @@ cd fuzz && cargo +nightly fuzz run pci_configuration_space_walks -- -max_total_t
   `program_entry` can deliver on its old contents until the first write masks it, so the caller sets
   `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_FUNCTION_MASK` before programming the table and clears it only after programming every
   entry.
+- `ConfigurationAccess`'s methods take `&self`, so a caller shares one window across contexts and
+  keeps the ordering between them itself. The crate cannot prove two reads never overlap.
 
 ## How it differs from other crates
 

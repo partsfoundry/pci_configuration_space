@@ -40,10 +40,9 @@ fn capability(entries: u16, table_offset: u32) -> MessageSignaledInterruptExtend
 #[doc(alias = "table entry writes its message address, data and mask")]
 #[test]
 fn a_table_entry_is_written_with_the_address_the_data_and_a_mask() {
-    let capability =
-        message_signaled_interrupt_extended_capability(at(0, 1, 0), &mut FakeCfg::new())
-            .unwrap()
-            .expect("the fake declares MSI-X");
+    let capability = message_signaled_interrupt_extended_capability(at(0, 1, 0), &FakeCfg::new())
+        .unwrap()
+        .expect("the fake declares MSI-X");
     let register = memory_bar(0x4000_0000, 0x10000, false);
     let mut table = RecordingTable::default();
     capability

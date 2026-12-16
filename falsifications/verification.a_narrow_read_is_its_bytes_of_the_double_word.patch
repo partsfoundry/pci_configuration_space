@@ -8,15 +8,15 @@ at 0x0c pass; the Interrupt Pin byte at 0x3d then reads the Interrupt Line byte 
 Expected to fail: the harness's assertion that the byte read equals `(value >> shift) as u8`, at
 any odd offset whose two bytes differ.
 
-Region: 1 src/register.rs ConfigurationAccess::read_u8 sha256:ddbe4f00f7ad316ad255fe042dd9777424292523c667c2b6f3791dd6f327d4e9
+Region: 1 src/register.rs ConfigurationAccess::read_u8 sha256:e73b28723d801d9d5e79e9bb0aaaf796898781ab1a77dc08a8465398cd68e2ea
 
 diff --git a/src/register.rs b/src/register.rs
 --- a/src/register.rs
 +++ b/src/register.rs
-@@ -101,7 +101,7 @@
+@@ -102,7 +102,7 @@
      /// Name: ratified 2026-12-16 (UTC).
      #[doc(alias = "read8")]
-     fn read_u8(&mut self, function: BusDeviceFunction, register: Register<u8>) -> u8 {
+     fn read_u8(&self, function: BusDeviceFunction, register: Register<u8>) -> u8 {
 -        (self.read_u32(function, register.double_word()) >> register.shift()) as u8
 +        (self.read_u32(function, register.double_word()) >> ((register.offset() & 2) * 8)) as u8
      }
