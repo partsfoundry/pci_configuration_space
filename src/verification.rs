@@ -625,7 +625,7 @@ struct FourWrites {
 }
 
 impl MessageSignaledInterruptExtendedTableAccess for FourWrites {
-    fn write32(&mut self, table_offset: u32, value: u32) {
+    fn write(&mut self, table_offset: u32, value: u32) {
         assert!(self.count < 4, "more than four writes to one table entry");
         let (expected_offset, expected_value) = self.expected[self.count];
         assert!(
@@ -644,7 +644,7 @@ impl MessageSignaledInterruptExtendedTableAccess for FourWrites {
 struct PanicTable;
 
 impl MessageSignaledInterruptExtendedTableAccess for PanicTable {
-    fn write32(&mut self, _: u32, _: u32) {
+    fn write(&mut self, _: u32, _: u32) {
         panic!("a refused call wrote to the table");
     }
 }
@@ -653,7 +653,7 @@ impl MessageSignaledInterruptExtendedTableAccess for PanicTable {
 struct SinkTable;
 
 impl MessageSignaledInterruptExtendedTableAccess for SinkTable {
-    fn write32(&mut self, _: u32, _: u32) {}
+    fn write(&mut self, _: u32, _: u32) {}
 }
 
 /// The refusal the three checks must answer, in their documented order, or `Ok` for an accepted
@@ -675,7 +675,7 @@ fn expected_refusal(
         return Err(
             MessageSignaledInterruptExtendedProgrammingError::EntryOutOfRange {
                 offset: capability.capability_offset,
-                entries: capability.table_entry_count,
+                table_entry_count: capability.table_entry_count,
                 index,
             },
         );
@@ -783,7 +783,7 @@ fn programming_one_table_entry_writes_four_dwords_and_leaves_it_masked() {
 /// or `set_entry_masked` and any inputs, the answer is the refusal the three checks give in their
 /// order: I/O space first, then the index against the entries, then the entry's end against the
 /// register's size, with the variant naming the values the caller gave. On every refused input no
-/// write reaches the table, whose `write32` panics. The refused side of the fit boundary is one
+/// write reaches the table, whose `write` panics. The refused side of the fit boundary is one
 /// byte under the entry's end, and an index at or above the entry count is refused.
 #[kani::proof]
 fn a_refused_table_entry_writes_nothing() {
@@ -841,7 +841,7 @@ struct OneWrite {
 }
 
 impl MessageSignaledInterruptExtendedTableAccess for OneWrite {
-    fn write32(&mut self, table_offset: u32, value: u32) {
+    fn write(&mut self, table_offset: u32, value: u32) {
         assert!(self.count == 0, "the mask call wrote more than once");
         assert!(
             table_offset == self.expected_offset,

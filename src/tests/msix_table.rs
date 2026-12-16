@@ -7,7 +7,7 @@ struct RecordingTable {
 }
 
 impl MessageSignaledInterruptExtendedTableAccess for RecordingTable {
-    fn write32(&mut self, table_offset: u32, value: u32) {
+    fn write(&mut self, table_offset: u32, value: u32) {
         self.writes.push((table_offset, value));
     }
 }
@@ -71,7 +71,7 @@ fn an_entry_at_the_end_of_the_table_is_refused() {
             Err(
                 MessageSignaledInterruptExtendedProgrammingError::EntryOutOfRange {
                     offset: 0x70,
-                    entries: 3,
+                    table_entry_count: 3,
                     index,
                 }
             )
@@ -83,7 +83,7 @@ fn an_entry_at_the_end_of_the_table_is_refused() {
             Err(
                 MessageSignaledInterruptExtendedProgrammingError::EntryOutOfRange {
                     offset: 0x70,
-                    entries: 3,
+                    table_entry_count: 3,
                     index,
                 }
             )
@@ -253,7 +253,7 @@ fn the_entry_offset_is_sixteen_bytes_per_index() {
 fn a_programming_error_displays_the_documented_message() {
     let out_of_range = MessageSignaledInterruptExtendedProgrammingError::EntryOutOfRange {
         offset: 0x70,
-        entries: 3,
+        table_entry_count: 3,
         index: 5,
     };
     assert_eq!(

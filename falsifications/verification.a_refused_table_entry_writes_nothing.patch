@@ -6,14 +6,14 @@ register whose size holds the entry accepts the call and either entry point reac
 shorter register answers the fit refusal where `EntryOutOfRange` was due.
 
 Expected to fail: the harness's comparison of the answer against the expected refusal, or the
-panic in `PanicTable::write32` when an out-of-range index comes through either entry point.
+panic in `PanicTable::write` when an out-of-range index comes through either entry point.
 
-Region: 1 src/msix_table.rs MessageSignaledInterruptExtendedCapability::entry_base_offset sha256:1a7756980444091da2d19c1c4c27c78fb106d10108a6586a3331755b0e344925
+Region: 1 src/msix_table.rs MessageSignaledInterruptExtendedCapability::entry_base_offset sha256:318cb1e2a4971aae530e118753612bb1cb90f0407c3bbe3dfe522e282214f024
 
 diff --git a/src/msix_table.rs b/src/msix_table.rs
 --- a/src/msix_table.rs
 +++ b/src/msix_table.rs
-@@ -142,15 +142,6 @@
+@@ -156,15 +156,6 @@
                  },
              );
          }
@@ -21,7 +21,7 @@ diff --git a/src/msix_table.rs b/src/msix_table.rs
 -            return Err(
 -                MessageSignaledInterruptExtendedProgrammingError::EntryOutOfRange {
 -                    offset: self.capability_offset,
--                    entries: self.table_entry_count,
+-                    table_entry_count: self.table_entry_count,
 -                    index,
 -                },
 -            );

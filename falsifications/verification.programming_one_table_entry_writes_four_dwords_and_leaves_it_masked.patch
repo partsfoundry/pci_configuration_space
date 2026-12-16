@@ -7,20 +7,20 @@ value written to the control dword is wrong, and the entry is not masked after t
 Expected to fail: the harness's value assertion on the first write, which expects `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED`
 at offset 12 and sees `0`; the offset assertion passes because offset 12 is still first.
 
-Region: 1 src/msix_table.rs MessageSignaledInterruptExtendedCapability::program_entry sha256:6a5a7329746f64673c66b800837ba835b9b27a4343e465d0b1e01d3a713f54f3
+Region: 1 src/msix_table.rs MessageSignaledInterruptExtendedCapability::program_entry sha256:4a2834e9eb1bb798b58eabf5cf08970b4479bf8815f67df83eedb5fde53fd240
 
 diff --git a/src/msix_table.rs b/src/msix_table.rs
 --- a/src/msix_table.rs
 +++ b/src/msix_table.rs
-@@ -261,10 +261,7 @@
+@@ -276,10 +276,7 @@
          message_data: u32,
      ) -> Result<(), MessageSignaledInterruptExtendedProgrammingError> {
          let entry_offset = self.entry_base_offset(base_address_register, index)?;
--        table.write32(
+-        table.write(
 -            entry_offset + 12,
 -            MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED,
 -        );
-+        table.write32(entry_offset + 12, 0);
-         table.write32(entry_offset, message_physical_address as u32);
-         table.write32(entry_offset + 4, (message_physical_address >> 32) as u32);
-         table.write32(entry_offset + 8, message_data);
++        table.write(entry_offset + 12, 0);
+         table.write(entry_offset, message_physical_address as u32);
+         table.write(entry_offset + 4, (message_physical_address >> 32) as u32);
+         table.write(entry_offset + 8, message_data);
