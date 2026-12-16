@@ -297,6 +297,9 @@ cd fuzz && cargo +nightly fuzz run pci_configuration_space_walks -- -max_total_t
 
 ## BUGS
 
+- `ClassCode` names the class and subclass only. The programming interface byte below the
+  subclass picks the interface the function speaks, and no type here reads it: the variant keeps
+  the class and subclass, and `Function::class()` carries the whole dword.
 - `InterruptPin::swizzle` is the standard rotation across one bridge. A board with its own routing
   needs the device tree's `interrupt-map`, which this crate does not read.
 - `InterruptPin::swizzle` and `route_to_host_bridge` turn a pin by the device number on every
