@@ -8,6 +8,8 @@ the next function's page of the ECAM window.
 Expected to fail: the harness's `Ok` arm, which asserts the register ends inside the 4 KiB, at
 offset 4096 for each width.
 
+Region: 1 src/register.rs Register::try_new sha256:676a71b27f9164a0e6dc24e2d42a582e20fda1caf08c003a379bbccf8524a985
+
 diff --git a/src/register.rs b/src/register.rs
 --- a/src/register.rs
 +++ b/src/register.rs

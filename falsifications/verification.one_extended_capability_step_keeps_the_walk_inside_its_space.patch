@@ -10,6 +10,8 @@ device writes one.
 Expected to fail: the harness's `assert!(after_at == 0 || (after_at >= 0x100 ...))`, where the step reads
 a first dword whose next pointer is 0x004 and the walk is left at 0x004.
 
+Region: 1 src/extended.rs ExtendedCapabilityEntries::next sha256:a74414314bfd54bfd94bac2acebc92a4bfcfc8a495871a401029a023637a452f
+
 diff --git a/src/extended.rs b/src/extended.rs
 --- a/src/extended.rs
 +++ b/src/extended.rs

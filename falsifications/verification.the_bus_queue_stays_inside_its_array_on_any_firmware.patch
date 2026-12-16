@@ -10,10 +10,12 @@ enqueued was already seen. That is the invariant the 256 bound is derived from, 
 defect firmware that names one bus from several bridges walks `tail` past the end of a
 256-element array.
 
+Region: 1 src/lib.rs BusQueue::enqueue sha256:dd305812da5fb44fe8ffff36e0cec3ce792f89a39dc3aef6e22b5a32c2b5c43d
+
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -743,9 +743,6 @@
+@@ -745,9 +745,6 @@
      /// the whole walk.
      fn enqueue(&mut self, bus: u8) {
          let (word, bit) = (bus as usize >> 6, 1u64 << (bus & 63));

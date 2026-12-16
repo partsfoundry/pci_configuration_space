@@ -10,10 +10,12 @@ Expected to fail: the harness's `assert!(capability.table_entries >= 1 && capabi
 any device answering with bit 11 set, where the kernel would size a vector table at up to 4096
 entries against hardware that has at most 2048.
 
+Region: 1 src/lib.rs msix_capability sha256:d99539b47dbc43994f69d3f0212970998ea501d6e5b191a3d304a6a4b8696379
+
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1974,7 +1974,7 @@
+@@ -1976,7 +1976,7 @@
                  // maximum 2048-entry table reads as 0x7ff. Reading it as the count itself gives a
                  // table one short of the truth on every function, and zero entries on a function that
                  // has one, which is the shape of failure that looks like "no MSI-X here".

@@ -7,10 +7,12 @@ then routed to interrupt D and its interrupt lands on whatever shares that line.
 
 Expected to fail: the harness's `assert!(pin as u8 == value)`, on any register value above 4.
 
+Region: 1 src/lib.rs interrupt_pin sha256:ebb670035fcf7bd46003fca5b3acfc095d52cf688363bd2455f2ad90f8744153
+
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -527,7 +527,7 @@
+@@ -529,7 +529,7 @@
          2 => Ok(Some(InterruptPin::B)),
          3 => Ok(Some(InterruptPin::C)),
          4 => Ok(Some(InterruptPin::D)),

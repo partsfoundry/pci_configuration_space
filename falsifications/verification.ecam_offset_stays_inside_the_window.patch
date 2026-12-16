@@ -9,10 +9,12 @@ Expected to fail: the harness's `assert!(made.ecam_offset() + 0xfff < 0x1000_000
 above 127, where a config read leaves the 256-bus window the kernel mapped and the volatile
 accessor touches whatever is next in the address space.
 
+Region: 1 src/lib.rs BusDeviceFunction::ecam_offset sha256:a1dc5ea47ef2a9a2f207122266498bd09402cb001ae0c76f9bb05bfa90054385
+
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -189,7 +189,7 @@
+@@ -191,7 +191,7 @@
      #[doc(alias = "enhanced configuration access mechanism")]
      #[must_use]
      pub const fn ecam_offset(self) -> u32 {
