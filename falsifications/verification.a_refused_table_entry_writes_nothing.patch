@@ -13,7 +13,7 @@ Region: 1 src/msix_table.rs MsixCapability::entry_base_offset sha256:c497acc8880
 diff --git a/src/msix_table.rs b/src/msix_table.rs
 --- a/src/msix_table.rs
 +++ b/src/msix_table.rs
-@@ -124,12 +124,5 @@
+@@ -126,12 +126,5 @@
              });
          }
 -        if index >= self.table_entries {

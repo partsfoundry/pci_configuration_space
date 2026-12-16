@@ -11,7 +11,7 @@ Region: 1 src/msix_table.rs MsixCapability::set_entry_masked sha256:88d4cf1e8b21
 diff --git a/src/msix_table.rs b/src/msix_table.rs
 --- a/src/msix_table.rs
 +++ b/src/msix_table.rs
-@@ -263,6 +263,6 @@
+@@ -267,6 +267,6 @@
      ) -> Result<(), MsixProgrammingError> {
          let entry_offset = self.entry_base_offset(bar, index)?;
 -        let value = if masked { MSIX_ENTRY_MASKED } else { 0 };
