@@ -111,7 +111,7 @@ bar, an index past the table count and an entry past the bar's size each answer 
 
 ## What is proven
 
-Twenty-two Kani harnesses cover every input; [`docs/what-is-proven.md`](https://github.com/partsfoundry/pci_configuration_space/blob/main/docs/what-is-proven.md) lists what each proves and its falsification patch.
+Twenty-two Kani harnesses cover every input; [`docs/what-is-proven.md`](https://github.com/partsfoundry/pci_configuration_space/blob/main/docs/what-is-proven.md) says what they prove.
 
 ## What it decodes
 
