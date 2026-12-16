@@ -68,7 +68,9 @@ impl ConfigurationAccess for Space {
     fn read_u32(&self, bus_device_function: BusDeviceFunction, register: Register<u32>) -> u32 {
         let offset = register.offset();
         self.reads.set(self.reads.get() + 1);
-        self.buses_read.borrow_mut().insert(bus_device_function.bus());
+        self.buses_read
+            .borrow_mut()
+            .insert(bus_device_function.bus());
         match page(bus_device_function) {
             Some(page) if offset < PAGE_BYTES as u32 => {
                 self.double_word(page * PAGE_BYTES + (offset as usize & !3))
@@ -84,9 +86,7 @@ impl ConfigurationAccess for Space {
         value: u32,
     ) {
         let offset = register.offset();
-        self.writes
-            .borrow_mut()
-            .push((bus_device_function, offset));
+        self.writes.borrow_mut().push((bus_device_function, offset));
         let Some(page) = page(bus_device_function) else {
             return;
         };
@@ -133,7 +133,11 @@ fuzz_target!(|data: &[u8]| {
         );
     }
     assert!(
-        space.buses_read.borrow().iter().all(|&bus| u16::from(bus) < ceiling),
+        space
+            .buses_read
+            .borrow()
+            .iter()
+            .all(|&bus| u16::from(bus) < ceiling),
         "the walk read a bus at or above the ceiling"
     );
 
