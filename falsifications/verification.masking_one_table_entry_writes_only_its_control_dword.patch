@@ -1,21 +1,22 @@
 Falsifies `pci_configuration_space::verification.masking_one_table_entry_writes_only_its_control_dword`.
 
-The defect: `set_entry_masked` writes `MSIX_ENTRY_MASKED` for both values of `masked`, so an unmask
+The defect: `set_entry_masked` writes `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED` for both values of `masked`, so an unmask
 call writes one into the control dword where zero is required.
 
 Expected to fail: the harness's value assertion on the unmask arm of the accepted case, which
-expects zero and sees `MSIX_ENTRY_MASKED`.
+expects zero and sees `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED`.
 
-Region: 1 src/msix_table.rs MsixCapability::set_entry_masked sha256:88d4cf1e8b21e32976d2c31f039c0dceaf06f8978af3df005b8b6568083d6aff
+Region: 1 src/msix_table.rs MessageSignaledInterruptExtendedCapability::set_entry_masked sha256:0529a82fa9e8f72e5f83164f857a135c5cb840bdef061dc8921fa849f9c24f80
 
 diff --git a/src/msix_table.rs b/src/msix_table.rs
 --- a/src/msix_table.rs
 +++ b/src/msix_table.rs
-@@ -267,6 +267,6 @@
-     ) -> Result<(), MsixProgrammingError> {
-         let entry_offset = self.entry_base_offset(bar, index)?;
--        let value = if masked { MSIX_ENTRY_MASKED } else { 0 };
-+        let value = if masked { MSIX_ENTRY_MASKED } else { MSIX_ENTRY_MASKED };
+@@ -284,7 +284,7 @@
+         let value = if masked {
+             MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED
+         } else {
+-            0
++            MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED
+         };
          table.write32(entry_offset + 12, value);
          Ok(())
-     }

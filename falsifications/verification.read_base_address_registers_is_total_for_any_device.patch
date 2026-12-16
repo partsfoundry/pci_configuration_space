@@ -8,10 +8,12 @@ Expected to fail: the harness's `assert!(bar.base_physical_address.checked_add(b
 BAR whose assigned base is within its size of `u64::MAX`, which is exactly the arbitrary-response
 regime this harness quantifies over and nothing a fixture supplies.
 
+Region: 1 src/lib.rs probe_bar sha256:d31f50e06f47060f85c151ecd37b5ee6122f34a468239d450070e25e431691c6
+
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1619,10 +1619,7 @@
+@@ -1621,10 +1621,7 @@
          return (Ok(BaseAddressRegisterSlot::Unimplemented), is_64_bit);
      }
      let sized = match size_from_mask(mask, decode_bits) {

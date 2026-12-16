@@ -1,28 +1,31 @@
 Falsifies `pci_configuration_space::verification::a_refused_table_entry_writes_nothing`.
 
-The defect: the `index >= self.table_entries` comparison is removed from
-`MsixCapability::entry_base_offset`. An out-of-range index falls through to the fit check, so a
+The defect: the `index >= self.table_entry_count` comparison is removed from
+`MessageSignaledInterruptExtendedCapability::entry_base_offset`. An out-of-range index falls through to the fit check, so a
 register whose size holds the entry accepts the call and either entry point reaches the table, and a
 shorter register answers the fit refusal where `EntryOutOfRange` was due.
 
 Expected to fail: the harness's comparison of the answer against the expected refusal, or the
 panic in `PanicTable::write32` when an out-of-range index comes through either entry point.
 
-Region: 1 src/msix_table.rs MsixCapability::entry_base_offset sha256:c497acc88805d658a9b0e93a69421406579d26f0d9296f1a5a56bc52003fb3fb
+Region: 1 src/msix_table.rs MessageSignaledInterruptExtendedCapability::entry_base_offset sha256:602112340f7a77376adef68bde635c42ec9c22b57cc94a6897d5145dcb3b73bf
 
 diff --git a/src/msix_table.rs b/src/msix_table.rs
 --- a/src/msix_table.rs
 +++ b/src/msix_table.rs
-@@ -126,12 +126,5 @@
-             });
+@@ -134,15 +134,6 @@
+                 },
+             );
          }
--        if index >= self.table_entries {
--            return Err(MsixProgrammingError::EntryOutOfRange {
--                offset: self.capability_offset,
--                entries: self.table_entries,
--                index,
--            });
+-        if index >= self.table_entry_count {
+-            return Err(
+-                MessageSignaledInterruptExtendedProgrammingError::EntryOutOfRange {
+-                    offset: self.capability_offset,
+-                    entries: self.table_entry_count,
+-                    index,
+-                },
+-            );
 -        }
-         let bar_offset_bytes =
-             u64::from(self.table_offset) + u64::from(index) * MSIX_ENTRY_BYTES + MSIX_ENTRY_BYTES;
-         if bar_offset_bytes > bar.size_bytes() {
+         let bar_offset_bytes = u64::from(self.table_offset)
+             + u64::from(index) * MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES
+             + MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES;
