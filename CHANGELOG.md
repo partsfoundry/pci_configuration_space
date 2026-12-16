@@ -33,7 +33,7 @@ sentence beside it.
   carries whatever interior mutability its writes need. The crate's own
   `SimulatedConfigurationSpace` holds its pages in a `RefCell`, and its tests, proofs and fuzz
   targets hold their state in `Cell` and `RefCell`. Every call site changes `&mut access` to
-  `&access`. In the nife consumer tree, the implementations at
+  `&access`. In the `nifeos/nife` consumer tree, the implementations at
   `kernel/src/drivers/jh7110_pci_express.rs` and
   `crates/driver_process_contract/src/virtual_io.rs` (`ReadOnly<F>`) make the same change.
 - The base address register family spells `bar` out. `bar` is met only by a driver author, and a
