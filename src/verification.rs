@@ -160,7 +160,7 @@ fn the_swizzle_is_a_rotation_of_the_four_pins() {
     assert!(InterruptPin::A.swizzle(function) as u8 == function.device() % 4 + 1);
 }
 
-/// The proof harness read_base_address_registers_is_total_for_any_device (`read_base_address_registers_is_total_for_any_device`, PCI Local Bus Specification 3.0, section 6.2.5.1).
+/// The proof harness `read_base_address_registers_is_total_for_any_device` (`read_base_address_registers_is_total_for_any_device`, PCI Local Bus Specification 3.0, section 6.2.5.1).
 ///
 /// Falsification: replayable `falsifications/verification.read_base_address_registers_is_total_for_any_device.patch`
 /// **`read_base_address_registers` is total for any device responses, yields at most six slots, and every BAR
@@ -253,7 +253,7 @@ fn one_slot_reads_as_the_iterator_reads_it() {
     }
 }
 
-/// The proof harness a_base_address_register_size_is_where_the_writable_bits_begin (`a_base_address_register_size_is_where_the_writable_bits_begin`, PCI Local Bus Specification 3.0, section 6.2.5.1).
+/// The proof harness `a_base_address_register_size_is_where_the_writable_bits_begin` (`a_base_address_register_size_is_where_the_writable_bits_begin`, PCI Local Bus Specification 3.0, section 6.2.5.1).
 ///
 /// Falsification: replayable `falsifications/verification.a_base_address_register_size_is_where_the_writable_bits_begin.patch`
 /// **A BAR size is the boundary between the bits a device ignores and the bits it decodes.**
@@ -347,7 +347,7 @@ fn the_message_signaled_interrupt_extended_walk_terminates_and_bounds_its_table_
     }
 }
 
-/// The proof harness a_decoded_message_signaled_interrupt_extended_capability_names_one_of_the_six_base_address_registers (`a_decoded_message_signaled_interrupt_extended_capability_names_one_of_the_six_base_address_registers`, PCI Local Bus Specification 3.0, section 6.8.2.1).
+/// The proof harness `a_decoded_message_signaled_interrupt_extended_capability_names_one_of_the_six_base_address_registers` (`a_decoded_message_signaled_interrupt_extended_capability_names_one_of_the_six_base_address_registers`, PCI Local Bus Specification 3.0, section 6.8.2.1).
 ///
 /// Falsification: replayable `falsifications/verification.a_decoded_message_signaled_interrupt_extended_capability_names_one_of_the_six_base_address_registers.patch`
 /// **An MSI-X capability the walk returns names two of the six base address registers.** The
