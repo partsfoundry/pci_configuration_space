@@ -8,9 +8,9 @@
 [![minimum Rust version](https://img.shields.io/badge/rust-1.88%2B-blue.svg)](https://github.com/partsfoundry/pci_configuration_space/blob/main/Cargo.toml)
 
 Decoding for Peripheral Component Interconnect (PCI) and PCI Express configuration space. The crate addresses a function by its segment group, bus,
-device and function, in the enhanced configuration access mechanism (ECAM) window of that segment group. It decodes configuration space and defines the trait through which a caller writes a Message Signaled Interrupts (MSI) extended (MSI-X) table entry. The memory-mapped input and output stay in the caller's implementation. It walks a machine's buses for functions (following PCI-to-PCI
+device and function, in the enhanced configuration access mechanism (ECAM) window. It defines the trait through which a caller writes a Message Signaled Interrupts (MSI) extended (MSI-X) table entry. The memory-mapped input and output stay in the caller's implementation. It walks a machine's buses for functions (following PCI-to-PCI
 bridges), sizes a function's base address registers (BAR), and decodes its capability lists. Those
-lists hold Message Signaled Interrupts (MSI), MSI-X and, through `capability_entries`, any other capability. The
+lists hold MSI, MSI-X and other capabilities through `capability_entries`. The
 crate reads and writes through the `ConfigurationAccess` trait, whose two required methods read
 and write one dword of a function, so a kernel implements it over volatile accessors into the
 mapped window and a test over an array. Every register is a `Register<T>`, whose type carries its
@@ -18,7 +18,7 @@ width (`u8`, `u16` or `u32`). A dword read of a byte register does not compile, 
 always sits aligned inside the function's 4 KiB. `no_std`, no dependencies, no allocation,
 `forbid(unsafe_code)`.
 
-Treat a device as untrusted input. Every function here is total: a device that answers every read with
+Treat a device as untrusted input. Every function is total: a device that answers every read with
 arbitrary bytes leaves the caller with a bounded, well-formed answer, `None` or an error that names
 the cause. A capability list
 is a linked list the device supplies, so each walk stops after 64 entries; the bus walk visits
@@ -165,7 +165,7 @@ Twenty-two Kani harnesses cover every input; [`docs/what-is-proven.md`](https://
   answers the pin and the slot at the host bridge. The board's map from those two to an
   interrupt number stays with the caller.
 - `read_base_address_register` and `read_base_address_registers`: the memory and I/O base address registers of a header, one slot or
-  an iterator over every slot, sized by the write-all-ones probe and restored afterwards. Each slot
+  an iterator over every slot, sized by the write-all-ones probe and restored afterwards, never assigned. Each slot
   answers a sized `BaseAddressRegister`, the upper half of the 64-bit BAR before it, or an unimplemented register.
   A register whose writable bits are not contiguous, whose base plus size overflows, or whose
   64-bit upper half would fall outside the header yields a `BaseAddressRegisterError` rather than a size.
@@ -185,21 +185,19 @@ Twenty-two Kani harnesses cover every input; [`docs/what-is-proven.md`](https://
   order and answers `MessageSignaledInterruptExtendedProgrammingError` for an I/O-space register, an index past the table
   count or an entry past the register's size, before any write.
 
-## Before a walk: the bus numbers are the platform's
+## Before a walk or a relocation: the bus numbers and base addresses are the platform's
 
-The crate reads bus numbers and never assigns them. Firmware assigns the bus numbers in a
-bridge's header, and `walk` takes the root bus from the caller and each secondary bus number from
-the bridge it reads. On a machine whose firmware configured its bridges, call `walk` with the root
-bus and the exclusive ceiling of the window and the walk follows the topology. On a bare window
-the caller supplies the numbers first, through its own `ConfigurationAccess` and a write to
-`BUS_NUMBERS_REGISTER` at each bridge, in the order the PCI firmware specification gives. The
-crate offers no assignment pass.
+The crate reads bus numbers and never assigns them. Firmware assigns bus numbers in each bridge's
+header; `walk` takes the root bus from the caller and each secondary bus number from the bridge it
+reads. On a machine whose firmware configured its bridges, call `walk` with the root bus and the
+window's exclusive ceiling; it follows the topology. On a bare window the caller first writes
+`BUS_NUMBERS_REGISTER` at each bridge through its `ConfigurationAccess`, in the PCI firmware
+specification's order.
 
-When a walk meets a bridge whose secondary bus number is not above the bridge's own bus, it yields
-the bridge as a function and does not enter it. A bridge that nothing configured reads a secondary
-bus number of 0, which is never above its primary bus, so the walk over a bare window yields the
-bridge alone and nothing behind it. That empty result is the window's state, not a fault in the
-crate. The same walk finds the endpoint once the caller or firmware assigns the numbers.
+A walk meeting a bridge whose secondary bus is not above its own yields the bridge as a function
+without entering it. An unconfigured bridge reads secondary bus 0, never above its primary bus, so
+a bare window yields the bridge alone and nothing behind it; that is the window's state, not a
+fault. The walk finds the endpoint once the caller or firmware assigns the numbers.
 
 ```rust
 # #[cfg(feature = "simulator")]
@@ -241,6 +239,14 @@ assert_eq!(found.len(), 2);
 assert!(found.iter().any(|f| f.bus_device_function() == endpoint));
 # }
 ```
+
+The crate sizes base address registers with the all-ones probe and restores the original value;
+it never programs or assigns a base address. A caller relocating a window on a machine whose
+firmware prepared nothing writes the assignment itself, owning a free, properly aligned range
+inside every bridge window in front of the function. A separate allocator crate, filed as
+[partsfoundry/pci_configuration_space#61](https://github.com/partsfoundry/pci_configuration_space/issues/61),
+will own PCI bus resource allocation (windows, bus numbers and bridge windows); this crate is its
+register layer.
 
 ## Building, testing and proving
 
