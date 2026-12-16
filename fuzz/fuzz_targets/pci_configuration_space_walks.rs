@@ -20,6 +20,7 @@
 
 #![no_main]
 
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 
 use libfuzzer_sys::fuzz_target;
@@ -51,23 +52,25 @@ fn page(bus_device_function: BusDeviceFunction) -> Option<usize> {
 
 /// A configuration space over the input's bytes, with a record of every read and write.
 struct Space {
-    bytes: Vec<u8>,
-    reads: usize,
-    buses_read: HashSet<u8>,
-    writes: Vec<(BusDeviceFunction, u32)>,
+    bytes: RefCell<Vec<u8>>,
+    reads: Cell<usize>,
+    buses_read: RefCell<HashSet<u8>>,
+    writes: RefCell<Vec<(BusDeviceFunction, u32)>>,
 }
 
 impl Space {
     fn double_word(&self, at: usize) -> u32 {
-        u32::from_le_bytes(self.bytes[at..at + 4].try_into().unwrap())
+        u32::from_le_bytes(self.bytes.borrow()[at..at + 4].try_into().unwrap())
     }
 }
 
 impl ConfigurationAccess for Space {
-    fn read_u32(&mut self, bus_device_function: BusDeviceFunction, register: Register<u32>) -> u32 {
+    fn read_u32(&self, bus_device_function: BusDeviceFunction, register: Register<u32>) -> u32 {
         let offset = register.offset();
-        self.reads += 1;
-        self.buses_read.insert(bus_device_function.bus());
+        self.reads.set(self.reads.get() + 1);
+        self.buses_read
+            .borrow_mut()
+            .insert(bus_device_function.bus());
         match page(bus_device_function) {
             Some(page) if offset < PAGE_BYTES as u32 => {
                 self.double_word(page * PAGE_BYTES + (offset as usize & !3))
@@ -77,13 +80,13 @@ impl ConfigurationAccess for Space {
     }
 
     fn write_u32(
-        &mut self,
+        &self,
         bus_device_function: BusDeviceFunction,
         register: Register<u32>,
         value: u32,
     ) {
         let offset = register.offset();
-        self.writes.push((bus_device_function, offset));
+        self.writes.borrow_mut().push((bus_device_function, offset));
         let Some(page) = page(bus_device_function) else {
             return;
         };
@@ -98,7 +101,7 @@ impl ConfigurationAccess for Space {
             // The Status half clears a bit where a one is written, and keeps it where a zero is.
             stored = (stored & 0xffff) | (old & !(value & writable) & 0xffff_0000);
         }
-        self.bytes[at..at + 4].copy_from_slice(&stored.to_le_bytes());
+        self.bytes.borrow_mut()[at..at + 4].copy_from_slice(&stored.to_le_bytes());
     }
 }
 
@@ -110,14 +113,14 @@ fuzz_target!(|data: &[u8]| {
     let mut bytes = vec![0u8; PAGES * PAGE_BYTES];
     let length = data.len().min(bytes.len());
     bytes[..length].copy_from_slice(&data[..length]);
-    let mut space = Space {
-        bytes,
-        reads: 0,
-        buses_read: HashSet::new(),
-        writes: Vec::new(),
+    let space = Space {
+        bytes: RefCell::new(bytes),
+        reads: Cell::new(0),
+        buses_read: RefCell::new(HashSet::new()),
+        writes: RefCell::new(Vec::new()),
     };
 
-    let found: Vec<_> = walk(&mut space, SegmentGroup::ZERO, 0, ceiling)
+    let found: Vec<_> = walk(&space, SegmentGroup::ZERO, 0, ceiling)
         .unwrap()
         .collect();
     let mut seen = HashSet::new();
@@ -130,29 +133,33 @@ fuzz_target!(|data: &[u8]| {
         );
     }
     assert!(
-        space.buses_read.iter().all(|&bus| u16::from(bus) < ceiling),
+        space
+            .buses_read
+            .borrow()
+            .iter()
+            .all(|&bus| u16::from(bus) < ceiling),
         "the walk read a bus at or above the ceiling"
     );
 
     for function in found {
         let bus_device_function = function.bus_device_function();
-        let before = space.bytes.clone();
-        space.writes.clear();
-        let slots: Vec<_> = read_base_address_registers(bus_device_function, &mut space)
+        let before = space.bytes.borrow().clone();
+        space.writes.borrow_mut().clear();
+        let slots: Vec<_> = read_base_address_registers(bus_device_function, &space)
             .unwrap()
             .collect();
         assert!(slots.len() <= 6);
         for (slot, answer) in slots.iter().enumerate() {
             assert_eq!(
-                read_base_address_register(bus_device_function, &mut space, slot),
+                read_base_address_register(bus_device_function, &space, slot),
                 *answer
             );
         }
         assert!(matches!(
-            read_base_address_register(bus_device_function, &mut space, slots.len()),
+            read_base_address_register(bus_device_function, &space, slots.len()),
             Err(BaseAddressRegisterError::SlotOutOfRange { slot, .. }) if slot == slots.len()
         ));
-        for (b, o) in &space.writes {
+        for (b, o) in space.writes.borrow().iter() {
             assert_eq!(*b, bus_device_function);
             assert!(
                 *o == COMMAND_REGISTER.offset()
@@ -162,7 +169,7 @@ fuzz_target!(|data: &[u8]| {
             );
         }
         assert!(
-            space.bytes == before,
+            *space.bytes.borrow() == before,
             "read_base_address_registers or read_base_address_register left a BAR changed"
         );
         for answer in &slots {
@@ -185,19 +192,19 @@ fuzz_target!(|data: &[u8]| {
             );
         }
 
-        space.reads = 0;
-        let capabilities = capability_entries(bus_device_function, &mut space)
+        space.reads.set(0);
+        let capabilities = capability_entries(bus_device_function, &space)
             .unwrap()
             .count();
         assert!(capabilities <= 64);
         if let Some(capability) =
-            message_signaled_interrupt_capability(bus_device_function, &mut space).unwrap()
+            message_signaled_interrupt_capability(bus_device_function, &space).unwrap()
         {
             let offset = capability.capability_offset();
             assert!(offset != 0 && offset % 4 == 0 && offset < PAGE_BYTES as u32);
         }
         if let Ok(Some(capability)) =
-            message_signaled_interrupt_extended_capability(bus_device_function, &mut space)
+            message_signaled_interrupt_extended_capability(bus_device_function, &space)
         {
             let offset = capability.capability_offset();
             assert!(offset != 0 && offset % 4 == 0 && offset < PAGE_BYTES as u32);
@@ -209,6 +216,6 @@ fuzz_target!(|data: &[u8]| {
         }
         // Each walk reads the status and the pointer, then at most 64 entries of at most five
         // dwords each.
-        assert!(space.reads <= 3 * (2 + 64 * 5));
+        assert!(space.reads.get() <= 3 * (2 + 64 * 5));
     }
 });

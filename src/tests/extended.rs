@@ -7,7 +7,7 @@ use super::*;
 fn express_function(
     express: bool,
     extended: impl Fn(u32) -> u32,
-) -> Reads<impl FnMut(BusDeviceFunction, u32) -> u32> {
+) -> Reads<impl Fn(BusDeviceFunction, u32) -> u32> {
     Reads(move |_, offset| match offset {
         0x04 => 1 << (16 + 4),
         0x34 => 0x40,
@@ -23,17 +23,16 @@ fn express_function(
 /// something yields nothing.
 #[test]
 fn the_extended_list_needs_the_pci_express_capability() {
-    let mut conventional = express_function(false, |_| 0x0001_0001);
+    let conventional = express_function(false, |_| 0x0001_0001);
     assert_eq!(
-        extended_capability_entries(at(0, 1, 0), &mut conventional)
+        extended_capability_entries(at(0, 1, 0), &conventional)
             .unwrap()
             .count(),
         0
     );
-    let mut express =
-        express_function(true, |offset| if offset == 0x100 { 0x0001_0001 } else { 0 });
+    let express = express_function(true, |offset| if offset == 0x100 { 0x0001_0001 } else { 0 });
     assert_eq!(
-        extended_capability_entries(at(0, 1, 0), &mut express)
+        extended_capability_entries(at(0, 1, 0), &express)
             .unwrap()
             .count(),
         1
@@ -43,13 +42,13 @@ fn the_extended_list_needs_the_pci_express_capability() {
 /// **Each entry reports its offset, identifier and version**, in list order.
 #[test]
 fn the_extended_list_reports_each_entry_in_order() {
-    let mut device = express_function(true, |offset| match offset {
+    let device = express_function(true, |offset| match offset {
         0x100 => 0x1502_0001,
         0x150 => 0x3003_000b,
         0x300 => 0x0001_0003,
         _ => 0,
     });
-    let entries: Vec<_> = extended_capability_entries(at(0, 1, 0), &mut device)
+    let entries: Vec<_> = extended_capability_entries(at(0, 1, 0), &device)
         .unwrap()
         .map(|entry| (entry.offset(), entry.id(), entry.version()))
         .collect();
@@ -60,9 +59,9 @@ fn the_extended_list_reports_each_entry_in_order() {
 #[test]
 fn an_empty_extended_list_reads_as_zero_or_all_ones() {
     for empty in [0, u32::MAX] {
-        let mut device = express_function(true, move |_| empty);
+        let device = express_function(true, move |_| empty);
         assert_eq!(
-            extended_capability_entries(at(0, 1, 0), &mut device)
+            extended_capability_entries(at(0, 1, 0), &device)
                 .unwrap()
                 .count(),
             0
@@ -74,17 +73,16 @@ fn an_empty_extended_list_reads_as_zero_or_all_ones() {
 /// a list that points at itself ends after 480 entries.
 #[test]
 fn an_extended_list_that_points_backward_or_in_a_cycle_ends() {
-    let mut backward =
-        express_function(true, |offset| if offset == 0x100 { 0x0800_0001 } else { 0 });
+    let backward = express_function(true, |offset| if offset == 0x100 { 0x0800_0001 } else { 0 });
     assert_eq!(
-        extended_capability_entries(at(0, 1, 0), &mut backward)
+        extended_capability_entries(at(0, 1, 0), &backward)
             .unwrap()
             .count(),
         1
     );
-    let mut cycle = express_function(true, |_| 0x1000_0001);
+    let cycle = express_function(true, |_| 0x1000_0001);
     assert_eq!(
-        extended_capability_entries(at(0, 1, 0), &mut cycle)
+        extended_capability_entries(at(0, 1, 0), &cycle)
             .unwrap()
             .count(),
         480
@@ -94,8 +92,8 @@ fn an_extended_list_that_points_backward_or_in_a_cycle_ends() {
 /// **A register inside an extended entry is aligned and inside the 4 KiB**, or refused.
 #[test]
 fn an_extended_entry_makes_registers_from_its_own_offset() {
-    let mut device = express_function(true, |offset| if offset == 0x100 { 0x0001_0001 } else { 0 });
-    let entry = extended_capability_entries(at(0, 1, 0), &mut device)
+    let device = express_function(true, |offset| if offset == 0x100 { 0x0001_0001 } else { 0 });
+    let entry = extended_capability_entries(at(0, 1, 0), &device)
         .unwrap()
         .next()
         .unwrap();
@@ -108,12 +106,12 @@ fn an_extended_entry_makes_registers_from_its_own_offset() {
 /// fewer after, none once the list ends.
 #[test]
 fn the_extended_iterator_reports_its_size_bounds_and_its_header() {
-    let mut device = express_function(true, |offset| match offset {
+    let device = express_function(true, |offset| match offset {
         0x100 => 0x1500_0001,
         0x150 => 0x0001_000b,
         _ => 0,
     });
-    let mut entries = extended_capability_entries(at(0, 1, 0), &mut device).unwrap();
+    let mut entries = extended_capability_entries(at(0, 1, 0), &device).unwrap();
     assert_eq!(entries.size_hint(), (0, Some(480)));
     assert!(format!("{entries:?}").contains("ExtendedCapabilityEntries"));
     let first = entries.next().unwrap();

@@ -1,6 +1,7 @@
 //! A simulated configuration space, for a program that drives this crate to test against.
 
 use std::collections::BTreeMap;
+use std::sync::Mutex;
 use std::{vec, vec::Vec};
 
 use crate::{
@@ -79,7 +80,7 @@ impl Page {
 /// let function = BusDeviceFunction::new(0, 1, 0).unwrap();
 /// space.add_function(function, 0x1af4, 0x1042);
 ///
-/// let found: Vec<_> = walk(&mut space, SegmentGroup::ZERO, 0, 256)
+/// let found: Vec<_> = walk(&space, SegmentGroup::ZERO, 0, 256)
 ///     .unwrap()
 ///     .collect();
 /// assert_eq!(found.len(), 1);
@@ -87,7 +88,7 @@ impl Page {
 /// Name: ratified 2026-12-16 (UTC).
 #[derive(Default)]
 pub struct SimulatedConfigurationSpace {
-    pages: BTreeMap<BusDeviceFunction, Page>,
+    pages: Mutex<BTreeMap<BusDeviceFunction, Page>>,
     /// The segment group this space is a window into, which the walks compare an address with.
     segment_group: SegmentGroup,
 }
@@ -111,7 +112,11 @@ impl SimulatedConfigurationSpace {
     }
 
     fn page(&mut self, function: BusDeviceFunction) -> &mut Page {
-        self.pages.entry(function).or_insert_with(Page::new)
+        self.pages
+            .get_mut()
+            .unwrap()
+            .entry(function)
+            .or_insert_with(Page::new)
     }
 
     /// **Add an endpoint**: header type 0, the vendor and device identifiers read-only, and the
@@ -134,7 +139,7 @@ impl SimulatedConfigurationSpace {
             0,
             COMMAND_WRITABLE_MASK,
         );
-        self.pages.insert(function, page);
+        self.pages.get_mut().unwrap().insert(function, page);
         self
     }
 
@@ -329,15 +334,17 @@ impl ConfigurationAccess for SimulatedConfigurationSpace {
         self.segment_group
     }
 
-    fn read_u32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
-        match self.pages.get(&function) {
+    fn read_u32(&self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
+        let pages = self.pages.lock().unwrap();
+        match pages.get(&function) {
             Some(page) => page.value[register.offset() as usize / 4],
             None => u32::MAX,
         }
     }
 
-    fn write_u32(&mut self, function: BusDeviceFunction, register: Register<u32>, value: u32) {
-        if let Some(page) = self.pages.get_mut(&function) {
+    fn write_u32(&self, function: BusDeviceFunction, register: Register<u32>, value: u32) {
+        let mut pages = self.pages.lock().unwrap();
+        if let Some(page) = pages.get_mut(&function) {
             let index = register.offset() as usize / 4;
             let mask = page.writable[index];
             page.value[index] = (page.value[index] & !mask) | (value & mask);
@@ -347,8 +354,9 @@ impl ConfigurationAccess for SimulatedConfigurationSpace {
 
 impl core::fmt::Debug for SimulatedConfigurationSpace {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let pages = self.pages.lock().unwrap();
         f.debug_struct("SimulatedConfigurationSpace")
-            .field("functions", &self.pages.keys().collect::<Vec<_>>())
+            .field("functions", &pages.keys().collect::<Vec<_>>())
             .finish()
     }
 }

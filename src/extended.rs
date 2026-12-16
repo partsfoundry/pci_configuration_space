@@ -104,7 +104,7 @@ impl ExtendedCapabilityEntry {
 /// // A PCI Express function: 0x10 in the list at 0x40, and 0x0001 then 0x000b in the extended one.
 /// struct Function;
 /// impl ConfigurationAccess for Function {
-///     fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+///     fn read_u32(&self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
 ///         match register.offset() {
 ///             0x04 => 1 << (16 + 4), // status: a capability list exists
 ///             0x34 => 0x40,
@@ -114,10 +114,10 @@ impl ExtendedCapabilityEntry {
 ///             _ => 0,
 ///         }
 ///     }
-///     fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+///     fn write_u32(&self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 /// }
-/// let mut access = Function; let function = BusDeviceFunction::new(0, 2, 0).unwrap();
-/// let ids: Vec<u16> = extended_capability_entries(function, &mut access)
+/// let access = Function; let function = BusDeviceFunction::new(0, 2, 0).unwrap();
+/// let ids: Vec<u16> = extended_capability_entries(function, &access)
 ///     .unwrap()
 ///     .map(|entry| entry.id())
 ///     .collect();
@@ -127,7 +127,7 @@ impl ExtendedCapabilityEntry {
 #[must_use = "the iterator reads nothing until it is iterated"]
 pub fn extended_capability_entries<A: ConfigurationAccess + ?Sized>(
     bus_device_function: BusDeviceFunction,
-    access: &mut A,
+    access: &A,
 ) -> Result<ExtendedCapabilityEntries<'_, A>, SegmentGroupError> {
     crate::ensure_served(bus_device_function.segment_group(), access)?;
     Ok(ExtendedCapabilityEntries {
@@ -145,7 +145,7 @@ pub fn extended_capability_entries<A: ConfigurationAccess + ?Sized>(
 #[cfg(kani)]
 pub(crate) fn walk_in_state<A: ConfigurationAccess + ?Sized>(
     bus_device_function: BusDeviceFunction,
-    access: &mut A,
+    access: &A,
     at: u32,
     hops: usize,
 ) -> ExtendedCapabilityEntries<'_, A> {
@@ -168,7 +168,7 @@ impl<A: ConfigurationAccess + ?Sized> ExtendedCapabilityEntries<'_, A> {
 /// lives.
 /// Name: ratified 2026-12-16 (UTC).
 pub struct ExtendedCapabilityEntries<'a, A: ConfigurationAccess + ?Sized> {
-    access: &'a mut A,
+    access: &'a A,
     bus_device_function: BusDeviceFunction,
     /// The next entry's offset; `None` before the first step, `Some(0)` once the walk has ended.
     at: Option<u32>,

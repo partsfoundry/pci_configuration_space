@@ -41,13 +41,8 @@ fn at(bus: u8, device: u8, function: u8) -> BusDeviceFunction {
 
 #[test]
 fn an_empty_space_has_no_function() {
-    let mut space = SimulatedConfigurationSpace::new();
-    assert_eq!(
-        walk(&mut space, SegmentGroup::ZERO, 0, 256)
-            .unwrap()
-            .count(),
-        0
-    );
+    let space = SimulatedConfigurationSpace::new();
+    assert_eq!(walk(&space, SegmentGroup::ZERO, 0, 256).unwrap().count(), 0);
 }
 
 #[test]
@@ -56,7 +51,7 @@ fn a_bridge_leads_the_walk_to_the_bus_behind_it() {
     space
         .add_bridge(at(0, 1, 0), 0x1b36, 0x000c, 0, 1, 1)
         .add_function(at(1, 0, 0), 0x1af4, 0x1042);
-    let found: Vec<_> = walk(&mut space, SegmentGroup::ZERO, 0, 256)
+    let found: Vec<_> = walk(&space, SegmentGroup::ZERO, 0, 256)
         .unwrap()
         .map(|f| f.bus_device_function())
         .collect();
@@ -71,7 +66,7 @@ fn a_memory_register_sizes_as_added() {
         .add_function(function, 0x1af4, 0x1042)
         .add_memory_base_address_register_32(function, 0, 0x4000_0000, 0x1000)
         .add_memory_base_address_register_64(function, 2, 0x1_c000_0000, 0x2_0000);
-    let slots: Vec<_> = read_base_address_registers(function, &mut space)
+    let slots: Vec<_> = read_base_address_registers(function, &space)
         .unwrap()
         .map(Result::unwrap)
         .collect();
@@ -101,12 +96,12 @@ fn capabilities_link_in_the_order_they_were_added() {
     let express = space.add_capability(function, 0x10, &[0; 6]);
     let error_reporting = space.add_extended_capability(function, 0x0001, 2, &[0; 4]);
     let vendor = space.add_extended_capability(function, 0x000b, 1, &[]);
-    let ids: Vec<_> = capability_entries(function, &mut space)
+    let ids: Vec<_> = capability_entries(function, &space)
         .unwrap()
         .map(|e| (e.offset(), e.id()))
         .collect();
     assert_eq!(ids, [(first, 0x01), (express, 0x10)]);
-    let extended: Vec<_> = extended_capability_entries(function, &mut space)
+    let extended: Vec<_> = extended_capability_entries(function, &space)
         .unwrap()
         .map(|e| (e.offset(), e.id(), e.version()))
         .collect();
@@ -127,7 +122,7 @@ fn a_write_changes_only_the_writable_bits() {
 }
 
 fn double_word(
-    space: &mut SimulatedConfigurationSpace,
+    space: &SimulatedConfigurationSpace,
     function: BusDeviceFunction,
     offset: u32,
 ) -> u32 {
@@ -139,9 +134,9 @@ fn an_endpoint_reads_its_ids_and_writes_only_the_command_bits() {
     let mut space = SimulatedConfigurationSpace::new();
     let function = at(0, 1, 0);
     space.add_function(function, 0x1af4, 0x1042);
-    assert_eq!(double_word(&mut space, function, 0x00), 0x1042_1af4);
+    assert_eq!(double_word(&space, function, 0x00), 0x1042_1af4);
     space.write_u32(function, Register::new(0x04), u32::MAX);
-    assert_eq!(double_word(&mut space, function, 0x04), 0x0000_07ff);
+    assert_eq!(double_word(&space, function, 0x04), 0x0000_07ff);
 }
 
 #[test]
@@ -149,11 +144,11 @@ fn a_bridge_reads_its_bus_numbers_and_header_type() {
     let mut space = SimulatedConfigurationSpace::new();
     let function = at(0, 1, 0);
     space.add_bridge(function, 0x1b36, 0x000c, 1, 2, 3);
-    assert_eq!(double_word(&mut space, function, 0x00), 0x000c_1b36);
-    assert_eq!(double_word(&mut space, function, 0x18), 0x0003_0201);
-    assert_eq!(double_word(&mut space, function, 0x0c), 0x0001_0000);
+    assert_eq!(double_word(&space, function, 0x00), 0x000c_1b36);
+    assert_eq!(double_word(&space, function, 0x18), 0x0003_0201);
+    assert_eq!(double_word(&space, function, 0x0c), 0x0001_0000);
     space.write_u32(function, Register::new(0x18), u32::MAX);
-    assert_eq!(double_word(&mut space, function, 0x18), 0x00ff_ffff);
+    assert_eq!(double_word(&space, function, 0x18), 0x00ff_ffff);
 }
 
 #[test]
@@ -162,7 +157,7 @@ fn the_header_type_changes_its_own_byte_alone() {
     let function = at(0, 1, 0);
     space.set_register(function, Register::new(0x0c), 0xaabb_ccdd, 0);
     space.set_header_type(function, 0x81);
-    assert_eq!(double_word(&mut space, function, 0x0c), 0xaa81_ccdd);
+    assert_eq!(double_word(&space, function, 0x0c), 0xaa81_ccdd);
 }
 
 #[test]
@@ -170,12 +165,12 @@ fn set_register_creates_the_function_and_a_write_to_an_absent_one_changes_nothin
     let mut space = SimulatedConfigurationSpace::new();
     let (absent, made) = (at(0, 1, 0), at(0, 2, 0));
     space.write_u32(absent, Register::new(0x10), 5);
-    assert_eq!(double_word(&mut space, absent, 0x10), u32::MAX);
+    assert_eq!(double_word(&space, absent, 0x10), u32::MAX);
     space.set_register(made, Register::new(0x10), 7, 0xf);
-    assert_eq!(double_word(&mut space, made, 0x10), 7);
-    assert_eq!(double_word(&mut space, made, 0x14), 0);
+    assert_eq!(double_word(&space, made, 0x10), 7);
+    assert_eq!(double_word(&space, made, 0x14), 0);
     space.write_u32(made, Register::new(0x10), 0xff);
-    assert_eq!(double_word(&mut space, made, 0x10), 0xf);
+    assert_eq!(double_word(&space, made, 0x10), 0xf);
 }
 
 #[test]
@@ -183,13 +178,13 @@ fn a_32_bit_register_keeps_its_slot_base_and_size_mask() {
     let mut space = SimulatedConfigurationSpace::new();
     let function = at(0, 1, 0);
     space.add_memory_base_address_register_32(function, 2, 0x4000_1234, 0x1000);
-    assert_eq!(double_word(&mut space, function, 0x18), 0x4000_1000);
-    assert_eq!(double_word(&mut space, function, 0x14), 0);
+    assert_eq!(double_word(&space, function, 0x18), 0x4000_1000);
+    assert_eq!(double_word(&space, function, 0x14), 0);
     space.write_u32(function, Register::new(0x18), u32::MAX);
-    assert_eq!(double_word(&mut space, function, 0x18), 0xffff_f000);
+    assert_eq!(double_word(&space, function, 0x18), 0xffff_f000);
     space.add_memory_base_address_register_32(function, 5, 0, 16);
     space.write_u32(function, Register::new(0x24), u32::MAX);
-    assert_eq!(double_word(&mut space, function, 0x24), 0xffff_fff0);
+    assert_eq!(double_word(&space, function, 0x24), 0xffff_fff0);
 }
 
 #[test]
@@ -197,12 +192,12 @@ fn a_64_bit_register_spans_two_slots() {
     let mut space = SimulatedConfigurationSpace::new();
     let function = at(0, 1, 0);
     space.add_memory_base_address_register_64(function, 1, 0x1_c000_0000, 0x2_0000);
-    assert_eq!(double_word(&mut space, function, 0x14), 0xc000_0004);
-    assert_eq!(double_word(&mut space, function, 0x18), 1);
+    assert_eq!(double_word(&space, function, 0x14), 0xc000_0004);
+    assert_eq!(double_word(&space, function, 0x18), 1);
     space.write_u32(function, Register::new(0x14), u32::MAX);
     space.write_u32(function, Register::new(0x18), u32::MAX);
-    assert_eq!(double_word(&mut space, function, 0x14), 0xfffe_0004);
-    assert_eq!(double_word(&mut space, function, 0x18), u32::MAX);
+    assert_eq!(double_word(&space, function, 0x14), 0xfffe_0004);
+    assert_eq!(double_word(&space, function, 0x18), u32::MAX);
     space.add_memory_base_address_register_64(function, 4, 0, 16);
 }
 
@@ -236,17 +231,17 @@ fn conventional_capabilities_link_with_their_bytes() {
     let function = at(0, 1, 0);
     let first = space.add_capability(function, 0x01, &[0xaa, 0xbb, 0xcc, 0xdd]);
     assert_eq!(first, 0x40);
-    assert_eq!(double_word(&mut space, function, 0x34), 0x40);
-    assert_eq!(double_word(&mut space, function, 0x04), 0x0010_0000);
-    assert_eq!(double_word(&mut space, function, 0x40), 0xbbaa_0001);
-    assert_eq!(double_word(&mut space, function, 0x44), 0x0000_ddcc);
+    assert_eq!(double_word(&space, function, 0x34), 0x40);
+    assert_eq!(double_word(&space, function, 0x04), 0x0010_0000);
+    assert_eq!(double_word(&space, function, 0x40), 0xbbaa_0001);
+    assert_eq!(double_word(&space, function, 0x44), 0x0000_ddcc);
     let second = space.add_capability(function, 0x10, &[]);
     assert_eq!(second, 0x48);
-    assert_eq!(double_word(&mut space, function, 0x34), 0x40);
-    assert_eq!(double_word(&mut space, function, 0x40), 0xbbaa_4801);
-    assert_eq!(double_word(&mut space, function, 0x48), 0x10);
+    assert_eq!(double_word(&space, function, 0x34), 0x40);
+    assert_eq!(double_word(&space, function, 0x40), 0xbbaa_4801);
+    assert_eq!(double_word(&space, function, 0x48), 0x10);
     space.write_u32(function, Register::new(0x40), u32::MAX);
-    assert_eq!(double_word(&mut space, function, 0x40), 0xbbaa_4801);
+    assert_eq!(double_word(&space, function, 0x40), 0xbbaa_4801);
 }
 
 #[test]
@@ -267,13 +262,13 @@ fn extended_capabilities_link_with_their_bytes() {
     let function = at(0, 1, 0);
     let first = space.add_extended_capability(function, 0x0001, 2, &[1, 2, 3, 4, 5]);
     assert_eq!(first, 0x100);
-    assert_eq!(double_word(&mut space, function, 0x100), 0x0002_0001);
-    assert_eq!(double_word(&mut space, function, 0x104), 0x0403_0201);
-    assert_eq!(double_word(&mut space, function, 0x108), 0x05);
+    assert_eq!(double_word(&space, function, 0x100), 0x0002_0001);
+    assert_eq!(double_word(&space, function, 0x104), 0x0403_0201);
+    assert_eq!(double_word(&space, function, 0x108), 0x05);
     let second = space.add_extended_capability(function, 0x000b, 1, &[]);
     assert_eq!(second, 0x10c);
-    assert_eq!(double_word(&mut space, function, 0x100), 0x10c2_0001);
-    assert_eq!(double_word(&mut space, function, 0x10c), 0x0001_000b);
+    assert_eq!(double_word(&space, function, 0x100), 0x10c2_0001);
+    assert_eq!(double_word(&space, function, 0x10c), 0x0001_000b);
 }
 
 #[test]
@@ -301,7 +296,7 @@ fn the_first_capability_keeps_the_other_bytes_of_the_pointer_double_word() {
     let function = at(0, 1, 0);
     space.set_register(function, Register::new(0x34), 0xaabb_cc00, 0);
     space.add_capability(function, 0x05, &[]);
-    assert_eq!(double_word(&mut space, function, 0x34), 0xaabb_cc40);
+    assert_eq!(double_word(&space, function, 0x34), 0xaabb_cc40);
 }
 
 /// The two operations the README's comparison quotes, timed against this crate's own simulated
@@ -324,12 +319,9 @@ fn the_two_operations_the_comparison_times_stay_under_their_ceilings() {
         &[0; 6],
     );
 
+    assert_eq!(walk(&space, SegmentGroup::ZERO, 0, 1).unwrap().count(), 1);
     assert_eq!(
-        walk(&mut space, SegmentGroup::ZERO, 0, 1).unwrap().count(),
-        1
-    );
-    assert_eq!(
-        capability_entries(function, &mut space)
+        capability_entries(function, &space)
             .unwrap()
             .nth(2)
             .map(|entry| entry.id()),
@@ -339,7 +331,7 @@ fn the_two_operations_the_comparison_times_stay_under_their_ceilings() {
     let mut bus_0 = u128::MAX;
     for _ in 0..TIMED_RUNS {
         let start = Instant::now();
-        let functions = walk(&mut space, SegmentGroup::ZERO, 0, 1).unwrap().count();
+        let functions = walk(&space, SegmentGroup::ZERO, 0, 1).unwrap().count();
         let elapsed = start.elapsed().as_nanos();
         black_box(functions);
         bus_0 = bus_0.min(elapsed);
@@ -348,7 +340,7 @@ fn the_two_operations_the_comparison_times_stay_under_their_ceilings() {
     let mut msix = u128::MAX;
     for _ in 0..TIMED_RUNS {
         let start = Instant::now();
-        let third = capability_entries(function, &mut space).unwrap().nth(2);
+        let third = capability_entries(function, &space).unwrap().nth(2);
         let elapsed = start.elapsed().as_nanos();
         black_box(third);
         msix = msix.min(elapsed);
@@ -378,15 +370,21 @@ fn a_space_serving_another_segment_group_names_that_group() {
     let drive = BusDeviceFunction::with_segment_group(serving, 0, 0x1d, 0).unwrap();
     space.add_function(drive, 0x1b36, 0x0010);
 
-    let found: Vec<_> = walk(&mut space, serving, 0, 256).unwrap().collect();
+    let found: Vec<_> = walk(&space, serving, 0, 256).unwrap().collect();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].bus_device_function(), drive);
 
-    match walk(&mut space, SegmentGroup::ZERO, 0, 256) {
+    match walk(&space, SegmentGroup::ZERO, 0, 256) {
         Err(SegmentGroupError::NotServed { named, served, .. }) => {
             assert_eq!(named, SegmentGroup::ZERO);
             assert_eq!(served, serving);
         }
         other => panic!("a walk of another segment group must be refused, got {other:?}"),
     }
+}
+
+#[test]
+fn a_simulated_configuration_space_shares_between_threads() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<SimulatedConfigurationSpace>();
 }

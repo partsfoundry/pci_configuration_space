@@ -2,8 +2,8 @@ use super::*;
 
 #[test]
 fn capability_entries_yield_every_entry_in_list_order() {
-    let mut cfg = FakeCfg::new();
-    let entries: Vec<_> = capability_entries(at(0, 1, 0), &mut cfg)
+    let cfg = FakeCfg::new();
+    let entries: Vec<_> = capability_entries(at(0, 1, 0), &cfg)
         .unwrap()
         .take(100)
         .collect();
@@ -18,7 +18,7 @@ fn capability_entries_yield_every_entry_in_list_order() {
 fn capability_entries_end_on_a_list_that_points_at_itself() {
     struct Loop;
     impl ConfigurationAccess for Loop {
-        fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+        fn read_u32(&self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
             let offset = register.offset();
             match offset {
                 0x04 => 1 << 20,
@@ -26,10 +26,10 @@ fn capability_entries_end_on_a_list_that_points_at_itself() {
                 _ => 0x4000 | 0x05, // identifier 5, next entry 0x40
             }
         }
-        fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+        fn write_u32(&self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
     }
     assert_eq!(
-        capability_entries(at(0, 1, 0), &mut Loop)
+        capability_entries(at(0, 1, 0), &Loop)
             .unwrap()
             .take(100)
             .count(),
@@ -39,10 +39,10 @@ fn capability_entries_end_on_a_list_that_points_at_itself() {
 
 #[test]
 fn capability_entries_are_empty_without_the_status_bit() {
-    let mut cfg = FakeCfg::new();
-    cfg.space.insert((0, 1, 0, 0x04), 0);
+    let cfg = FakeCfg::new();
+    cfg.space.borrow_mut().insert((0, 1, 0, 0x04), 0);
     assert_eq!(
-        capability_entries(at(0, 1, 0), &mut cfg)
+        capability_entries(at(0, 1, 0), &cfg)
             .unwrap()
             .take(100)
             .count(),
@@ -62,8 +62,8 @@ fn a_function_prints_in_the_form_lspci_uses_and_orders_by_bus_first() {
 
 #[test]
 fn capability_entries_say_how_many_they_can_still_yield() {
-    let mut cfg = FakeCfg::new();
-    let mut entries = capability_entries(at(0, 1, 0), &mut cfg).unwrap();
+    let cfg = FakeCfg::new();
+    let mut entries = capability_entries(at(0, 1, 0), &cfg).unwrap();
     assert_eq!(entries.size_hint(), (0, Some(64)));
     assert!(entries.next().is_some());
     assert_eq!(entries.size_hint(), (0, Some(63)));

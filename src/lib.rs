@@ -49,6 +49,7 @@
 
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
+#![doc = include_str!("../docs/address-conversion.md")]
 
 // Compile the README's example as a documentation test, so it cannot drift from the code.
 #[cfg(doctest)]
@@ -355,7 +356,7 @@ pub const CAPABILITIES_POINTER_REGISTER: Register<u8> = Register::new(0x34);
 /// ```compile_fail,E0308
 /// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, INTERRUPT_PIN_REGISTER};
 ///
-/// fn pin<A: ConfigurationAccess>(access: &mut A, function: BusDeviceFunction) -> u32 {
+/// fn pin<A: ConfigurationAccess>(access: &A, function: BusDeviceFunction) -> u32 {
 ///     access.read_u32(function, INTERRUPT_PIN_REGISTER)
 /// }
 /// ```
@@ -365,7 +366,7 @@ pub const CAPABILITIES_POINTER_REGISTER: Register<u8> = Register::new(0x34);
 /// ```
 /// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, INTERRUPT_PIN_REGISTER};
 ///
-/// fn pin<A: ConfigurationAccess>(access: &mut A, function: BusDeviceFunction) -> u8 {
+/// fn pin<A: ConfigurationAccess>(access: &A, function: BusDeviceFunction) -> u8 {
 ///     access.read_u8(function, INTERRUPT_PIN_REGISTER)
 /// }
 /// ```
@@ -416,10 +417,7 @@ const STATUS_CAPABILITIES_LIST: u16 = 1 << 4;
 /// every multifunction bridge, which is what a switch's upstream port is.
 /// Name: ratified 2026-12-16 (UTC).
 #[must_use]
-pub fn header_type<A: ConfigurationAccess + ?Sized>(
-    function: BusDeviceFunction,
-    access: &mut A,
-) -> u8 {
+pub fn header_type<A: ConfigurationAccess + ?Sized>(function: BusDeviceFunction, access: &A) -> u8 {
     header_type_byte(function, access) & 0x7f
 }
 
@@ -430,7 +428,7 @@ pub fn header_type<A: ConfigurationAccess + ?Sized>(
 #[must_use]
 pub fn is_multifunction<A: ConfigurationAccess + ?Sized>(
     function: BusDeviceFunction,
-    access: &mut A,
+    access: &A,
 ) -> bool {
     header_type_byte(function, access) & 0x80 != 0
 }
@@ -438,7 +436,7 @@ pub fn is_multifunction<A: ConfigurationAccess + ?Sized>(
 /// The whole header type byte, multifunction bit included.
 fn header_type_byte<A: ConfigurationAccess + ?Sized>(
     function: BusDeviceFunction,
-    access: &mut A,
+    access: &A,
 ) -> u8 {
     read(function, access, HEADER_TYPE_REGISTER)
 }
@@ -447,10 +445,7 @@ fn header_type_byte<A: ConfigurationAccess + ?Sized>(
 /// half of the dword at [`COMMAND_REGISTER`].
 /// Name: ratified 2026-12-16 (UTC).
 #[must_use]
-pub fn command<A: ConfigurationAccess + ?Sized>(
-    function: BusDeviceFunction,
-    access: &mut A,
-) -> u16 {
+pub fn command<A: ConfigurationAccess + ?Sized>(function: BusDeviceFunction, access: &A) -> u16 {
     read(function, access, COMMAND_REGISTER)
 }
 
@@ -460,7 +455,7 @@ pub fn command<A: ConfigurationAccess + ?Sized>(
 /// Name: ratified 2026-12-16 (UTC).
 pub fn write_command<A: ConfigurationAccess + ?Sized>(
     function: BusDeviceFunction,
-    access: &mut A,
+    access: &A,
     command: u16,
 ) {
     access.write_u32(function, COMMAND_AND_STATUS_DOUBLE_WORD, u32::from(command));
@@ -595,7 +590,7 @@ impl InterruptPin {
 /// Name: ratified 2026-12-16 (UTC).
 pub fn interrupt_pin<A: ConfigurationAccess + ?Sized>(
     function: BusDeviceFunction,
-    access: &mut A,
+    access: &A,
 ) -> Result<Option<InterruptPin>, InterruptPinError> {
     match read(function, access, INTERRUPT_PIN_REGISTER) {
         0 => Ok(None),
@@ -683,22 +678,22 @@ impl BridgeBuses {
 ///
 /// struct Words(&'static [(Register<u32>, u32)]);
 /// impl ConfigurationAccess for Words {
-///     fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+///     fn read_u32(&self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
 ///         self.0.iter().find(|(at, _)| *at == register).map_or(0, |(_, word)| *word)
 ///     }
-///     fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+///     fn write_u32(&self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 /// }
 ///
 /// // Primary bus 0, secondary bus 1, subordinate bus 3.
-/// let mut port = Words(&[(BUS_NUMBERS_REGISTER, 0x0003_0100)]);
-/// let buses = bridge_buses(BusDeviceFunction::new(0, 1, 0).unwrap(), &mut port);
+/// let port = Words(&[(BUS_NUMBERS_REGISTER, 0x0003_0100)]);
+/// let buses = bridge_buses(BusDeviceFunction::new(0, 1, 0).unwrap(), &port);
 /// assert_eq!((buses.primary(), buses.secondary(), buses.subordinate()), (0, 1, 3));
 /// ```
 /// Name: ratified 2026-12-16 (UTC).
 #[must_use]
 pub fn bridge_buses<A: ConfigurationAccess + ?Sized>(
     bus_device_function: BusDeviceFunction,
-    access: &mut A,
+    access: &A,
 ) -> BridgeBuses {
     let word = access.read_u32(bus_device_function, BUS_NUMBERS_REGISTER);
     BridgeBuses {
@@ -890,21 +885,21 @@ impl BusQueue {
 /// // Every function but 00:01.0 reads all-ones, as an empty slot does.
 /// struct OneDevice;
 /// impl ConfigurationAccess for OneDevice {
-///     fn read_u32(&mut self, function: BusDeviceFunction, _: Register<u32>) -> u32 {
+///     fn read_u32(&self, function: BusDeviceFunction, _: Register<u32>) -> u32 {
 ///         if function.device() == 1 { 0x1042_1af4 } else { u32::MAX }
 ///     }
-///     fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+///     fn write_u32(&self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 /// }
 ///
-/// let first = walk(&mut OneDevice, SegmentGroup::ZERO, 0, 1).unwrap().next().unwrap();
+/// let first = walk(&OneDevice, SegmentGroup::ZERO, 0, 1).unwrap().next().unwrap();
 /// assert_eq!((first.vendor_id(), first.device_id()), (0x1af4, 0x1042));
 /// // The access is a window into segment group 0, so segment group 1 is refused.
-/// assert!(walk(&mut OneDevice, SegmentGroup::new(1), 0, 1).is_err());
+/// assert!(walk(&OneDevice, SegmentGroup::new(1), 0, 1).is_err());
 /// ```
 /// Name: ratified 2026-12-16 (UTC).
 #[must_use = "the walk reads nothing until it is iterated"]
 pub fn walk<A: ConfigurationAccess + ?Sized>(
-    access: &mut A,
+    access: &A,
     segment_group: SegmentGroup,
     root_bus: u8,
     ceiling: u16,
@@ -946,7 +941,7 @@ pub fn walk<A: ConfigurationAccess + ?Sized>(
 /// port types.
 /// Name: ratified 2026-12-16 (UTC).
 pub struct Walk<'a, A: ConfigurationAccess + ?Sized> {
-    access: &'a mut A,
+    access: &'a A,
     /// The segment group every address this walk builds is in, and the one `access` was checked
     /// against when the walk was made.
     segment_group: SegmentGroup,
@@ -1393,18 +1388,18 @@ const fn states_64_bit_memory(register: u32) -> bool {
 ///
 /// struct Empty;
 /// impl ConfigurationAccess for Empty {
-///     fn read_u32(&mut self, _: BusDeviceFunction, _: Register<u32>) -> u32 { 0 }
-///     fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+///     fn read_u32(&self, _: BusDeviceFunction, _: Register<u32>) -> u32 { 0 }
+///     fn write_u32(&self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 /// }
 /// let function = BusDeviceFunction::new(0, 1, 0).unwrap();
-/// assert_eq!(read_base_address_register(function, &mut Empty, 0), Ok(BaseAddressRegisterSlot::Unimplemented));
-/// assert!(matches!(read_base_address_register(function, &mut Empty, 6), Err(BaseAddressRegisterError::SlotOutOfRange { .. })));
+/// assert_eq!(read_base_address_register(function, &Empty, 0), Ok(BaseAddressRegisterSlot::Unimplemented));
+/// assert!(matches!(read_base_address_register(function, &Empty, 6), Err(BaseAddressRegisterError::SlotOutOfRange { .. })));
 /// ```
 /// Name: ratified 2026-12-16 (UTC).
 #[doc(alias = "read_bar")]
 pub fn read_base_address_register<A: ConfigurationAccess + ?Sized>(
     bus_device_function: BusDeviceFunction,
-    access: &mut A,
+    access: &A,
     slot: usize,
 ) -> Result<BaseAddressRegisterSlot, BaseAddressRegisterError> {
     ensure_served(bus_device_function.segment_group(), access)
@@ -1444,22 +1439,22 @@ pub fn read_base_address_register<A: ConfigurationAccess + ?Sized>(
 /// use pci_configuration_space::{BASE_ADDRESS_REGISTER_0, BaseAddressRegisterSlot, BusDeviceFunction, ConfigurationAccess, Register, read_base_address_registers};
 ///
 /// // BAR 0 is 4 KiB of memory at 0x4000_0000; the other slots are wired to zero.
-/// struct OneRegion { probing: bool }
+/// struct OneRegion { probing: core::cell::Cell<bool> }
 /// impl ConfigurationAccess for OneRegion {
-///     fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
-///         match (register, self.probing) {
+///     fn read_u32(&self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+///         match (register, self.probing.get()) {
 ///             (BASE_ADDRESS_REGISTER_0, false) => 0x4000_0000,
 ///             (BASE_ADDRESS_REGISTER_0, true) => 0xffff_f000,
 ///             _ => 0,
 ///         }
 ///     }
-///     fn write_u32(&mut self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
-///         self.probing = register == BASE_ADDRESS_REGISTER_0 && value == u32::MAX;
+///     fn write_u32(&self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
+///         self.probing.set(register == BASE_ADDRESS_REGISTER_0 && value == u32::MAX);
 ///     }
 /// }
 ///
 /// let function = BusDeviceFunction::new(0, 1, 0).unwrap();
-/// let slots: Vec<_> = read_base_address_registers(function, &mut OneRegion { probing: false }).unwrap().collect();
+/// let slots: Vec<_> = read_base_address_registers(function, &OneRegion { probing: core::cell::Cell::new(false) }).unwrap().collect();
 /// let Ok(BaseAddressRegisterSlot::Sized(base_address_register)) = slots[0] else { panic!("BAR 0 was not sized") };
 /// assert_eq!((base_address_register.base_physical_address(), base_address_register.size_bytes()), (0x4000_0000, 0x1000));
 /// assert!(slots[1..].iter().all(|slot| *slot == Ok(BaseAddressRegisterSlot::Unimplemented)));
@@ -1474,7 +1469,7 @@ pub fn read_base_address_register<A: ConfigurationAccess + ?Sized>(
 #[doc(alias = "read_bars")]
 pub fn read_base_address_registers<A: ConfigurationAccess + ?Sized>(
     bus_device_function: BusDeviceFunction,
-    access: &mut A,
+    access: &A,
 ) -> Result<BaseAddressRegisters<'_, A>, BaseAddressRegisterError> {
     ensure_served(bus_device_function.segment_group(), access)
         .map_err(BaseAddressRegisterError::not_served)?;
@@ -1494,7 +1489,7 @@ pub fn read_base_address_registers<A: ConfigurationAccess + ?Sized>(
 /// Name: ratified 2026-12-16 (UTC).
 #[doc(alias = "Bars")]
 pub struct BaseAddressRegisters<'a, A: ConfigurationAccess + ?Sized> {
-    access: &'a mut A,
+    access: &'a A,
     bus_device_function: BusDeviceFunction,
     /// How many slots the header has; `None` until the first step reads the header type.
     slots: Option<u8>,
@@ -1553,7 +1548,7 @@ impl<A: ConfigurationAccess + ?Sized> fmt::Debug for BaseAddressRegisters<'_, A>
 /// slot after one is its upper half either way.
 fn probe_base_address_register<A: ConfigurationAccess + ?Sized>(
     bus_device_function: BusDeviceFunction,
-    access: &mut A,
+    access: &A,
     slot: u8,
     slots: u8,
 ) -> (

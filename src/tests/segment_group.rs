@@ -41,8 +41,8 @@ fn a_segment_group_tells_two_alike_functions_apart() {
 /// that look alike, so a read through the wrong one answers another function rather than failing.
 #[test]
 fn a_bus_walk_of_another_segment_group_is_refused() {
-    let mut cfg = Watched::new(FakeCfg::new());
-    let refusal = walk(&mut cfg, SegmentGroup::new(1), 0, 256).unwrap_err();
+    let cfg = Watched::new(FakeCfg::new());
+    let refusal = walk(&cfg, SegmentGroup::new(1), 0, 256).unwrap_err();
     assert_eq!(
         refusal,
         SegmentGroupError::NotServed {
@@ -50,7 +50,7 @@ fn a_bus_walk_of_another_segment_group_is_refused() {
             served: SegmentGroup::ZERO,
         }
     );
-    assert_eq!(cfg.reads, 0, "the walk read before it refused");
+    assert_eq!(cfg.reads.get(), 0, "the walk read before it refused");
     assert_eq!(
         refusal.to_string(),
         "segment group 1 is not the one this access serves, segment group 0"
@@ -61,23 +61,28 @@ fn a_bus_walk_of_another_segment_group_is_refused() {
 /// the one-slot read and by the iterator alike, and no register is probed or written.
 #[test]
 fn a_base_address_register_walk_of_another_segment_group_is_refused() {
-    let mut cfg = Watched::new(FakeCfg::new());
+    let cfg = Watched::new(FakeCfg::new());
     let refused = at_segment(1, 0, 1, 0);
     let not_served = BaseAddressRegisterError::NotServed {
         named: SegmentGroup::new(1),
         served: SegmentGroup::ZERO,
     };
     assert_eq!(
-        read_base_address_register(refused, &mut cfg, 0),
+        read_base_address_register(refused, &cfg, 0),
         Err(not_served)
     );
-    let Err(refusal) = read_base_address_registers(refused, &mut cfg) else {
+    let Err(refusal) = read_base_address_registers(refused, &cfg) else {
         panic!("the iterator walked a foreign segment group");
     };
     assert_eq!(refusal, not_served);
-    assert_eq!(cfg.reads, 0, "a register was read for a foreign address");
     assert_eq!(
-        cfg.highest, 0,
+        cfg.reads.get(),
+        0,
+        "a register was read for a foreign address"
+    );
+    assert_eq!(
+        cfg.highest.get(),
+        0,
         "a register was touched for a foreign address"
     );
     assert_eq!(
@@ -91,32 +96,33 @@ fn a_base_address_register_walk_of_another_segment_group_is_refused() {
 /// MSI-X each answer the refusal rather than an empty walk.
 #[test]
 fn a_capability_walk_of_another_segment_group_is_refused() {
-    let mut cfg = Watched::new(FakeCfg::new());
+    let cfg = Watched::new(FakeCfg::new());
     let refused = at_segment(1, 0, 1, 0);
     let not_served = SegmentGroupError::NotServed {
         named: SegmentGroup::new(1),
         served: SegmentGroup::ZERO,
     };
+    assert_eq!(capability_entries(refused, &cfg).err(), Some(not_served));
     assert_eq!(
-        capability_entries(refused, &mut cfg).err(),
+        extended_capability_entries(refused, &cfg).err(),
         Some(not_served)
     );
     assert_eq!(
-        extended_capability_entries(refused, &mut cfg).err(),
+        message_signaled_interrupt_capability(refused, &cfg).err(),
         Some(not_served)
     );
     assert_eq!(
-        message_signaled_interrupt_capability(refused, &mut cfg).err(),
-        Some(not_served)
-    );
-    assert_eq!(
-        message_signaled_interrupt_extended_capability(refused, &mut cfg).err(),
+        message_signaled_interrupt_extended_capability(refused, &cfg).err(),
         Some(MessageSignaledInterruptExtendedCapabilityError::NotServed {
             named: SegmentGroup::new(1),
             served: SegmentGroup::ZERO,
         })
     );
-    assert_eq!(cfg.reads, 0, "a capability walk read a foreign address");
+    assert_eq!(
+        cfg.reads.get(),
+        0,
+        "a capability walk read a foreign address"
+    );
 }
 
 /// A machine with two ECAM windows, seen through the access for the second: the fixture's own
@@ -130,11 +136,11 @@ impl ConfigurationAccess for SecondWindow {
         SegmentGroup::new(1)
     }
 
-    fn read_u32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
+    fn read_u32(&self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
         self.inner.read_u32(function, register)
     }
 
-    fn write_u32(&mut self, function: BusDeviceFunction, register: Register<u32>, value: u32) {
+    fn write_u32(&self, function: BusDeviceFunction, register: Register<u32>, value: u32) {
         self.inner.write_u32(function, register, value);
     }
 }
@@ -144,10 +150,10 @@ impl ConfigurationAccess for SecondWindow {
 /// segment group 0 through the same window is the refusal.
 #[test]
 fn a_walk_of_the_segment_group_its_access_serves_reads_it() {
-    let mut window = SecondWindow {
+    let window = SecondWindow {
         inner: FakeCfg::new(),
     };
-    let found: Vec<_> = walk(&mut window, SegmentGroup::new(1), 0, 256)
+    let found: Vec<_> = walk(&window, SegmentGroup::new(1), 0, 256)
         .unwrap()
         .map(|f| f.bus_device_function())
         .collect();
@@ -160,7 +166,7 @@ fn a_walk_of_the_segment_group_its_access_serves_reads_it() {
     );
     assert_eq!(found[0].to_string(), "0001:00:01.0");
     assert!(
-        walk(&mut window, SegmentGroup::ZERO, 0, 256).is_err(),
+        walk(&window, SegmentGroup::ZERO, 0, 256).is_err(),
         "the same window serves no other segment group"
     );
 }

@@ -16,12 +16,23 @@ sentence beside it.
   the table count or an entry past the register's size with
   `MessageSignaledInterruptExtendedProgrammingError`, and run all three checks before any write.
   `MessageSignaledInterruptExtendedTableAccess` takes `&mut self` for a write-only table window and
-  has one `write` method that writes a 32-bit value at a table offset;
-  `ConfigurationAccess` keeps `&mut self` until issue #48's `&self` receiver lands in 0.3.0. The
+  has one `write` method that writes a 32-bit value at a table offset. The
   trait, its error and variants, `program_entry` and `set_entry_masked` are ratified 2026-12-16
   (UTC) by the names round of #41.
 ### Breaking changes
 
+- `ConfigurationAccess`'s six accessors (`read_u32`, `write_u32`, `read_u16`, `write_u16`,
+  `read_u8` and `write_u8`) take `&self`, and every function, iterator and method generic over
+  `A: ConfigurationAccess` takes `&A`. `segment_group(&self)` is unchanged. One shared window can
+  serve several readers, and each `ConfigurationAccess` implementation carries the interior
+  mutability its writes need. The crate can no longer prove that two reads never overlap: a caller
+  may hold one window from two contexts, and the ordering between them is the caller's to keep. A
+  call site still needs no `unsafe`; the crate gives up its exclusivity guarantee.
+- To migrate, every `ConfigurationAccess` implementation changes its six methods to `&self` and
+  carries whatever interior mutability its writes need. The crate's own
+  `SimulatedConfigurationSpace` holds its pages in a `Mutex` and stays `Send + Sync`, and its
+  tests, proofs and fuzz targets hold their state in `Cell` and `RefCell`. Every call site changes
+  `&mut access` to `&access`.
 - `MessageSignaledInterruptExtendedTableAccess::write32` becomes `write`, because a trait that
   serves one width names the width in its doc, and
   `MessageSignaledInterruptExtendedProgrammingError::EntryOutOfRange::entries` becomes

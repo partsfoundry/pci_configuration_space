@@ -9,16 +9,18 @@
 //! controls. A harness of [`walk`] itself on a two-bus machine was tried and stopped after more
 //! than twelve CPU-minutes without a result, so it is not kept.
 
+use core::cell::{Cell, RefCell};
+
 use super::*;
 
 /// A device that answers every read with arbitrary bytes and ignores every write.
 struct AnyDevice;
 
 impl ConfigurationAccess for AnyDevice {
-    fn read_u32(&mut self, _: BusDeviceFunction, _: Register<u32>) -> u32 {
+    fn read_u32(&self, _: BusDeviceFunction, _: Register<u32>) -> u32 {
         kani::any()
     }
-    fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+    fn write_u32(&self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 }
 
 /// Any function the type admits.
@@ -77,18 +79,18 @@ fn the_constructor_admits_exactly_the_numbers_that_fit() {
 /// A window into one segment group that counts the reads it answers.
 struct WindowToOneSegment {
     serves: SegmentGroup,
-    reads: u32,
+    reads: Cell<u32>,
 }
 
 impl ConfigurationAccess for WindowToOneSegment {
     fn segment_group(&self) -> SegmentGroup {
         self.serves
     }
-    fn read_u32(&mut self, _: BusDeviceFunction, _: Register<u32>) -> u32 {
-        self.reads += 1;
+    fn read_u32(&self, _: BusDeviceFunction, _: Register<u32>) -> u32 {
+        self.reads.set(self.reads.get() + 1);
         kani::any()
     }
-    fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+    fn write_u32(&self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 }
 
 /// Falsification: replayable `falsifications/verification.a_walk_of_another_segment_group_is_refused.patch`
@@ -102,12 +104,15 @@ fn a_walk_of_another_segment_group_is_refused() {
     let serves = SegmentGroup::new(kani::any());
     let walked = SegmentGroup::new(kani::any());
     let (root_bus, ceiling) = (kani::any(), kani::any());
-    let mut window = WindowToOneSegment { serves, reads: 0 };
-    match walk(&mut window, walked, root_bus, ceiling) {
-        Ok(_) => assert!(walked == serves && window.reads == 0),
+    let window = WindowToOneSegment {
+        serves,
+        reads: Cell::new(0),
+    };
+    match walk(&window, walked, root_bus, ceiling) {
+        Ok(_) => assert!(walked == serves && window.reads.get() == 0),
         Err(SegmentGroupError::NotServed { named, served }) => {
             assert!(walked != serves && named == walked && served == serves);
-            assert!(window.reads == 0);
+            assert!(window.reads.get() == 0);
         }
     }
 }
@@ -120,7 +125,7 @@ fn a_walk_of_another_segment_group_is_refused() {
 fn the_interrupt_pin_register_is_read_as_a_pin_or_refused() {
     let register: u32 = kani::any();
     let value = (register >> 8) as u8;
-    match interrupt_pin(any_function(), &mut Reads(register)) {
+    match interrupt_pin(any_function(), &Reads(register)) {
         Ok(None) => assert!(value == 0),
         Ok(Some(pin)) => assert!(pin as u8 == value),
         Err(InterruptPinError::Reserved { value: refused }) => {
@@ -133,10 +138,10 @@ fn the_interrupt_pin_register_is_read_as_a_pin_or_refused() {
 struct Reads(u32);
 
 impl ConfigurationAccess for Reads {
-    fn read_u32(&mut self, _: BusDeviceFunction, _: Register<u32>) -> u32 {
+    fn read_u32(&self, _: BusDeviceFunction, _: Register<u32>) -> u32 {
         self.0
     }
-    fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+    fn write_u32(&self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 }
 
 /// Falsification: replayable `falsifications/verification.the_swizzle_is_a_rotation_of_the_four_pins.patch`
@@ -174,7 +179,7 @@ fn the_swizzle_is_a_rotation_of_the_four_pins() {
 #[doc(alias = "read_bars_is_total_for_any_device")]
 fn read_base_address_registers_is_total_for_any_device() {
     let mut slots = 0;
-    for answer in read_base_address_registers(any_function(), &mut AnyDevice).unwrap() {
+    for answer in read_base_address_registers(any_function(), &AnyDevice).unwrap() {
         slots += 1;
         assert!(slots <= 6);
         let Ok(BaseAddressRegisterSlot::Sized(base_address_register)) = answer else {
@@ -204,26 +209,26 @@ fn read_base_address_registers_is_total_for_any_device() {
 struct AnyHeader {
     values: [u32; 16],
     masks: [u32; 16],
-    probing: [bool; 16],
+    probing: RefCell<[bool; 16]>,
 }
 
 impl ConfigurationAccess for AnyHeader {
-    fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+    fn read_u32(&self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
         let offset = register.offset();
         let i = (offset / 4) as usize;
         if i >= 16 {
             0
-        } else if self.probing[i] {
+        } else if self.probing.borrow()[i] {
             self.masks[i]
         } else {
             self.values[i]
         }
     }
-    fn write_u32(&mut self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
+    fn write_u32(&self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
         let offset = register.offset();
         let i = (offset / 4) as usize;
         if i < 16 {
-            self.probing[i] = value == u32::MAX;
+            self.probing.borrow_mut()[i] = value == u32::MAX;
         }
     }
 }
@@ -240,13 +245,13 @@ fn one_slot_reads_as_the_iterator_reads_it() {
     let header = AnyHeader {
         values: kani::any(),
         masks: kani::any(),
-        probing: [false; 16],
+        probing: RefCell::new([false; 16]),
     };
     let function = any_function();
     let slot: usize = kani::any();
     kani::assume(slot <= 6);
-    let one = read_base_address_register(function, &mut header.clone(), slot);
-    let all = read_base_address_registers(function, &mut header.clone())
+    let one = read_base_address_register(function, &header.clone(), slot);
+    let all = read_base_address_registers(function, &header.clone())
         .unwrap()
         .nth(slot);
     match one {
@@ -299,7 +304,7 @@ fn a_base_address_register_size_is_where_the_writable_bits_begin() {
 #[kani::unwind(66)]
 fn the_capability_walk_terminates_on_any_device() {
     let mut entries = 0u32;
-    for _ in capability_entries(any_function(), &mut AnyDevice).unwrap() {
+    for _ in capability_entries(any_function(), &AnyDevice).unwrap() {
         entries += 1;
     }
     assert!(entries <= 64);
@@ -319,8 +324,7 @@ fn one_extended_capability_step_keeps_the_walk_inside_its_space() {
     let hops: usize = kani::any();
     kani::assume(at == 0 || ((0x100..=0xffc).contains(&at) && at.is_multiple_of(4)));
     kani::assume(hops <= 480);
-    let mut device = AnyDevice;
-    let mut walk = crate::extended::walk_in_state(any_function(), &mut device, at, hops);
+    let mut walk = crate::extended::walk_in_state(any_function(), &AnyDevice, at, hops);
     let entry = walk.next();
     let (after_at, after_hops) = walk.state();
     let after_at = after_at.unwrap();
@@ -344,7 +348,7 @@ fn one_extended_capability_step_keeps_the_walk_inside_its_space() {
 #[kani::unwind(66)]
 fn the_message_signaled_interrupt_extended_walk_terminates_and_bounds_its_table_size() {
     if let Ok(Some(capability)) =
-        message_signaled_interrupt_extended_capability(any_function(), &mut AnyDevice)
+        message_signaled_interrupt_extended_capability(any_function(), &AnyDevice)
     {
         assert!(capability.table_entry_count >= 1 && capability.table_entry_count <= 2048);
         assert!(capability.table_offset % 8 == 0);
@@ -364,7 +368,7 @@ fn the_message_signaled_interrupt_extended_walk_terminates_and_bounds_its_table_
 #[doc(alias = "a_decoded_msix_capability_names_one_of_the_six_bars")]
 fn a_decoded_message_signaled_interrupt_extended_capability_names_one_of_the_six_base_address_registers()
  {
-    match message_signaled_interrupt_extended_capability(any_function(), &mut AnyDevice) {
+    match message_signaled_interrupt_extended_capability(any_function(), &AnyDevice) {
         Ok(Some(capability)) => {
             assert!(capability.table_base_address_register_index < 6 && capability.pending_bit_array_base_address_register_index < 6);
         }
@@ -383,15 +387,15 @@ fn a_decoded_message_signaled_interrupt_extended_capability_names_one_of_the_six
 
 /// A device that answers every read with arbitrary bytes and counts the reads.
 struct CountingDevice {
-    reads: u32,
+    reads: Cell<u32>,
 }
 
 impl ConfigurationAccess for CountingDevice {
-    fn read_u32(&mut self, _: BusDeviceFunction, _: Register<u32>) -> u32 {
-        self.reads += 1;
+    fn read_u32(&self, _: BusDeviceFunction, _: Register<u32>) -> u32 {
+        self.reads.set(self.reads.get() + 1);
         kani::any()
     }
-    fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+    fn write_u32(&self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 }
 
 /// Falsification: replayable `falsifications/verification.the_message_signaled_interrupt_walk_terminates_on_any_device.patch`
@@ -402,9 +406,11 @@ impl ConfigurationAccess for CountingDevice {
 #[kani::proof]
 #[kani::unwind(66)]
 fn the_message_signaled_interrupt_walk_terminates_on_any_device() {
-    let mut device = CountingDevice { reads: 0 };
-    let found = message_signaled_interrupt_capability(any_function(), &mut device).unwrap();
-    assert!(device.reads <= 66);
+    let device = CountingDevice {
+        reads: Cell::new(0),
+    };
+    let found = message_signaled_interrupt_capability(any_function(), &device).unwrap();
+    assert!(device.reads.get() <= 66);
     if let Some(capability) = found {
         assert!(capability.capability_offset != 0 && capability.capability_offset % 4 == 0);
     }
@@ -467,23 +473,23 @@ fn a_fresh_bus_queue_holds_the_root_and_nothing_else() {
 /// so a derived narrow access that reaches for any other dword fails the proof.
 struct OneDoubleWord {
     at: u32,
-    value: u32,
+    value: Cell<u32>,
 }
 
 impl ConfigurationAccess for OneDoubleWord {
-    fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+    fn read_u32(&self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
         assert!(
             register.offset() == self.at,
             "a narrow access read another dword"
         );
-        self.value
+        self.value.get()
     }
-    fn write_u32(&mut self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
+    fn write_u32(&self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
         assert!(
             register.offset() == self.at,
             "a narrow access wrote another dword"
         );
-        self.value = value;
+        self.value.set(value);
     }
 }
 
@@ -498,16 +504,16 @@ fn a_narrow_read_is_its_bytes_of_the_double_word() {
     kani::assume(offset < 4096);
     let value: u32 = kani::any();
     let shift = (offset % 4) * 8;
-    let mut device = OneDoubleWord {
+    let device = OneDoubleWord {
         at: offset & !3,
-        value,
+        value: Cell::new(value),
     };
     let function = any_function();
     let byte = Register::<u8>::try_new(offset).unwrap();
-    assert!(read(function, &mut device, byte) == (value >> shift) as u8);
+    assert!(read(function, &device, byte) == (value >> shift) as u8);
     if offset.is_multiple_of(2) {
         let word = Register::<u16>::try_new(offset).unwrap();
-        assert!(read(function, &mut device, word) == (value >> shift) as u16);
+        assert!(read(function, &device, word) == (value >> shift) as u16);
     }
 }
 
@@ -527,20 +533,26 @@ fn a_narrow_write_changes_its_own_bytes_alone() {
     let function = any_function();
     let at = offset & !3;
 
-    let mut device = OneDoubleWord { at, value: before };
+    let device = OneDoubleWord {
+        at,
+        value: Cell::new(before),
+    };
     let byte = Register::<u8>::try_new(offset).unwrap();
-    write(function, &mut device, byte, value as u8);
+    write(function, &device, byte, value as u8);
     let mask = 0xffu32 << shift;
-    assert!(device.value & !mask == before & !mask);
-    assert!((device.value >> shift) as u8 == value as u8);
+    assert!(device.value.get() & !mask == before & !mask);
+    assert!((device.value.get() >> shift) as u8 == value as u8);
 
-    let mut device = OneDoubleWord { at, value: before };
+    let device = OneDoubleWord {
+        at,
+        value: Cell::new(before),
+    };
     if offset.is_multiple_of(2) {
         let word = Register::<u16>::try_new(offset).unwrap();
-        write(function, &mut device, word, value);
+        write(function, &device, word, value);
         let mask = 0xffffu32 << shift;
-        assert!(device.value & !mask == before & !mask);
-        assert!((device.value >> shift) as u16 == value);
+        assert!(device.value.get() & !mask == before & !mask);
+        assert!((device.value.get() >> shift) as u16 == value);
     }
 }
 

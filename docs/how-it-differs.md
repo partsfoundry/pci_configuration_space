@@ -92,13 +92,11 @@ all ones for a segment the handler does not serve, a function that is absent, or
 the 4 KiB. A caller that would rather log or panic chooses that there.
 
 ```rust
-use core::cell::RefCell;
-
-use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, Register};
+use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, Register, SegmentGroup};
 
 /// The PCI half of an `acpi` handler, over a configuration space this crate reaches.
 struct Handler<'a, A> {
-    access: &'a RefCell<A>,
+    access: &'a A,
     segment: u16,
 }
 
@@ -116,7 +114,13 @@ impl<A: ConfigurationAccess> Handler<'_, A> {
         if address.segment() != self.segment {
             return None;
         }
-        BusDeviceFunction::new(address.bus(), address.device(), address.function()).ok()
+        BusDeviceFunction::with_segment_group(
+            SegmentGroup::new(address.segment()),
+            address.bus(),
+            address.device(),
+            address.function(),
+        )
+        .ok()
     }
 }
 
@@ -124,37 +128,37 @@ impl<A: ConfigurationAccess> acpi::Handler for Handler<'_, A> {
     fn read_pci_u8(&self, address: acpi::PciAddress, offset: u16) -> u8 {
         let Some(function) = self.function(address) else { return u8::MAX };
         let Ok(register) = Register::<u8>::try_new(u32::from(offset)) else { return u8::MAX };
-        self.access.borrow_mut().read_u8(function, register)
+        self.access.read_u8(function, register)
     }
 
     fn read_pci_u16(&self, address: acpi::PciAddress, offset: u16) -> u16 {
         let Some(function) = self.function(address) else { return u16::MAX };
         let Ok(register) = Register::<u16>::try_new(u32::from(offset)) else { return u16::MAX };
-        self.access.borrow_mut().read_u16(function, register)
+        self.access.read_u16(function, register)
     }
 
     fn read_pci_u32(&self, address: acpi::PciAddress, offset: u16) -> u32 {
         let Some(function) = self.function(address) else { return u32::MAX };
         let Ok(register) = Register::<u32>::try_new(u32::from(offset)) else { return u32::MAX };
-        self.access.borrow_mut().read_u32(function, register)
+        self.access.read_u32(function, register)
     }
 
     fn write_pci_u8(&self, address: acpi::PciAddress, offset: u16, value: u8) {
         let Some(function) = self.function(address) else { return };
         let Ok(register) = Register::<u8>::try_new(u32::from(offset)) else { return };
-        self.access.borrow_mut().write_u8(function, register, value);
+        self.access.write_u8(function, register, value);
     }
 
     fn write_pci_u16(&self, address: acpi::PciAddress, offset: u16, value: u16) {
         let Some(function) = self.function(address) else { return };
         let Ok(register) = Register::<u16>::try_new(u32::from(offset)) else { return };
-        self.access.borrow_mut().write_u16(function, register, value);
+        self.access.write_u16(function, register, value);
     }
 
     fn write_pci_u32(&self, address: acpi::PciAddress, offset: u16, value: u32) {
         let Some(function) = self.function(address) else { return };
         let Ok(register) = Register::<u32>::try_new(u32::from(offset)) else { return };
-        self.access.borrow_mut().write_u32(function, register, value);
+        self.access.write_u32(function, register, value);
     }
 }
 #
@@ -207,8 +211,9 @@ that adopts this crate gains:
 - A device that answers every read with arbitrary bytes leaves a bounded value, `None` or an error
   that names the cause. A capability list stops after 64 entries, and the bus walk visits each bus
   once.
-- The segment group is absent from `BusDeviceFunction` today, so the glue names the one segment it
-  serves and answers all ones for the rest; #32 tracks carrying it in the type.
+- `BusDeviceFunction` carries the segment group, so the glue converts `acpi`'s `PciAddress`
+  through its named accessors with `BusDeviceFunction::with_segment_group`, and a walk refuses a
+  segment group its access does not serve, naming both.
 
 Each claim above describes the version it names. The versions and the dates read are in
 [`docs/compared-crates.toml`](https://github.com/partsfoundry/pci_configuration_space/blob/main/docs/compared-crates.toml).
