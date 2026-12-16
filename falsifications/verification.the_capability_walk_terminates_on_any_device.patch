@@ -14,7 +14,7 @@ patch ever reports something else.
 diff --git a/src/capability_entries.rs b/src/capability_entries.rs
 --- a/src/capability_entries.rs
 +++ b/src/capability_entries.rs
-@@ -177,7 +177,7 @@
+@@ -188,7 +188,7 @@
                  )
              }
          };

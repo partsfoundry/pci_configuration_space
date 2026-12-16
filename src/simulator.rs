@@ -4,15 +4,15 @@ use std::collections::BTreeMap;
 use std::{vec, vec::Vec};
 
 use crate::{
-    BAR0_REGISTER, BUS_NUMBERS_REGISTER, BusDeviceFunction, CAPABILITIES_POINTER_REGISTER,
-    COMMAND_REGISTER, ConfigurationAccess, HEADER_TYPE_BRIDGE, Register, SegmentGroup,
-    VENDOR_ID_REGISTER,
+    BASE_ADDRESS_REGISTER_0, BUS_NUMBERS_REGISTER, BusDeviceFunction,
+    CAPABILITIES_POINTER_REGISTER, COMMAND_REGISTER, ConfigurationAccess, HEADER_TYPE_BRIDGE,
+    Register, SegmentGroup, VENDOR_ID_REGISTER,
 };
 
-const DWORDS: usize = 1024;
+const DOUBLE_WORDS: usize = 1024;
 
 /// The Status register's capability list bit, bit 4 of its half of the command dword.
-const STATUS_CAPABILITIES_LIST_DWORD_BIT: u32 = 1 << (16 + 4);
+const STATUS_CAPABILITIES_LIST_DOUBLE_WORD_BIT: u32 = 1 << (16 + 4);
 
 /// The first byte after the standard header, where the conventional capability list starts.
 const CAPABILITY_LIST_START: u32 = 0x40;
@@ -25,8 +25,8 @@ const COMMAND_WRITABLE_MASK: u32 = 0x0000_07ff;
 
 /// One function's 4 KiB, as dwords, with the bits software may write.
 struct Page {
-    value: [u32; DWORDS],
-    writable: [u32; DWORDS],
+    value: [u32; DOUBLE_WORDS],
+    writable: [u32; DOUBLE_WORDS],
     /// The offset of the last conventional capability, or 0 for none.
     last_capability: u32,
     /// The offset of the last extended capability, or 0 for none.
@@ -39,8 +39,8 @@ struct Page {
 impl Page {
     fn new() -> Page {
         Page {
-            value: [0; DWORDS],
-            writable: [0; DWORDS],
+            value: [0; DOUBLE_WORDS],
+            writable: [0; DOUBLE_WORDS],
             last_capability: 0,
             last_extended_capability: 0,
             next_capability: CAPABILITY_LIST_START,
@@ -61,14 +61,14 @@ impl Page {
 ///
 /// A function nobody added reads `0xffff_ffff` and ignores writes, as an empty slot does. A
 /// function that was added reads what the builder set and keeps a write only in the bits its
-/// writable mask names, so a base address register added with [`add_memory_bar_32`] reads back its
-/// size mask after a write of all ones, which is how [`read_bars`](crate::read_bars) sizes it.
+/// writable mask names, so a base address register added with [`add_memory_base_address_register_32`] reads back its
+/// size mask after a write of all ones, which is how [`read_base_address_registers`](crate::read_base_address_registers) sizes it.
 /// Status bits that clear on a write of one are not simulated.
 ///
 /// The builder's methods that take a slot or a list position panic on a value no function can hold,
 /// since a test that builds one has a mistake to fix and no input to refuse.
 ///
-/// [`add_memory_bar_32`]: SimulatedConfigurationSpace::add_memory_bar_32
+/// [`add_memory_base_address_register_32`]: SimulatedConfigurationSpace::add_memory_base_address_register_32
 ///
 /// # Examples
 ///
@@ -84,26 +84,29 @@ impl Page {
 ///     .collect();
 /// assert_eq!(found.len(), 1);
 /// ```
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Default)]
 pub struct SimulatedConfigurationSpace {
     pages: BTreeMap<BusDeviceFunction, Page>,
     /// The segment group this space is a window into, which the walks compare an address with.
-    segment: SegmentGroup,
+    segment_group: SegmentGroup,
 }
 
 impl SimulatedConfigurationSpace {
     /// A space with no function in it, and a window into segment group 0: every read is
     /// `0xffff_ffff`.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub fn new() -> SimulatedConfigurationSpace {
         SimulatedConfigurationSpace::default()
     }
 
-    /// **Make this the window into `segment`**, so a test can drive a multi-segment machine: with
+    /// **Make this the window into `segment_group`**, so a test can drive a multi-segment machine: with
     /// segment group 1 the space refuses an address in any other, as hardware does, and its
     /// functions are the ones added at segment group 1.
-    pub fn set_segment_group(&mut self, segment: SegmentGroup) -> &mut Self {
-        self.segment = segment;
+    /// Name: ratified 2026-12-16 (UTC).
+    pub fn set_segment_group(&mut self, segment_group: SegmentGroup) -> &mut Self {
+        self.segment_group = segment_group;
         self
     }
 
@@ -113,6 +116,7 @@ impl SimulatedConfigurationSpace {
 
     /// **Add an endpoint**: header type 0, the vendor and device identifiers read-only, and the
     /// Command register's low eleven bits writable. Replaces a function already at that address.
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn add_function(
         &mut self,
         function: BusDeviceFunction,
@@ -136,6 +140,7 @@ impl SimulatedConfigurationSpace {
 
     /// **Add a PCI-to-PCI bridge** with the three bus numbers of its secondary side. Header type
     /// 1; the bus numbers are writable, as firmware writes them.
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn add_bridge(
         &mut self,
         function: BusDeviceFunction,
@@ -160,6 +165,7 @@ impl SimulatedConfigurationSpace {
 
     /// **Set the header-type byte** at offset `0x0e`: bit 7 marks a multifunction device and the
     /// low bits pick the header layout. Creates the function when none was added.
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn set_header_type(&mut self, function: BusDeviceFunction, header_type: u8) -> &mut Self {
         let page = self.page(function);
         let index = 0x0c / 4;
@@ -169,6 +175,7 @@ impl SimulatedConfigurationSpace {
 
     /// **Set one dword and the bits software may write in it.** Creates the function, with zeros
     /// everywhere else, when none was added at that address.
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn set_register(
         &mut self,
         function: BusDeviceFunction,
@@ -180,7 +187,8 @@ impl SimulatedConfigurationSpace {
         self
     }
 
-    /// **Add a 32-bit memory base address register** in slot `slot` (0 to 5), assigned at
+    /// **Add a 32-bit memory base address register** (`add_memory_base_address_register_32`, PCI
+    /// Local Bus Specification 3.0, section 6.2.5.1) in slot `slot` (0 to 5), assigned at
     /// `base_physical_address`, decoding `size_bytes`. The bits below the size are read-only, so a
     /// write of all ones reads back as the size mask.
     ///
@@ -188,7 +196,9 @@ impl SimulatedConfigurationSpace {
     ///
     /// When `slot` is above 5, or `size_bytes` is not a power of two of at least 16 that fits 32
     /// bits.
-    pub fn add_memory_bar_32(
+    /// Name: ratified 2026-12-16 (UTC).
+    #[doc(alias = "add_memory_bar_32")]
+    pub fn add_memory_base_address_register_32(
         &mut self,
         function: BusDeviceFunction,
         slot: u8,
@@ -200,19 +210,22 @@ impl SimulatedConfigurationSpace {
             size_bytes.is_power_of_two() && size_bytes >= 16,
             "a memory base address register decodes a power of two of at least 16 bytes"
         );
-        let register = Register::new(BAR0_REGISTER.offset() + 4 * u32::from(slot));
+        let register = Register::new(BASE_ADDRESS_REGISTER_0.offset() + 4 * u32::from(slot));
         let mask = !(size_bytes - 1);
         self.page(function)
             .set(register, base_physical_address & mask, mask);
         self
     }
 
-    /// **Add a 64-bit memory base address register** in slots `slot` and `slot + 1`.
+    /// **Add a 64-bit memory base address register** (`add_memory_base_address_register_64`, PCI
+    /// Local Bus Specification 3.0, section 6.2.5.1) in slots `slot` and `slot + 1`.
     ///
     /// # Panics
     ///
     /// When `slot` is above 4, or `size_bytes` is not a power of two of at least 16.
-    pub fn add_memory_bar_64(
+    /// Name: ratified 2026-12-16 (UTC).
+    #[doc(alias = "add_memory_bar_64")]
+    pub fn add_memory_base_address_register_64(
         &mut self,
         function: BusDeviceFunction,
         slot: u8,
@@ -224,7 +237,7 @@ impl SimulatedConfigurationSpace {
             size_bytes.is_power_of_two() && size_bytes >= 16,
             "a memory base address register decodes a power of two of at least 16 bytes"
         );
-        let low = Register::new(BAR0_REGISTER.offset() + 4 * u32::from(slot));
+        let low = Register::new(BASE_ADDRESS_REGISTER_0.offset() + 4 * u32::from(slot));
         let high = Register::new(low.offset() + 4);
         let mask = !(size_bytes - 1);
         let base = base_physical_address & mask;
@@ -242,6 +255,7 @@ impl SimulatedConfigurationSpace {
     /// # Panics
     ///
     /// When the capability would end past `0xff`.
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn add_capability(&mut self, function: BusDeviceFunction, id: u8, body: &[u8]) -> u32 {
         let page = self.page(function);
         let at = page.next_capability;
@@ -256,7 +270,7 @@ impl SimulatedConfigurationSpace {
         store_bytes(page, at, &bytes);
         if page.last_capability == 0 {
             page.value[COMMAND_REGISTER.offset() as usize / 4] |=
-                STATUS_CAPABILITIES_LIST_DWORD_BIT;
+                STATUS_CAPABILITIES_LIST_DOUBLE_WORD_BIT;
             let pointer = CAPABILITIES_POINTER_REGISTER.offset() as usize / 4;
             page.value[pointer] = (page.value[pointer] & !0xff) | at;
         } else {
@@ -274,6 +288,7 @@ impl SimulatedConfigurationSpace {
     /// # Panics
     ///
     /// When the capability would end past `0xfff`.
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn add_extended_capability(
         &mut self,
         function: BusDeviceFunction,
@@ -303,25 +318,25 @@ impl SimulatedConfigurationSpace {
 /// Store `bytes` (a multiple of four) at the dword-aligned `at`, read-only.
 fn store_bytes(page: &mut Page, at: u32, bytes: &[u8]) {
     for (index, chunk) in bytes.as_chunks::<4>().0.iter().enumerate() {
-        let dword = at as usize / 4 + index;
-        page.value[dword] = u32::from_le_bytes(*chunk);
-        page.writable[dword] = 0;
+        let double_word = at as usize / 4 + index;
+        page.value[double_word] = u32::from_le_bytes(*chunk);
+        page.writable[double_word] = 0;
     }
 }
 
 impl ConfigurationAccess for SimulatedConfigurationSpace {
     fn segment_group(&self) -> SegmentGroup {
-        self.segment
+        self.segment_group
     }
 
-    fn read32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
+    fn read_u32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
         match self.pages.get(&function) {
             Some(page) => page.value[register.offset() as usize / 4],
             None => u32::MAX,
         }
     }
 
-    fn write32(&mut self, function: BusDeviceFunction, register: Register<u32>, value: u32) {
+    fn write_u32(&mut self, function: BusDeviceFunction, register: Register<u32>, value: u32) {
         if let Some(page) = self.pages.get_mut(&function) {
             let index = register.offset() as usize / 4;
             let mask = page.writable[index];
