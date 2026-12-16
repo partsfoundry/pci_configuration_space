@@ -119,6 +119,15 @@ ran over twelve CPU-minutes without finishing, so the crate does not keep it.
 - `bridge_buses`: the primary, secondary and subordinate bus numbers of one bridge's header.
 - `header_type`, `is_multifunction`, `command`, `write_command` and `interrupt_pin`: the header
   registers a driver reads or sets before it uses a function.
+- `ClassCode`: the specification's class code table. It has a variant for every class and
+  subclass the PCI Code and ID Assignment Specification publishes, 121 of them, and each variant
+  carries the specification's own words in its documentation and `#[doc(alias)]`. The
+  `BaseClass` enum and `ClassCode::base_class` answer the base class in one comparison, so a
+  driver writes `class.base_class() == BaseClass::MassStorageController` instead of shifting the
+  code. `Function::class_code()` reads a function's code as a `ClassCode`, and
+  `Function::class()` still answers the raw dword. The table comes from `pci.ids` in
+  `class_codes.tsv`, with its version and the date it was read, and a test compares the two in
+  both directions.
 - `InterruptPin::swizzle`: the rotation each bridge applies to a pin, so a caller maps a function's
   pin to its slot's pin on the bus above. `InterruptPin::route_to_host_bridge` composes it over
   the chain of functions from the device up to the root bus, which the caller supplies, and
@@ -288,6 +297,9 @@ cd fuzz && cargo +nightly fuzz run pci_configuration_space_walks -- -max_total_t
 
 ## BUGS
 
+- `ClassCode` names the class and subclass only. The programming interface byte below the
+  subclass picks the interface the function speaks, and no type here reads it: the variant keeps
+  the class and subclass, and `Function::class()` carries the whole dword.
 - `InterruptPin::swizzle` is the standard rotation across one bridge. A board with its own routing
   needs the device tree's `interrupt-map`, which this crate does not read.
 - `InterruptPin::swizzle` and `route_to_host_bridge` turn a pin by the device number on every

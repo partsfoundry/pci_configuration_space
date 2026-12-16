@@ -1,0 +1,141 @@
+# The PCI class code table, vendored.
+#
+# Source: pci.ids, the PCI ID Project's published list, version 2026.12.14, dated
+# 2026-12-14 03:15:04 UTC, read on 2026-12-16 UTC from https://pci-ids.ucw.cz/v2.2/pci.ids.
+#
+# Its class section reproduces the table that the PCI Code and ID Assignment Specification
+# publishes (revision 1.20, 2026-11-05, the current revision on the date read). That
+# specification is behind the PCI-SIG member sign-in and could not be read here, so the copy
+# vendored is the PCI ID Project's, which every distribution ships and which the project keeps
+# in step with the specification. It is a transcription, not the owner's own file: its class
+# lines are copied whole from the specification's tables, and where a line carries a
+# transcription slip the file keeps it (class 07h subclass 05h reads "Smard Card controller" for
+# a smart card controller) and the crate's identifier does not.
+#
+# Fields, tab separated: the class byte, the subclass byte, and the class's own words as the
+# source spells them. A class that publishes no subclass has `--` in the second field, and the
+# class is the entry.
+#
+# src/class_code.rs holds the table and src/tests/class_codes.rs compares the two, in both
+# directions, and names the entry when they differ. A change to one is a change to both.
+00	00	Non-VGA unclassified device
+00	01	VGA compatible unclassified device
+00	05	Image coprocessor
+01	00	SCSI storage controller
+01	01	IDE interface
+01	02	Floppy disk controller
+01	03	IPI bus controller
+01	04	RAID bus controller
+01	05	ATA controller
+01	06	SATA controller
+01	07	Serial Attached SCSI controller
+01	08	Non-Volatile memory controller
+01	09	Universal Flash Storage controller
+01	80	Mass storage controller
+02	00	Ethernet controller
+02	01	Token ring network controller
+02	02	FDDI network controller
+02	03	ATM network controller
+02	04	ISDN controller
+02	05	WorldFip controller
+02	06	PICMG controller
+02	07	Infiniband controller
+02	08	Fabric controller
+02	80	Network controller
+03	00	VGA compatible controller
+03	01	XGA compatible controller
+03	02	3D controller
+03	80	Display controller
+04	00	Multimedia video controller
+04	01	Multimedia audio controller
+04	02	Computer telephony device
+04	03	Audio device
+04	80	Multimedia controller
+05	00	RAM memory
+05	01	FLASH memory
+05	02	CXL
+05	80	Memory controller
+06	00	Host bridge
+06	01	ISA bridge
+06	02	EISA bridge
+06	03	MicroChannel bridge
+06	04	PCI bridge
+06	05	PCMCIA bridge
+06	06	NuBus bridge
+06	07	CardBus bridge
+06	08	RACEway bridge
+06	09	Semi-transparent PCI-to-PCI bridge
+06	0a	InfiniBand to PCI host bridge
+06	80	Bridge
+07	00	Serial controller
+07	01	Parallel controller
+07	02	Multiport serial controller
+07	03	Modem
+07	04	GPIB controller
+07	05	Smard Card controller
+07	80	Communication controller
+08	00	PIC
+08	01	DMA controller
+08	02	Timer
+08	03	RTC
+08	04	PCI Hot-plug controller
+08	05	SD Host controller
+08	06	IOMMU
+08	07	Root Complex Event Collector
+08	80	System peripheral
+08	99	Timing Card
+09	00	Keyboard controller
+09	01	Digitizer Pen
+09	02	Mouse controller
+09	03	Scanner controller
+09	04	Gameport controller
+09	80	Input device controller
+0a	00	Generic Docking Station
+0a	80	Docking Station
+0b	00	386
+0b	01	486
+0b	02	Pentium
+0b	10	Alpha
+0b	20	Power PC
+0b	30	MIPS
+0b	40	Co-processor
+0c	00	FireWire (IEEE 1394)
+0c	01	ACCESS Bus
+0c	02	SSA
+0c	03	USB controller
+0c	04	Fibre Channel
+0c	05	SMBus
+0c	06	InfiniBand
+0c	07	IPMI Interface
+0c	08	SERCOS interface
+0c	09	CANBUS
+0c	0a	MIPI I3C
+0c	80	Serial bus controller
+0d	00	IRDA controller
+0d	01	Consumer IR controller
+0d	10	RF controller
+0d	11	Bluetooth
+0d	12	Broadband
+0d	20	802.11a 5 GHz controller
+0d	21	802.11b 2.4 GHz controller
+0d	40	Cellular controller/modem
+0d	41	Cellular controller/modem plus Ethernet (802.11)
+0d	80	Wireless controller
+0e	00	I2O
+0f	01	Satellite TV controller
+0f	02	Satellite audio communication controller
+0f	03	Satellite voice communication controller
+0f	04	Satellite data communication controller
+10	00	Network and computing encryption device
+10	10	Entertainment encryption device
+10	80	Encryption controller
+11	00	DPIO module
+11	01	Performance counters
+11	10	Communication synchronizer
+11	20	Signal processing management
+11	80	Signal processing controller
+12	00	Processing accelerators
+12	01	SNIA Smart Data Accelerator Interface (SDXI) controller
+13	--	Non-Essential Instrumentation
+40	--	Coprocessor
+ff	--	Unassigned class

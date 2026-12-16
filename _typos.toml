@@ -8,6 +8,9 @@
 
 [default]
 locale = "en-us"
+# The specification's name of the standard at class 0ch subclass 04h, and the standard's own
+# spelling: Fibre Channel is what the ANSI T11 family calls it, and class_codes.tsv quotes it.
+extend-words = { Fibre = "Fibre", fibre = "fibre" }
 # The release workflow's two organization secret names, fixed by the shared release workflow. Their
 # first word reads as a misspelling to typos, and the names cannot change here.
 extend-ignore-identifiers-re = ["^[A-Z]+_SMELTER_(APP_ID|PRIVATE_KEY)$"]
