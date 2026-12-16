@@ -1266,7 +1266,7 @@ impl fmt::Display for BaseAddressRegisterError {
 
 impl core::error::Error for BaseAddressRegisterError {}
 
-/// A probe's mask was not one [`size_from_mask`] can size; [`probe_bar`] adds the register's
+/// A probe's mask was not one [`size_from_mask`] can size; [`probe_base_address_register`] adds the register's
 /// offset to make it a [`BaseAddressRegisterError`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MaskCause {
@@ -1275,18 +1275,18 @@ enum MaskCause {
 }
 
 /// The address bits of a 32-bit memory BAR: everything above the four type and prefetch bits.
-const BAR_DECODE_BITS_32: u64 = 0xffff_fff0;
+const BASE_ADDRESS_REGISTER_DECODE_BITS_32: u64 = 0xffff_fff0;
 /// The address bits of a 64-bit memory BAR, both halves.
-const BAR_DECODE_BITS_64: u64 = 0xffff_ffff_ffff_fff0;
+const BASE_ADDRESS_REGISTER_DECODE_BITS_64: u64 = 0xffff_ffff_ffff_fff0;
 /// The address bits of an I/O BAR: everything above the space bit and the reserved bit.
-const BAR_DECODE_BITS_INPUT_OUTPUT: u64 = 0xffff_fffc;
+const BASE_ADDRESS_REGISTER_DECODE_BITS_INPUT_OUTPUT: u64 = 0xffff_fffc;
 /// The address bits of an I/O BAR that decodes 16 bits, as the specification lets one do: the
 /// upper half reads back zero after the probe.
-const BAR_DECODE_BITS_INPUT_OUTPUT_16: u64 = 0xfffc;
+const BASE_ADDRESS_REGISTER_DECODE_BITS_INPUT_OUTPUT_16: u64 = 0xfffc;
 
 /// **A BAR's size from the address bits that stayed set after the all-ones probe.** The
 /// size is the lowest set bit, as OpenBSD's `PCI_MAPREG_MEM_SIZE` (`mr & -mr`) and Linux's
-/// `pci_size` compute it. `decode_bits` is the BAR's width, one of the `BAR_DECODE_BITS_`
+/// `pci_size` compute it. `decode_bits` is the BAR's width, one of the `BASE_ADDRESS_REGISTER_DECODE_BITS_`
 /// constants, and `mask` must already be masked by it. The lowest set bit is taken as
 /// `1 << trailing_zeros`, since `isolate_lowest_one` is not yet stable on the toolchain the Kani
 /// proofs build with.
@@ -1330,7 +1330,7 @@ pub enum BaseAddressRegisterSlot {
 
 /// How many BAR slots a header layout has: six for an endpoint (type 0), two for a bridge (type
 /// 1), and none for any other layout, whose BAR slots this crate does not know.
-const fn bar_slots(header_type: u8) -> u8 {
+const fn base_address_register_slots(header_type: u8) -> u8 {
     match header_type {
         0 => 6,
         HEADER_TYPE_BRIDGE => 2,
@@ -1339,7 +1339,7 @@ const fn bar_slots(header_type: u8) -> u8 {
 }
 
 /// The register of BAR slot `slot`, 0 to 5: [`BASE_ADDRESS_REGISTER_0`] and the dwords after it.
-const fn bar_register(slot: u8) -> Register<u32> {
+const fn base_address_register_register(slot: u8) -> Register<u32> {
     Register::new(BASE_ADDRESS_REGISTER_0.offset() + slot as u32 * 4)
 }
 
@@ -1396,7 +1396,7 @@ pub fn read_base_address_register<A: ConfigurationAccess + ?Sized>(
 ) -> Result<BaseAddressRegisterSlot, BaseAddressRegisterError> {
     ensure_served(bus_device_function.segment_group(), access)
         .map_err(BaseAddressRegisterError::not_served)?;
-    let slots = bar_slots(header_type(bus_device_function, access));
+    let slots = base_address_register_slots(header_type(bus_device_function, access));
     if slot >= usize::from(slots) {
         return Err(BaseAddressRegisterError::SlotOutOfRange { slot });
     }
@@ -1406,14 +1406,15 @@ pub fn read_base_address_register<A: ConfigurationAccess + ?Sized>(
     let mut upper_half = false;
     for before in 0..slot {
         upper_half = !upper_half
-            && states_64_bit_memory(
-                access.read_u32(bus_device_function, bar_register(before as u8)),
-            );
+            && states_64_bit_memory(access.read_u32(
+                bus_device_function,
+                base_address_register_register(before as u8),
+            ));
     }
     if upper_half {
         return Ok(BaseAddressRegisterSlot::UpperHalf);
     }
-    probe_bar(bus_device_function, access, slot as u8, slots).0
+    probe_base_address_register(bus_device_function, access, slot as u8, slots).0
 }
 
 /// **Every base address register slot of a function, in slot order**
@@ -1445,8 +1446,8 @@ pub fn read_base_address_register<A: ConfigurationAccess + ?Sized>(
 ///
 /// let function = BusDeviceFunction::new(0, 1, 0).unwrap();
 /// let slots: Vec<_> = read_base_address_registers(function, &mut OneRegion { probing: false }).unwrap().collect();
-/// let Ok(BaseAddressRegisterSlot::Sized(bar)) = slots[0] else { panic!("BAR 0 was not sized") };
-/// assert_eq!((bar.base_physical_address(), bar.size_bytes()), (0x4000_0000, 0x1000));
+/// let Ok(BaseAddressRegisterSlot::Sized(base_address_register)) = slots[0] else { panic!("BAR 0 was not sized") };
+/// assert_eq!((base_address_register.base_physical_address(), base_address_register.size_bytes()), (0x4000_0000, 0x1000));
 /// assert!(slots[1..].iter().all(|slot| *slot == Ok(BaseAddressRegisterSlot::Unimplemented)));
 /// ```
 ///
@@ -1494,9 +1495,9 @@ impl<A: ConfigurationAccess + ?Sized> Iterator for BaseAddressRegisters<'_, A> {
     type Item = Result<BaseAddressRegisterSlot, BaseAddressRegisterError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let slots = *self
-            .slots
-            .get_or_insert_with(|| bar_slots(header_type(self.bus_device_function, self.access)));
+        let slots = *self.slots.get_or_insert_with(|| {
+            base_address_register_slots(header_type(self.bus_device_function, self.access))
+        });
         if self.slot >= slots {
             return None;
         }
@@ -1505,7 +1506,8 @@ impl<A: ConfigurationAccess + ?Sized> Iterator for BaseAddressRegisters<'_, A> {
         if core::mem::take(&mut self.upper_half) {
             return Some(Ok(BaseAddressRegisterSlot::UpperHalf));
         }
-        let (answer, is_64_bit) = probe_bar(self.bus_device_function, self.access, slot, slots);
+        let (answer, is_64_bit) =
+            probe_base_address_register(self.bus_device_function, self.access, slot, slots);
         self.upper_half = is_64_bit;
         Some(answer)
     }
@@ -1536,7 +1538,7 @@ impl<A: ConfigurationAccess + ?Sized> fmt::Debug for BaseAddressRegisters<'_, A>
 /// **Probe and size the register in `slot`**, which the caller knows is not an upper half and is
 /// below `slots`. Also answers whether the register states a 64-bit BAR, refused or not, since the
 /// slot after one is its upper half either way.
-fn probe_bar<A: ConfigurationAccess + ?Sized>(
+fn probe_base_address_register<A: ConfigurationAccess + ?Sized>(
     bus_device_function: BusDeviceFunction,
     access: &mut A,
     slot: u8,
@@ -1545,7 +1547,7 @@ fn probe_bar<A: ConfigurationAccess + ?Sized>(
     Result<BaseAddressRegisterSlot, BaseAddressRegisterError>,
     bool,
 ) {
-    let register = bar_register(slot);
+    let register = base_address_register_register(slot);
     let offset = register.offset();
     let original = access.read_u32(bus_device_function, register);
     let space = if original & 1 != 0 {
@@ -1582,21 +1584,22 @@ fn probe_bar<A: ConfigurationAccess + ?Sized>(
     access.write_u32(bus_device_function, register, original);
 
     let (base, mask, decode_bits) = if is_64_bit {
-        let high = bar_register(slot + 1);
+        let high = base_address_register_register(slot + 1);
         let original_high = access.read_u32(bus_device_function, high);
         access.write_u32(bus_device_function, high, u32::MAX);
         let mask_hi = access.read_u32(bus_device_function, high);
         access.write_u32(bus_device_function, high, original_high);
         (
-            ((original_high as u64) << 32) | (original as u64 & BAR_DECODE_BITS_32),
-            (((mask_hi as u64) << 32) | mask_lo as u64) & BAR_DECODE_BITS_64,
-            BAR_DECODE_BITS_64,
+            ((original_high as u64) << 32)
+                | (original as u64 & BASE_ADDRESS_REGISTER_DECODE_BITS_32),
+            (((mask_hi as u64) << 32) | mask_lo as u64) & BASE_ADDRESS_REGISTER_DECODE_BITS_64,
+            BASE_ADDRESS_REGISTER_DECODE_BITS_64,
         )
     } else if space == BaseAddressRegisterSpace::Io {
         let decode_bits = if mask_lo & 0xffff_0000 == 0 {
-            BAR_DECODE_BITS_INPUT_OUTPUT_16
+            BASE_ADDRESS_REGISTER_DECODE_BITS_INPUT_OUTPUT_16
         } else {
-            BAR_DECODE_BITS_INPUT_OUTPUT
+            BASE_ADDRESS_REGISTER_DECODE_BITS_INPUT_OUTPUT
         };
         (
             original as u64 & decode_bits,
@@ -1605,9 +1608,9 @@ fn probe_bar<A: ConfigurationAccess + ?Sized>(
         )
     } else {
         (
-            original as u64 & BAR_DECODE_BITS_32,
-            mask_lo as u64 & BAR_DECODE_BITS_32,
-            BAR_DECODE_BITS_32,
+            original as u64 & BASE_ADDRESS_REGISTER_DECODE_BITS_32,
+            mask_lo as u64 & BASE_ADDRESS_REGISTER_DECODE_BITS_32,
+            BASE_ADDRESS_REGISTER_DECODE_BITS_32,
         )
     };
 

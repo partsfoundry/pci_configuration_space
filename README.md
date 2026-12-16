@@ -63,7 +63,7 @@ in six steps:
 2. Read the `BaseAddressRegister` that `table_base_address_register_index()` names with `read_base_address_register`, indexing the caller's own six slots.
 3. Call `message_control`, then `write_message_control` with `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_FUNCTION_MASK` set.
 4. Call `program_entry` for each entry the driver uses, through a caller implementation of
-   `MessageSignaledInterruptExtendedTableAccess` that maps the table at `bar.base_physical_address() + table_offset()` and
+   `MessageSignaledInterruptExtendedTableAccess` that maps the table at `base_address_register.base_physical_address() + table_offset()` and
    writes with volatile access.
 5. Call `write_message_control` with `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENABLE` set and `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_FUNCTION_MASK` clear.
 6. Call `set_entry_masked(false)` for each entry, last.

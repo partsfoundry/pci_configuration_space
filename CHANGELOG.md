@@ -23,6 +23,21 @@ sentence beside it.
   `MessageSignaledInterruptExtendedCapability::set_entry_masked`.
 ### Breaking changes
 
+- The remaining base address register identifiers spell the acronym out, as the acronym rule
+  requires: `BAR_DECODE_BITS_32`, `BAR_DECODE_BITS_64`, `BAR_DECODE_BITS_INPUT_OUTPUT`,
+  `BAR_DECODE_BITS_INPUT_OUTPUT_16` and `BAR_SLOTS` become
+  `BASE_ADDRESS_REGISTER_DECODE_BITS_32`, `BASE_ADDRESS_REGISTER_DECODE_BITS_64`,
+  `BASE_ADDRESS_REGISTER_DECODE_BITS_INPUT_OUTPUT`,
+  `BASE_ADDRESS_REGISTER_DECODE_BITS_INPUT_OUTPUT_16` and `BASE_ADDRESS_REGISTER_SLOTS`.
+  `MessageSignaledInterruptExtendedProgrammingError::TableBarIsNotMemory` becomes
+  `TableBaseAddressRegisterIsNotMemory`; its `bar` field and the `bar` field of
+  `EntryDoesNotFitBaseAddressRegister` become `base_address_register_index`;
+  `bar_offset_bytes` becomes `base_address_register_offset_bytes`; and the `bar` parameters of
+  `program_entry`, `set_entry_masked` and the private `entry_base_offset` become
+  `base_address_register`. Private helpers `bar_slots`, `bar_register`, `probe_bar`,
+  `memory_bar`, `bar_offset`, the test constant `BAR0_DOUBLE_WORD` and the test locals and names
+  follow the same rule, as does the doctest local `bar1`. The #57 ruling ratified the changed
+  public names on 2026-12-16 UTC.
 - The base address register family spells `bar` out. `bar` is met only by a driver author, and a
   stranger should read the crate without asking. `Bar` becomes `BaseAddressRegister`, `Bars`
   becomes `BaseAddressRegisters`, and `BarSlot` becomes `BaseAddressRegisterSlot` with `Sized`

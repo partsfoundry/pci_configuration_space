@@ -7,15 +7,15 @@ value written to the control dword is wrong, and the entry is not masked after t
 Expected to fail: the harness's value assertion on the first write, which expects `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED`
 at offset 12 and sees `0`; the offset assertion passes because offset 12 is still first.
 
-Region: 1 src/msix_table.rs MessageSignaledInterruptExtendedCapability::program_entry sha256:34f0ae0f6190a537593ce1ee8128e3c11876859f90ee5704c24b8013a5512de7
+Region: 1 src/msix_table.rs MessageSignaledInterruptExtendedCapability::program_entry sha256:6a5a7329746f64673c66b800837ba835b9b27a4343e465d0b1e01d3a713f54f3
 
 diff --git a/src/msix_table.rs b/src/msix_table.rs
 --- a/src/msix_table.rs
 +++ b/src/msix_table.rs
-@@ -253,10 +253,7 @@
+@@ -261,10 +261,7 @@
          message_data: u32,
      ) -> Result<(), MessageSignaledInterruptExtendedProgrammingError> {
-         let entry_offset = self.entry_base_offset(bar, index)?;
+         let entry_offset = self.entry_base_offset(base_address_register, index)?;
 -        table.write32(
 -            entry_offset + 12,
 -            MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED,

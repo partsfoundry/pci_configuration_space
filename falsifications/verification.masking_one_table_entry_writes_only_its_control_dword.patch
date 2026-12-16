@@ -11,7 +11,7 @@ Region: 1 src/msix_table.rs MessageSignaledInterruptExtendedCapability::set_entr
 diff --git a/src/msix_table.rs b/src/msix_table.rs
 --- a/src/msix_table.rs
 +++ b/src/msix_table.rs
-@@ -284,7 +284,7 @@
+@@ -292,7 +292,7 @@
          let value = if masked {
              MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED
          } else {
