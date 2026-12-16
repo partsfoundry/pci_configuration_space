@@ -366,12 +366,12 @@ fn a_space_serving_another_segment_group_names_that_group() {
     let serving = SegmentGroup::new(1);
     let mut space = SimulatedConfigurationSpace::new();
     space.set_segment_group(serving);
-    let nvme = BusDeviceFunction::in_segment(serving, 0, 0x1d, 0).unwrap();
-    space.add_function(nvme, 0x1b36, 0x0010);
+    let drive = BusDeviceFunction::in_segment(serving, 0, 0x1d, 0).unwrap();
+    space.add_function(drive, 0x1b36, 0x0010);
 
     let found: Vec<_> = walk(&mut space, serving, 0, 256).unwrap().collect();
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].bus_device_function(), nvme);
+    assert_eq!(found[0].bus_device_function(), drive);
 
     match walk(&mut space, SegmentGroup::ZERO, 0, 256) {
         Err(SegmentGroupError::NotServed { named, served, .. }) => {
