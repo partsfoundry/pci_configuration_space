@@ -11,7 +11,7 @@ regime this harness quantifies over and nothing a fixture supplies.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1617,10 +1617,7 @@
+@@ -1619,10 +1619,7 @@
          return (Ok(BaseAddressRegisterSlot::Unimplemented), is_64_bit);
      }
      let sized = match size_from_mask(mask, decode_bits) {

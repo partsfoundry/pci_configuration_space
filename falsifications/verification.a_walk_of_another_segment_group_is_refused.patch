@@ -16,7 +16,7 @@ among them) fail on the same patch, each at the `unwrap_err` of the read it expe
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -895,7 +895,6 @@
+@@ -897,7 +897,6 @@
      root_bus: u8,
      ceiling: u16,
  ) -> Result<Walk<'_, A>, SegmentGroupError> {
