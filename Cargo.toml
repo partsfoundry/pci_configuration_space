@@ -3,7 +3,7 @@ name = "pci_configuration_space"
 version = "0.2.0"
 edition = "2024"
 rust-version = "1.88"
-description = "PCI configuration-space decoding over an access trait: ECAM addressing, bus walks, BAR sizing, capability lists, and the interrupt capabilities"
+description = "PCI configuration-space decoding and the MSI-X table-entry trait over caller-supplied access: ECAM addressing, bus walks, BAR sizing, capability lists, and the interrupt capabilities"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/partsfoundry/pci_configuration_space"
 readme = "README.md"
@@ -20,10 +20,10 @@ include = [
 keywords = ["no-std", "pci", "pcie"]
 categories = ["no-std", "embedded", "hardware-support"]
 
-# The decode logic only: ECAM addressing, bus walks, BAR sizing, capability lists and the interrupt
-# capabilities. The caller supplies the volatile configuration-space access as a trait, so
-# all of this tests on a host against a fake configuration space in milliseconds. Pure logic,
-# `no_std`, dependency-free.
+# The decode logic and the MSI-X table-entry trait: ECAM addressing, bus walks, BAR sizing,
+# capability lists and the interrupt capabilities. The caller supplies the volatile
+# configuration-space access and the memory-mapped table window as traits, so all of this tests on
+# a host against a fake configuration space in milliseconds. Pure logic, `no_std`, dependency-free.
 
 [features]
 # Off by default. Exports `SimulatedConfigurationSpace`, a configuration space that answers as

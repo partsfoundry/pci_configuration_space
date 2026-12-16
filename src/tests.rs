@@ -2,6 +2,7 @@ use super::*;
 
 mod capability_entries;
 mod extended;
+mod msix_table;
 mod segment_group;
 
 /// The byte offsets of the header dwords the fixtures fill, as plain numbers a fixture can match

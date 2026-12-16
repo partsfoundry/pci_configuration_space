@@ -8,10 +8,12 @@ builds a value whose ECAM offset is device + 1, function 0: a second name for an
 Expected to fail: the harness's `assert!(device < 32 && function < 8)` in the `Ok` arm, at
 function 8.
 
+Region: 1 src/lib.rs BusDeviceFunction::with_segment_group sha256:f818e8f8bf834861760b41b4dc75605b294345c7b7bff2aae3d0f0b60f549f92
+
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -164,7 +164,7 @@
+@@ -168,7 +168,7 @@
          if device > 31 {
              return Err(BusDeviceFunctionError::DeviceOutOfRange { device });
          }
