@@ -707,7 +707,7 @@ fn programming_one_table_entry_writes_four_dwords_and_leaves_it_masked() {
     let index: u16 = kani::any();
     kani::assume(index < entries);
     let capability = any_capability(entries, table_offset, kani::any());
-    let message_address: u64 = kani::any();
+    let message_physical_address: u64 = kani::any();
     let message_data: u32 = kani::any();
     let size_bytes =
         u64::from(table_offset) + u64::from(index) * MSIX_ENTRY_BYTES + MSIX_ENTRY_BYTES;
@@ -722,14 +722,20 @@ fn programming_one_table_entry_writes_four_dwords_and_leaves_it_masked() {
     let mut table = FourWrites {
         expected: [
             (entry_offset + 12, MSIX_ENTRY_MASKED),
-            (entry_offset, message_address as u32),
-            (entry_offset + 4, (message_address >> 32) as u32),
+            (entry_offset, message_physical_address as u32),
+            (entry_offset + 4, (message_physical_address >> 32) as u32),
             (entry_offset + 8, message_data),
         ],
         count: 0,
         entry_control: 0,
     };
-    let answer = capability.program_entry(&bar, &mut table, index, message_address, message_data);
+    let answer = capability.program_entry(
+        &bar,
+        &mut table,
+        index,
+        message_physical_address,
+        message_data,
+    );
     assert!(answer.is_ok());
     assert!(table.count == 4);
     assert!(table.entry_control & MSIX_ENTRY_MASKED != 0);
@@ -758,21 +764,33 @@ fn a_refused_table_entry_writes_nothing() {
     let expected = expected_refusal(&capability, &bar, index);
     let mask_only: bool = kani::any();
     let masked: bool = kani::any();
-    let message_address: u64 = kani::any();
+    let message_physical_address: u64 = kani::any();
     let message_data: u32 = kani::any();
     let answer = if expected.is_err() {
         let mut table = PanicTable;
         if mask_only {
             capability.set_entry_masked(&bar, &mut table, index, masked)
         } else {
-            capability.program_entry(&bar, &mut table, index, message_address, message_data)
+            capability.program_entry(
+                &bar,
+                &mut table,
+                index,
+                message_physical_address,
+                message_data,
+            )
         }
     } else {
         let mut table = SinkTable;
         if mask_only {
             capability.set_entry_masked(&bar, &mut table, index, masked)
         } else {
-            capability.program_entry(&bar, &mut table, index, message_address, message_data)
+            capability.program_entry(
+                &bar,
+                &mut table,
+                index,
+                message_physical_address,
+                message_data,
+            )
         }
     };
     assert!(answer == expected);

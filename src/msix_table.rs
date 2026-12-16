@@ -146,7 +146,7 @@ impl MsixCapability {
         Ok(u32::from(index) * MSIX_ENTRY_BYTES as u32)
     }
 
-    /// Write entry `index` with `message_address` and `message_data`, and leave it masked.
+    /// Write entry `index` with `message_physical_address` and `message_data`, and leave it masked.
     ///
     /// The four dwords go in this order: vector control at entry offset 12 with
     /// [`MSIX_ENTRY_MASKED`], message address low at offset 0, message address high at offset 4,
@@ -237,13 +237,13 @@ impl MsixCapability {
         bar: &Bar,
         table: &mut T,
         index: u16,
-        message_address: u64,
+        message_physical_address: u64,
         message_data: u32,
     ) -> Result<(), MsixProgrammingError> {
         let entry_offset = self.entry_base_offset(bar, index)?;
         table.write32(entry_offset + 12, MSIX_ENTRY_MASKED);
-        table.write32(entry_offset, message_address as u32);
-        table.write32(entry_offset + 4, (message_address >> 32) as u32);
+        table.write32(entry_offset, message_physical_address as u32);
+        table.write32(entry_offset + 4, (message_physical_address >> 32) as u32);
         table.write32(entry_offset + 8, message_data);
         Ok(())
     }
