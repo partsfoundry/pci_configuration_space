@@ -1,0 +1,215 @@
+use super::*;
+
+/// A table that records every write, in order, so a test can assert the offsets and values.
+#[derive(Default)]
+struct RecordingTable {
+    writes: Vec<(u32, u32)>,
+}
+
+impl MsixTableAccess for RecordingTable {
+    fn write32(&mut self, table_offset: u32, value: u32) {
+        self.writes.push((table_offset, value));
+    }
+}
+
+/// A `Bar` in the space and at the size a test needs.
+fn bar(space: BarSpace, size_bytes: u64) -> Bar {
+    Bar {
+        base_physical_address: 0,
+        size_bytes,
+        space,
+        is_64_bit: false,
+        is_prefetchable: false,
+    }
+}
+
+/// A capability with the fake's offset and a table of `entries` entries at `table_offset`.
+fn capability(entries: u16, table_offset: u32) -> MsixCapability {
+    MsixCapability {
+        capability_offset: 0x70,
+        table_entries: entries,
+        table_bar: 1,
+        table_offset,
+        pending_bit_array_bar: 1,
+        pending_bit_array_offset: 0x2800,
+    }
+}
+
+#[test]
+fn a_table_entry_is_written_with_the_address_the_data_and_a_mask() {
+    let capability = msix_capability(at(0, 1, 0), &mut FakeCfg::new())
+        .unwrap()
+        .expect("the fake declares MSI-X");
+    let register = memory_bar(0x4000_0000, 0x10000, false);
+    let mut table = RecordingTable::default();
+    capability
+        .program_entry(&register, &mut table, 0, 0xfee0_1000, 0x0040)
+        .unwrap();
+    assert_eq!(
+        table.writes,
+        [
+            (12, MSIX_ENTRY_MASKED),
+            (0, 0xfee0_1000),
+            (4, 0),
+            (8, 0x0040),
+        ]
+    );
+}
+
+#[test]
+fn an_entry_at_the_end_of_the_table_is_refused() {
+    let capability = capability(3, 0x2000);
+    let register = memory_bar(0x4000_0000, 0x10000, false);
+    for index in [3, u16::MAX] {
+        let mut table = RecordingTable::default();
+        assert_eq!(
+            capability.program_entry(&register, &mut table, index, 0, 0),
+            Err(MsixProgrammingError::EntryOutOfRange {
+                offset: 0x70,
+                entries: 3,
+                index,
+            })
+        );
+        assert!(table.writes.is_empty());
+        let mut table = RecordingTable::default();
+        assert_eq!(
+            capability.set_entry_masked(&register, &mut table, index, true),
+            Err(MsixProgrammingError::EntryOutOfRange {
+                offset: 0x70,
+                entries: 3,
+                index,
+            })
+        );
+        assert!(table.writes.is_empty());
+    }
+}
+
+#[test]
+fn a_table_in_an_io_base_address_register_is_refused() {
+    let capability = capability(3, 0x2000);
+    let register = bar(BarSpace::InputOutput, 0x10000);
+    let mut table = RecordingTable::default();
+    assert_eq!(
+        capability.program_entry(&register, &mut table, 0, 0, 0),
+        Err(MsixProgrammingError::TableBarIsNotMemory {
+            offset: 0x70,
+            bar: 1,
+        })
+    );
+    assert!(table.writes.is_empty());
+    let mut table = RecordingTable::default();
+    assert_eq!(
+        capability.set_entry_masked(&register, &mut table, 0, true),
+        Err(MsixProgrammingError::TableBarIsNotMemory {
+            offset: 0x70,
+            bar: 1,
+        })
+    );
+    assert!(table.writes.is_empty());
+}
+
+#[test]
+fn a_table_past_the_end_of_its_register_is_refused() {
+    let capability = capability(2048, 0x1000);
+    let last = 2047;
+    let fits = memory_bar(0x4000_0000, 0x10000, false);
+    let mut table = RecordingTable::default();
+    capability
+        .program_entry(&fits, &mut table, last, 0xfee0_0000, 0x40)
+        .unwrap();
+    assert_eq!(table.writes.len(), 4);
+    let mut table = RecordingTable::default();
+    capability
+        .set_entry_masked(&fits, &mut table, last, true)
+        .unwrap();
+    assert_eq!(table.writes.len(), 1);
+
+    let short = memory_bar(0x4000_0000, 0x8fff, false);
+    let mut table = RecordingTable::default();
+    assert_eq!(
+        capability.program_entry(&short, &mut table, last, 0, 0),
+        Err(MsixProgrammingError::EntryDoesNotFitBaseAddressRegister {
+            offset: 0x70,
+            bar: 1,
+            index: last,
+            bar_offset_bytes: 0x9000,
+            size_bytes: 0x8fff,
+        })
+    );
+    assert!(table.writes.is_empty());
+    let mut table = RecordingTable::default();
+    assert_eq!(
+        capability.set_entry_masked(&short, &mut table, last, true),
+        Err(MsixProgrammingError::EntryDoesNotFitBaseAddressRegister {
+            offset: 0x70,
+            bar: 1,
+            index: last,
+            bar_offset_bytes: 0x9000,
+            size_bytes: 0x8fff,
+        })
+    );
+    assert!(table.writes.is_empty());
+}
+
+#[test]
+fn masking_and_unmasking_write_one_dword() {
+    let capability = capability(3, 0x2000);
+    let register = memory_bar(0x4000_0000, 0x10000, false);
+    let mut table = RecordingTable::default();
+    capability
+        .set_entry_masked(&register, &mut table, 2, true)
+        .unwrap();
+    assert_eq!(table.writes, [(2 * MSIX_ENTRY_BYTES as u32 + 12, 1)]);
+    table.writes.clear();
+    capability
+        .set_entry_masked(&register, &mut table, 2, false)
+        .unwrap();
+    assert_eq!(table.writes, [(2 * MSIX_ENTRY_BYTES as u32 + 12, 0)]);
+}
+
+#[test]
+fn a_refused_call_writes_nothing_and_names_the_first_fault() {
+    let capability = capability(3, 0x2000);
+    let register = bar(BarSpace::InputOutput, 0x10000);
+    let refused_for = |index, program: bool| {
+        let mut table = RecordingTable::default();
+        let answer = if program {
+            capability.program_entry(&register, &mut table, index, 0, 0)
+        } else {
+            capability.set_entry_masked(&register, &mut table, index, true)
+        };
+        assert_eq!(
+            answer,
+            Err(MsixProgrammingError::TableBarIsNotMemory {
+                offset: 0x70,
+                bar: 1,
+            })
+        );
+        assert!(table.writes.is_empty());
+    };
+    refused_for(3, true);
+    refused_for(3, false);
+}
+
+#[test]
+fn the_entry_offset_is_sixteen_bytes_per_index() {
+    assert_eq!(MSIX_ENTRY_BYTES, 16);
+    let capability = capability(2048, 0x1000);
+    let register = memory_bar(0x4000_0000, 0x10000, false);
+    for index in [0, 1, 2047] {
+        let mut table = RecordingTable::default();
+        capability
+            .set_entry_masked(&register, &mut table, index, true)
+            .unwrap();
+        assert_eq!(
+            table.writes,
+            [(
+                index as u32 * MSIX_ENTRY_BYTES as u32 + 12,
+                MSIX_ENTRY_MASKED
+            )]
+        );
+    }
+    let end = u64::from(capability.table_offset()) + 2047 * MSIX_ENTRY_BYTES + MSIX_ENTRY_BYTES;
+    assert_eq!(end, 0x9000);
+    assert!(u64::from(u32::MAX).checked_add(end).is_some());
+}
