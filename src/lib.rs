@@ -1,4 +1,4 @@
-//! PCI configuration space: the decode logic, and none of the memory-mapped input and output. It
+//! PCI configuration space: the decode logic and the trait through which a caller writes an MSI-X table entry, while the memory-mapped input and output stay in the caller's implementation. It
 //! addresses a function in the enhanced configuration access mechanism (ECAM) window, walks a
 //! machine's buses for functions, sizes a function's base address registers, and decodes its
 //! capability lists, all through one [`ConfigurationAccess`] the caller implements. A host
@@ -54,6 +54,7 @@ use core::fmt;
 mod capability_entries;
 mod class_code;
 mod extended;
+mod msix_table;
 mod register;
 mod segment_group;
 #[cfg(feature = "simulator")]
@@ -66,6 +67,7 @@ pub use class_code::{BaseClass, ClassCode};
 pub use extended::{
     ExtendedCapabilityEntries, ExtendedCapabilityEntry, extended_capability_entries,
 };
+pub use msix_table::{MsixProgrammingError, MsixTableAccess};
 pub use register::{ConfigurationAccess, Register, RegisterError, RegisterWidth, read, write};
 pub(crate) use segment_group::ensure_served;
 pub use segment_group::{SegmentGroup, SegmentGroupError};

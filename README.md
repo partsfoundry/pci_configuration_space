@@ -8,7 +8,7 @@
 [![minimum Rust version](https://img.shields.io/badge/rust-1.88%2B-blue.svg)](https://github.com/partsfoundry/pci_configuration_space/blob/main/Cargo.toml)
 
 Decoding for Peripheral Component Interconnect (PCI) and PCI Express configuration space. The crate addresses a function by its segment group, bus,
-device and function, in the enhanced configuration access mechanism (ECAM) window of that segment group. It does no memory-mapped input or output. It walks a machine's buses for functions (following PCI-to-PCI
+device and function, in the enhanced configuration access mechanism (ECAM) window of that segment group. It decodes configuration space and defines the trait through which a caller writes a Message Signaled Interrupts (MSI) extended (MSI-X) table entry, while the memory-mapped input and output stay in the caller's implementation. It walks a machine's buses for functions (following PCI-to-PCI
 bridges), sizes a function's base address registers (BAR), and decodes its capability lists. Those
 lists hold Message Signaled Interrupts (MSI), MSI-X and, through `capability_entries`, any other capability. The
 crate reads and writes through the `ConfigurationAccess` trait, whose two required methods read
