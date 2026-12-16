@@ -1380,22 +1380,12 @@ const fn states_64_bit_memory(register: u32) -> bool {
 /// Prior art: OpenBSD's `pci_mapreg_info` (`sys/dev/pci/pci_map.c`, revision 1.33) sizes one
 /// register; [`read_base_address_registers`] is the loop of `pci_probe_device` (`sys/dev/pci/pci.c`).
 ///
-
-/// Sizing is all the crate does with a base address register: it does not program or assign a
-/// base address. A caller that relocates a window on a machine whose firmware prepared nothing
-/// writes the assignment itself, owning the placement: a free, properly aligned range inside
-/// every bridge window in front of the function. That assignment belongs to a separate allocator
-/// crate, filed as
-/// [partsfoundry/pci_configuration_space#61](https://github.com/partsfoundry/pci_configuration_space/issues/61),
-/// that will own PCI bus resource allocation (windows, bus numbers and the bridge windows they sit
-/// behind); this crate is its register layer.
-///
+/// Sizing is all it does; it never programs or assigns a base address, and a caller relocating a window writes the assignment itself.
 /// # Errors
 ///
 /// [`BaseAddressRegisterError::NotServed`] when the address is in a segment group the access does not serve,
 /// before any register is read; [`BaseAddressRegisterError::SlotOutOfRange`] when the header lacks the slot; and
 /// any other [`BaseAddressRegisterError`] when the register cannot be sized.
-///
 /// # Examples
 ///
 /// ```
@@ -1447,7 +1437,6 @@ pub fn read_base_address_register<A: ConfigurationAccess + ?Sized>(
 /// the slots after it are still read. It reads the header type on its first step and probes one
 /// slot per step, both registers of a 64-bit BAR, so a caller that stops early probes no further.
 /// Sizing is all it does; the crate never programs or assigns a base address.
-
 /// # Examples
 ///
 /// ```
@@ -1474,7 +1463,6 @@ pub fn read_base_address_register<A: ConfigurationAccess + ?Sized>(
 /// assert_eq!((bar.base_physical_address(), bar.size_bytes()), (0x4000_0000, 0x1000));
 /// assert!(slots[1..].iter().all(|slot| *slot == Ok(BaseAddressRegisterSlot::Unimplemented)));
 /// ```
-///
 /// # Errors
 ///
 /// [`BaseAddressRegisterError::NotServed`] when the address is in a segment group the access does not serve, and
