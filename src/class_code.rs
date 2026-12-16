@@ -879,12 +879,14 @@ impl ClassCode {
     #[must_use]
     pub const fn from_code(class: u32) -> Option<ClassCode> {
         let pair = ((class >> 8) & 0xffff) as u16;
-        let mut index = 0;
-        while index < NAMES.len() {
+        // Walked from the end down, so the counter can only reach zero and the walk always
+        // finishes.
+        let mut index = NAMES.len();
+        while index > 0 {
+            index -= 1;
             if NAMES[index].0 as u16 == pair {
                 return Some(NAMES[index].0);
             }
-            index += 1;
         }
         None
     }
@@ -896,14 +898,11 @@ impl ClassCode {
     /// the source's spelling of a smart card controller.
     #[must_use]
     pub fn specification_name(self) -> &'static str {
-        let mut index = 0;
-        while index < NAMES.len() {
-            if NAMES[index].0 == self {
-                return NAMES[index].1;
-            }
-            index += 1;
-        }
-        unreachable!("every class code has a name in NAMES")
+        let (_, name) = NAMES
+            .iter()
+            .find(|(code, _)| *code == self)
+            .expect("every class code has a name in NAMES");
+        name
     }
 
     /// The base class the variant belongs to: the top byte of [`code`](ClassCode::code).
