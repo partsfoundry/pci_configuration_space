@@ -56,24 +56,24 @@ assert_eq!(found[0].bus_device_function().enhanced_configuration_access_mechanis
 
 ### Programming an MSI-X table entry
 
-A driver reaches a function's vector table through the decoded `MsixCapability`, then programs it
+A driver reaches a function's vector table through the decoded `MessageSignaledInterruptExtendedCapability`, then programs it
 in six steps:
 
-1. Call `msix_capability` for the function's `MsixCapability`.
-2. Read the `Bar` that `table_bar()` names with `read_bar`, indexing the caller's own six slots.
-3. Call `message_control`, then `write_message_control` with `MSIX_FUNCTION_MASK` set.
+1. Call `message_signaled_interrupt_extended_capability` for the function's `MessageSignaledInterruptExtendedCapability`.
+2. Read the `BaseAddressRegister` that `table_base_address_register_index()` names with `read_base_address_register`, indexing the caller's own six slots.
+3. Call `message_control`, then `write_message_control` with `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_FUNCTION_MASK` set.
 4. Call `program_entry` for each entry the driver uses, through a caller implementation of
-   `MsixTableAccess` that maps the table at `bar.base_physical_address() + table_offset()` and
+   `MessageSignaledInterruptExtendedTableAccess` that maps the table at `bar.base_physical_address() + table_offset()` and
    writes with volatile access.
-5. Call `write_message_control` with `MSIX_ENABLE` set and `MSIX_FUNCTION_MASK` clear.
+5. Call `write_message_control` with `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENABLE` set and `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_FUNCTION_MASK` clear.
 6. Call `set_entry_masked(false)` for each entry, last.
 
-`program_entry` writes the control dword with `MSIX_ENTRY_MASKED` at offset 12 first, then message
+`program_entry` writes the control dword with `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED` at offset 12 first, then message
 address low, address high and data, so the entry stays masked from the first write onward. An
 entry armed before the call can deliver on its old contents until that write, so step 3's function
 mask stays the caller's guard. Both methods run all three refusals before their first write: an I/O
 bar, an index past the table count and an entry past the bar's size each answer a
-`MsixProgrammingError` and write nothing.
+`MessageSignaledInterruptExtendedProgrammingError` and write nothing.
 
 ## What is proven
 
@@ -170,9 +170,9 @@ ran over twelve CPU-minutes without finishing, so the crate does not keep it.
   host only.
 - `message_signaled_interrupt_capability`, `message_signaled_interrupt_extended_capability`: the message-signaled interrupt capabilities, decoded, with
   their Message Control, Message Address (both halves of a 64-bit one) and Message Data registers.
-  `MsixCapability::program_entry` and `MsixCapability::set_entry_masked` write a vector table entry
-  through `MsixTableAccess`, a caller-implemented window. The crate writes the four entry dwords in
-  order and answers `MsixProgrammingError` for an I/O-space register, an index past the table
+  `MessageSignaledInterruptExtendedCapability::program_entry` and `MessageSignaledInterruptExtendedCapability::set_entry_masked` write a vector table entry
+  through `MessageSignaledInterruptExtendedTableAccess`, a caller-implemented window. The crate writes the four entry dwords in
+  order and answers `MessageSignaledInterruptExtendedProgrammingError` for an I/O-space register, an index past the table
   count or an entry past the register's size, before any write.
 
 ## Before a walk: the bus numbers are the platform's
@@ -355,7 +355,7 @@ cd fuzz && cargo +nightly fuzz run pci_configuration_space_walks -- -max_total_t
   Interrupt (MSI) capability; it programs MSI-X table entries, not MSI vector masks.
 - The caller owns the sequence around table programming. An entry that arrives armed before
   `program_entry` can deliver on its old contents until the first write masks it, so the caller sets
-  `MSIX_FUNCTION_MASK` before programming the table and clears it only after programming every
+  `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_FUNCTION_MASK` before programming the table and clears it only after programming every
   entry.
 
 ## How it differs from other crates

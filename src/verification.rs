@@ -620,7 +620,7 @@ struct FourWrites {
     entry_control: u32,
 }
 
-impl MsixTableAccess for FourWrites {
+impl MessageSignaledInterruptExtendedTableAccess for FourWrites {
     fn write32(&mut self, table_offset: u32, value: u32) {
         assert!(self.count < 4, "more than four writes to one table entry");
         let (expected_offset, expected_value) = self.expected[self.count];
@@ -629,7 +629,7 @@ impl MsixTableAccess for FourWrites {
             "a write at the wrong table offset"
         );
         assert!(value == expected_value, "a write of the wrong value");
-        if table_offset % (MSIX_ENTRY_BYTES as u32) == 12 {
+        if table_offset % (MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES as u32) == 12 {
             self.entry_control = value;
         }
         self.count += 1;
@@ -639,7 +639,7 @@ impl MsixTableAccess for FourWrites {
 /// A table whose write is a failure: a refused call must reach it never.
 struct PanicTable;
 
-impl MsixTableAccess for PanicTable {
+impl MessageSignaledInterruptExtendedTableAccess for PanicTable {
     fn write32(&mut self, _: u32, _: u32) {
         panic!("a refused call wrote to the table");
     }
@@ -648,59 +648,70 @@ impl MsixTableAccess for PanicTable {
 /// A table that accepts writes without checking them, for the accepted arm of a refusal harness.
 struct SinkTable;
 
-impl MsixTableAccess for SinkTable {
+impl MessageSignaledInterruptExtendedTableAccess for SinkTable {
     fn write32(&mut self, _: u32, _: u32) {}
 }
 
 /// The refusal the three checks must answer, in their documented order, or `Ok` for an accepted
 /// call. This is the independent model the harnesses compare the implementation against.
 fn expected_refusal(
-    capability: &MsixCapability,
-    bar: &Bar,
+    capability: &MessageSignaledInterruptExtendedCapability,
+    bar: &BaseAddressRegister,
     index: u16,
-) -> Result<(), MsixProgrammingError> {
-    if bar.space() != BarSpace::Memory {
-        return Err(MsixProgrammingError::TableBarIsNotMemory {
-            offset: capability.capability_offset,
-            bar: capability.table_bar,
-        });
+) -> Result<(), MessageSignaledInterruptExtendedProgrammingError> {
+    if bar.space() != BaseAddressRegisterSpace::Memory {
+        return Err(
+            MessageSignaledInterruptExtendedProgrammingError::TableBarIsNotMemory {
+                offset: capability.capability_offset,
+                bar: capability.table_base_address_register_index,
+            },
+        );
     }
-    if index >= capability.table_entries {
-        return Err(MsixProgrammingError::EntryOutOfRange {
-            offset: capability.capability_offset,
-            entries: capability.table_entries,
-            index,
-        });
+    if index >= capability.table_entry_count {
+        return Err(
+            MessageSignaledInterruptExtendedProgrammingError::EntryOutOfRange {
+                offset: capability.capability_offset,
+                entries: capability.table_entry_count,
+                index,
+            },
+        );
     }
-    let bar_offset_bytes =
-        u64::from(capability.table_offset) + u64::from(index) * MSIX_ENTRY_BYTES + MSIX_ENTRY_BYTES;
+    let bar_offset_bytes = u64::from(capability.table_offset)
+        + u64::from(index) * MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES
+        + MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES;
     if bar_offset_bytes > bar.size_bytes() {
-        return Err(MsixProgrammingError::EntryDoesNotFitBaseAddressRegister {
-            offset: capability.capability_offset,
-            bar: capability.table_bar,
-            index,
-            bar_offset_bytes,
-            size_bytes: bar.size_bytes(),
-        });
+        return Err(
+            MessageSignaledInterruptExtendedProgrammingError::EntryDoesNotFitBaseAddressRegister {
+                offset: capability.capability_offset,
+                bar: capability.table_base_address_register_index,
+                index,
+                bar_offset_bytes,
+                size_bytes: bar.size_bytes(),
+            },
+        );
     }
     Ok(())
 }
 
 /// A capability with a valid entry count and table offset, and a BAR the harness chooses.
-fn any_capability(entries: u16, table_offset: u32, table_bar: u8) -> MsixCapability {
-    MsixCapability {
+fn any_capability(
+    entries: u16,
+    table_offset: u32,
+    table_bar: u8,
+) -> MessageSignaledInterruptExtendedCapability {
+    MessageSignaledInterruptExtendedCapability {
         capability_offset: 0x40,
-        table_entries: entries,
-        table_bar,
+        table_entry_count: entries,
+        table_base_address_register_index: table_bar,
         table_offset,
-        pending_bit_array_bar: 0,
+        pending_bit_array_base_address_register_index: 0,
         pending_bit_array_offset: 0,
     }
 }
 
-/// A `Bar` with any space, size and flags.
-fn any_bar(space: BarSpace) -> Bar {
-    Bar {
+/// A `BaseAddressRegister` with any space, size and flags.
+fn any_bar(space: BaseAddressRegisterSpace) -> BaseAddressRegister {
+    BaseAddressRegister {
         base_physical_address: kani::any(),
         size_bytes: kani::any(),
         space,
@@ -713,7 +724,7 @@ fn any_bar(space: BarSpace) -> Bar {
 /// **Programming one accepted table entry writes four dwords in order and leaves it masked.** For
 /// any capability of one to 2048 entries, any table offset that is a multiple of eight, any
 /// accepted index, any address and data, and a register at the tight boundary that holds the entry,
-/// the four writes land at `index * MSIX_ENTRY_BYTES + 12`, `+ 0`, `+ 4` and `+ 8`, in that order,
+/// the four writes land at `index * MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES + 12`, `+ 0`, `+ 4` and `+ 8`, in that order,
 /// with the mask first and the address low, address high and data after it; the entry's control
 /// dword is masked on return.
 #[kani::proof]
@@ -727,19 +738,23 @@ fn programming_one_table_entry_writes_four_dwords_and_leaves_it_masked() {
     let capability = any_capability(entries, table_offset, kani::any());
     let message_physical_address: u64 = kani::any();
     let message_data: u32 = kani::any();
-    let size_bytes =
-        u64::from(table_offset) + u64::from(index) * MSIX_ENTRY_BYTES + MSIX_ENTRY_BYTES;
-    let bar = Bar {
+    let size_bytes = u64::from(table_offset)
+        + u64::from(index) * MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES
+        + MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES;
+    let bar = BaseAddressRegister {
         base_physical_address: kani::any(),
         size_bytes,
-        space: BarSpace::Memory,
+        space: BaseAddressRegisterSpace::Memory,
         is_64_bit: kani::any(),
         is_prefetchable: kani::any(),
     };
-    let entry_offset = u32::from(index) * MSIX_ENTRY_BYTES as u32;
+    let entry_offset = u32::from(index) * MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES as u32;
     let mut table = FourWrites {
         expected: [
-            (entry_offset + 12, MSIX_ENTRY_MASKED),
+            (
+                entry_offset + 12,
+                MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED,
+            ),
             (entry_offset, message_physical_address as u32),
             (entry_offset + 4, (message_physical_address >> 32) as u32),
             (entry_offset + 8, message_data),
@@ -756,7 +771,7 @@ fn programming_one_table_entry_writes_four_dwords_and_leaves_it_masked() {
     );
     assert!(answer.is_ok());
     assert!(table.count == 4);
-    assert!(table.entry_control & MSIX_ENTRY_MASKED != 0);
+    assert!(table.entry_control & MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED != 0);
 }
 
 /// Falsification: replayable `falsifications/verification.a_refused_table_entry_writes_nothing.patch`
@@ -774,9 +789,9 @@ fn a_refused_table_entry_writes_nothing() {
     let index: u16 = kani::any();
     let capability = any_capability(entries, table_offset, kani::any());
     let space = if kani::any() {
-        BarSpace::Memory
+        BaseAddressRegisterSpace::Memory
     } else {
-        BarSpace::InputOutput
+        BaseAddressRegisterSpace::Io
     };
     let bar = any_bar(space);
     let expected = expected_refusal(&capability, &bar, index);
@@ -821,7 +836,7 @@ struct OneWrite {
     count: usize,
 }
 
-impl MsixTableAccess for OneWrite {
+impl MessageSignaledInterruptExtendedTableAccess for OneWrite {
     fn write32(&mut self, table_offset: u32, value: u32) {
         assert!(self.count == 0, "the mask call wrote more than once");
         assert!(
@@ -839,7 +854,7 @@ impl MsixTableAccess for OneWrite {
 /// Falsification: replayable `falsifications/verification.masking_one_table_entry_writes_only_its_control_dword.patch`
 /// **Masking one table entry writes only its control dword.** For any accepted index and either
 /// value of `masked`, exactly one write reaches the table, at
-/// `index * MSIX_ENTRY_BYTES + 12`, with `MSIX_ENTRY_MASKED` for true and `0` for false. An
+/// `index * MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES + 12`, with `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED` for true and `0` for false. An
 /// I/O-space, out-of-range or over-size refusal answers its variant and writes nothing.
 #[kani::proof]
 fn masking_one_table_entry_writes_only_its_control_dword() {
@@ -850,9 +865,9 @@ fn masking_one_table_entry_writes_only_its_control_dword() {
     let masked: bool = kani::any();
     let capability = any_capability(entries, table_offset, kani::any());
     let space = if kani::any() {
-        BarSpace::Memory
+        BaseAddressRegisterSpace::Memory
     } else {
-        BarSpace::InputOutput
+        BaseAddressRegisterSpace::Io
     };
     let bar = any_bar(space);
     let expected = expected_refusal(&capability, &bar, index);
@@ -861,8 +876,13 @@ fn masking_one_table_entry_writes_only_its_control_dword() {
         let answer = capability.set_entry_masked(&bar, &mut table, index, masked);
         assert!(answer == expected);
     } else {
-        let expected_offset = u32::from(index) * MSIX_ENTRY_BYTES as u32 + 12;
-        let expected_value = if masked { MSIX_ENTRY_MASKED } else { 0 };
+        let expected_offset =
+            u32::from(index) * MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES as u32 + 12;
+        let expected_value = if masked {
+            MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED
+        } else {
+            0
+        };
         let mut table = OneWrite {
             expected_offset,
             expected_value,

@@ -79,7 +79,9 @@ pub use class_code::{BaseClass, ClassCode};
 pub use extended::{
     ExtendedCapabilityEntries, ExtendedCapabilityEntry, extended_capability_entries,
 };
-pub use msix_table::{MsixProgrammingError, MsixTableAccess};
+pub use msix_table::{
+    MessageSignaledInterruptExtendedProgrammingError, MessageSignaledInterruptExtendedTableAccess,
+};
 pub use register::{ConfigurationAccess, Register, RegisterError, RegisterWidth, read, write};
 pub(crate) use segment_group::ensure_served;
 pub use segment_group::{SegmentGroup, SegmentGroupError};
