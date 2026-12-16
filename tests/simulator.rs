@@ -2,8 +2,8 @@
 
 use pci_configuration_space::{
     BarSlot, BusDeviceFunction, CAPABILITY_ID_MSI, CAPABILITY_ID_MSIX, ConfigurationAccess,
-    Register, SimulatedConfigurationSpace, capability_entries, extended_capability_entries,
-    read_bars, walk,
+    Register, SegmentGroup, SegmentGroupError, SimulatedConfigurationSpace, capability_entries,
+    extended_capability_entries, read_bars, walk,
 };
 use std::hint::black_box;
 use std::time::Instant;
@@ -41,7 +41,12 @@ fn at(bus: u8, device: u8, function: u8) -> BusDeviceFunction {
 #[test]
 fn an_empty_space_has_no_function() {
     let mut space = SimulatedConfigurationSpace::new();
-    assert_eq!(walk(&mut space, 0, 256).count(), 0);
+    assert_eq!(
+        walk(&mut space, SegmentGroup::ZERO, 0, 256)
+            .unwrap()
+            .count(),
+        0
+    );
 }
 
 #[test]
@@ -50,7 +55,8 @@ fn a_bridge_leads_the_walk_to_the_bus_behind_it() {
     space
         .add_bridge(at(0, 1, 0), 0x1b36, 0x000c, 0, 1, 1)
         .add_function(at(1, 0, 0), 0x1af4, 0x1042);
-    let found: Vec<_> = walk(&mut space, 0, 256)
+    let found: Vec<_> = walk(&mut space, SegmentGroup::ZERO, 0, 256)
+        .unwrap()
         .map(|f| f.bus_device_function())
         .collect();
     assert_eq!(found, [at(0, 1, 0), at(1, 0, 0)]);
@@ -65,6 +71,7 @@ fn a_memory_register_sizes_as_added() {
         .add_memory_bar_32(function, 0, 0x4000_0000, 0x1000)
         .add_memory_bar_64(function, 2, 0x1_c000_0000, 0x2_0000);
     let slots: Vec<_> = read_bars(function, &mut space)
+        .unwrap()
         .map(Result::unwrap)
         .collect();
     let BarSlot::Bar(first) = slots[0] else {
@@ -94,10 +101,12 @@ fn capabilities_link_in_the_order_they_were_added() {
     let error_reporting = space.add_extended_capability(function, 0x0001, 2, &[0; 4]);
     let vendor = space.add_extended_capability(function, 0x000b, 1, &[]);
     let ids: Vec<_> = capability_entries(function, &mut space)
+        .unwrap()
         .map(|e| (e.offset(), e.id()))
         .collect();
     assert_eq!(ids, [(first, 0x01), (express, 0x10)]);
     let extended: Vec<_> = extended_capability_entries(function, &mut space)
+        .unwrap()
         .map(|e| (e.offset(), e.id(), e.version()))
         .collect();
     assert_eq!(
@@ -306,9 +315,13 @@ fn the_two_operations_the_comparison_times_stay_under_their_ceilings() {
     space.add_capability(function, CAPABILITY_ID_MSI, &[0; 6]);
     space.add_capability(function, CAPABILITY_ID_MSIX, &[0; 6]);
 
-    assert_eq!(walk(&mut space, 0, 1).count(), 1);
+    assert_eq!(
+        walk(&mut space, SegmentGroup::ZERO, 0, 1).unwrap().count(),
+        1
+    );
     assert_eq!(
         capability_entries(function, &mut space)
+            .unwrap()
             .nth(2)
             .map(|entry| entry.id()),
         Some(CAPABILITY_ID_MSIX)
@@ -317,7 +330,7 @@ fn the_two_operations_the_comparison_times_stay_under_their_ceilings() {
     let mut bus_0 = u128::MAX;
     for _ in 0..TIMED_RUNS {
         let start = Instant::now();
-        let functions = walk(&mut space, 0, 1).count();
+        let functions = walk(&mut space, SegmentGroup::ZERO, 0, 1).unwrap().count();
         let elapsed = start.elapsed().as_nanos();
         black_box(functions);
         bus_0 = bus_0.min(elapsed);
@@ -326,7 +339,7 @@ fn the_two_operations_the_comparison_times_stay_under_their_ceilings() {
     let mut msix = u128::MAX;
     for _ in 0..TIMED_RUNS {
         let start = Instant::now();
-        let third = capability_entries(function, &mut space).nth(2);
+        let third = capability_entries(function, &mut space).unwrap().nth(2);
         let elapsed = start.elapsed().as_nanos();
         black_box(third);
         msix = msix.min(elapsed);
@@ -343,4 +356,28 @@ fn the_two_operations_the_comparison_times_stay_under_their_ceilings() {
         msix <= MSIX_CEILING_NANOSECONDS,
         "MSI-X capability: {msix} ns"
     );
+}
+
+#[test]
+fn a_space_serving_another_segment_group_names_that_group() {
+    // The window answers for group 1, so a walk in group 1 reaches its function and a walk in
+    // group 0 is refused. Without a test that walks the group the window serves, an access whose
+    // `segment_group` answered the default would pass every other test here.
+    let serving = SegmentGroup::new(1);
+    let mut space = SimulatedConfigurationSpace::new();
+    space.set_segment_group(serving);
+    let drive = BusDeviceFunction::in_segment(serving, 0, 0x1d, 0).unwrap();
+    space.add_function(drive, 0x1b36, 0x0010);
+
+    let found: Vec<_> = walk(&mut space, serving, 0, 256).unwrap().collect();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].bus_device_function(), drive);
+
+    match walk(&mut space, SegmentGroup::ZERO, 0, 256) {
+        Err(SegmentGroupError::NotServed { named, served, .. }) => {
+            assert_eq!(named, SegmentGroup::ZERO);
+            assert_eq!(served, serving);
+        }
+        other => panic!("a walk of another segment group must be refused, got {other:?}"),
+    }
 }

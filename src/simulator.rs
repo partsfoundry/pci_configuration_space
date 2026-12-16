@@ -5,7 +5,8 @@ use std::{vec, vec::Vec};
 
 use crate::{
     BAR0_REGISTER, BUS_NUMBERS_REGISTER, BusDeviceFunction, CAPABILITIES_POINTER_REGISTER,
-    COMMAND_REGISTER, ConfigurationAccess, HEADER_TYPE_BRIDGE, Register, VENDOR_ID_REGISTER,
+    COMMAND_REGISTER, ConfigurationAccess, HEADER_TYPE_BRIDGE, Register, SegmentGroup,
+    VENDOR_ID_REGISTER,
 };
 
 const DWORDS: usize = 1024;
@@ -72,25 +73,38 @@ impl Page {
 /// # Examples
 ///
 /// ```
-/// use pci_configuration_space::{BusDeviceFunction, SimulatedConfigurationSpace, walk};
+/// use pci_configuration_space::{BusDeviceFunction, SegmentGroup, SimulatedConfigurationSpace, walk};
 ///
 /// let mut space = SimulatedConfigurationSpace::new();
 /// let function = BusDeviceFunction::new(0, 1, 0).unwrap();
 /// space.add_function(function, 0x1af4, 0x1042);
 ///
-/// let found: Vec<_> = walk(&mut space, 0, 256).collect();
+/// let found: Vec<_> = walk(&mut space, SegmentGroup::ZERO, 0, 256)
+///     .unwrap()
+///     .collect();
 /// assert_eq!(found.len(), 1);
 /// ```
 #[derive(Default)]
 pub struct SimulatedConfigurationSpace {
     pages: BTreeMap<BusDeviceFunction, Page>,
+    /// The segment group this space is a window into, which the walks compare an address with.
+    segment: SegmentGroup,
 }
 
 impl SimulatedConfigurationSpace {
-    /// A space with no function in it: every read is `0xffff_ffff`.
+    /// A space with no function in it, and a window into segment group 0: every read is
+    /// `0xffff_ffff`.
     #[must_use]
     pub fn new() -> SimulatedConfigurationSpace {
         SimulatedConfigurationSpace::default()
+    }
+
+    /// **Make this the window into `segment`**, so a test can drive a multi-segment machine: with
+    /// segment group 1 the space refuses an address in any other, as hardware does, and its
+    /// functions are the ones added at segment group 1.
+    pub fn set_segment_group(&mut self, segment: SegmentGroup) -> &mut Self {
+        self.segment = segment;
+        self
     }
 
     fn page(&mut self, function: BusDeviceFunction) -> &mut Page {
@@ -296,6 +310,10 @@ fn store_bytes(page: &mut Page, at: u32, bytes: &[u8]) {
 }
 
 impl ConfigurationAccess for SimulatedConfigurationSpace {
+    fn segment_group(&self) -> SegmentGroup {
+        self.segment
+    }
+
     fn read32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
         match self.pages.get(&function) {
             Some(page) => page.value[register.offset() as usize / 4],

@@ -26,7 +26,9 @@ fuzz_target!(|data: &[u8]| {
     bytes.resize(4096, 0);
     let mut space = Space(bytes);
     let function = BusDeviceFunction::new(0, 0, 0).unwrap();
-    let entries: Vec<_> = extended_capability_entries(function, &mut space).collect();
+    let entries: Vec<_> = extended_capability_entries(function, &mut space)
+        .unwrap()
+        .collect();
     assert!(entries.len() <= 480);
     for entry in entries {
         assert!(entry.offset() >= 0x100 && entry.offset() <= 0xffc && entry.offset() % 4 == 0);

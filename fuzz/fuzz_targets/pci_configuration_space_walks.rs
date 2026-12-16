@@ -25,8 +25,8 @@ use std::collections::HashSet;
 use libfuzzer_sys::fuzz_target;
 use pci_configuration_space::{
     BAR0_REGISTER, BarError, BarSlot, BarSpace, BusDeviceFunction, COMMAND_REGISTER,
-    ConfigurationAccess, Register, capability_entries, msi_capability, msix_capability, read_bar,
-    read_bars, walk,
+    ConfigurationAccess, Register, SegmentGroup, capability_entries, msi_capability,
+    msix_capability, read_bar, read_bars, walk,
 };
 
 const BUSES: usize = 4;
@@ -115,7 +115,9 @@ fuzz_target!(|data: &[u8]| {
         writes: Vec::new(),
     };
 
-    let found: Vec<_> = walk(&mut space, 0, ceiling).collect();
+    let found: Vec<_> = walk(&mut space, SegmentGroup::ZERO, 0, ceiling)
+        .unwrap()
+        .collect();
     let mut seen = HashSet::new();
     for function in &found {
         let bus_device_function = function.bus_device_function();
@@ -134,7 +136,9 @@ fuzz_target!(|data: &[u8]| {
         let bus_device_function = function.bus_device_function();
         let before = space.bytes.clone();
         space.writes.clear();
-        let slots: Vec<_> = read_bars(bus_device_function, &mut space).collect();
+        let slots: Vec<_> = read_bars(bus_device_function, &mut space)
+            .unwrap()
+            .collect();
         assert!(slots.len() <= 6);
         for (slot, answer) in slots.iter().enumerate() {
             assert_eq!(read_bar(bus_device_function, &mut space, slot), *answer);
@@ -172,9 +176,11 @@ fuzz_target!(|data: &[u8]| {
         }
 
         space.reads = 0;
-        let capabilities = capability_entries(bus_device_function, &mut space).count();
+        let capabilities = capability_entries(bus_device_function, &mut space)
+            .unwrap()
+            .count();
         assert!(capabilities <= 64);
-        if let Some(capability) = msi_capability(bus_device_function, &mut space) {
+        if let Some(capability) = msi_capability(bus_device_function, &mut space).unwrap() {
             let offset = capability.capability_offset();
             assert!(offset != 0 && offset % 4 == 0 && offset < PAGE_BYTES as u32);
         }

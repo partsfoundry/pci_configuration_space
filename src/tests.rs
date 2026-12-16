@@ -1,5 +1,8 @@
 use super::*;
 
+mod extended;
+mod segment_group;
+
 /// The byte offsets of the header dwords the fixtures fill, as plain numbers a fixture can match
 /// on and store at.
 const VENDOR_ID_DWORD: u32 = VENDOR_ID_REGISTER.offset();
@@ -46,7 +49,7 @@ fn sized<A: ConfigurationAccess + ?Sized>(
 ) -> ([Option<Bar>; 6], Vec<(usize, BarError)>) {
     let mut bars = [None; 6];
     let mut refusals = Vec::new();
-    for (slot, answer) in read_bars(function, access).enumerate() {
+    for (slot, answer) in read_bars(function, access).unwrap().enumerate() {
         match answer {
             Ok(BarSlot::Bar(bar)) => bars[slot] = Some(bar),
             Ok(_) => {}
@@ -307,7 +310,8 @@ fn a_device_or_function_past_its_field_is_refused() {
 fn enumeration_follows_the_multifunction_bit_and_skips_what_does_not_answer() {
     let mut found = Vec::new();
     found.extend(
-        walk(&mut FakeCfg::new(), 0, 256)
+        walk(&mut FakeCfg::new(), SegmentGroup::ZERO, 0, 256)
+            .unwrap()
             .map(|f| (f.bus_device_function(), f.vendor_id(), f.device_id())),
     );
     assert_eq!(
@@ -400,7 +404,7 @@ impl ConfigurationAccess for BridgedCfg {
 #[test]
 fn the_walk_follows_a_root_port_onto_the_bus_behind_it() {
     let mut found = Vec::new();
-    found.extend(walk(&mut BridgedCfg::new(), 0, 256));
+    found.extend(walk(&mut BridgedCfg::new(), SegmentGroup::ZERO, 0, 256).unwrap());
 
     let buses: Vec<u8> = found
         .iter()
@@ -449,7 +453,7 @@ fn the_walk_follows_a_root_port_onto_the_bus_behind_it() {
 fn a_bus_above_the_ceiling_is_reported_but_never_read() {
     let mut cfg = Watched::new(BridgedCfg::new());
     let mut found = Vec::new();
-    found.extend(walk(&mut cfg, 0, 1));
+    found.extend(walk(&mut cfg, SegmentGroup::ZERO, 0, 1).unwrap());
 
     assert!(
         !cfg.read_past_bus_0,
@@ -480,7 +484,7 @@ fn a_cycle_in_the_bus_numbering_terminates() {
         .insert((1, 2, 0, BUS_NUMBERS_DWORD), 0x00_02_00_01);
 
     let mut n = 0usize;
-    n += walk(&mut cfg, 0, 256).count();
+    n += walk(&mut cfg, SegmentGroup::ZERO, 0, 256).unwrap().count();
     assert_eq!(n, 5, "each bus scanned once: 2 on bus 0, 3 on bus 1");
 }
 
@@ -494,7 +498,7 @@ fn an_unconfigured_bridge_states_no_subtree() {
     let mut cfg = BridgedCfg::new();
     cfg.space.insert((0, 0x1d, 0, BUS_NUMBERS_DWORD), 0);
     let mut found = Vec::new();
-    found.extend(walk(&mut cfg, 0, 256));
+    found.extend(walk(&mut cfg, SegmentGroup::ZERO, 0, 256).unwrap());
     assert_eq!(found.len(), 2, "nothing behind an unconfigured bridge");
     assert_eq!(found[1].bridge().unwrap().secondary(), 0);
 }
@@ -506,7 +510,9 @@ fn an_unconfigured_bridge_states_no_subtree() {
 #[test]
 fn an_empty_slot_costs_one_configuration_read() {
     let mut cfg = Watched::new(FakeCfg::new());
-    walk(&mut cfg, 0, 1).for_each(drop);
+    walk(&mut cfg, SegmentGroup::ZERO, 0, 1)
+        .unwrap()
+        .for_each(drop);
     // 29 empty slots at one read each, and then the three devices that answer. A device costs
     // two reads before its functions (the function-0 vendor id, then the header type that says
     // whether functions 1..8 exist), and a function that answers costs three (vendor id, header
@@ -876,7 +882,10 @@ fn a_function_without_a_capability_list_is_not_walked() {
     let mut cfg = FakeCfg::new();
     cfg.space.insert((0, 1, 0, COMMAND_DWORD), 0);
     assert!(
-        capability_entries(at(0, 1, 0), &mut cfg).next().is_none(),
+        capability_entries(at(0, 1, 0), &mut cfg)
+            .unwrap()
+            .next()
+            .is_none(),
         "walked a list the device does not claim"
     );
 }
@@ -889,7 +898,10 @@ fn a_cyclic_capability_list_terminates() {
     // Point the second cap's `next` back at the first.
     cfg.space
         .insert((0, 1, 0, 0x50), u32::from_le_bytes([0x09, 0x40, 20, 2]));
-    let n = capability_entries(at(0, 1, 0), &mut cfg).take(100).count();
+    let n = capability_entries(at(0, 1, 0), &mut cfg)
+        .unwrap()
+        .take(100)
+        .count();
     assert!(n <= 64, "the walk did not terminate promptly on a cycle");
 }
 
@@ -1095,7 +1107,9 @@ fn an_msi_only_function_decodes_and_places_its_data_by_width() {
         0x80 => u32::from(CAPABILITY_ID_MSI) | u32::from(MSI_64_BIT | 0x6) << 16, // 64-bit, eight vectors
         _ => 0,
     });
-    let msi = msi_capability(function, &mut read).expect("the function declares MSI");
+    let msi = msi_capability(function, &mut read)
+        .unwrap()
+        .expect("the function declares MSI");
     assert_eq!(
         msi,
         MsiCapability {
@@ -1135,13 +1149,13 @@ fn an_msi_only_function_decodes_and_places_its_data_by_width() {
         0x50 => u32::from(CAPABILITY_ID_MSI),
         _ => 0,
     });
-    assert_eq!(msi_capability(function, &mut read32), Some(narrow));
+    assert_eq!(msi_capability(function, &mut read32).unwrap(), Some(narrow));
     let mut unlisted = Reads(|_: BusDeviceFunction, o: u32| match o {
         CAPABILITIES_POINTER_DWORD => 0x50,
         0x50 => u32::from(CAPABILITY_ID_MSI),
         _ => 0,
     });
-    assert_eq!(msi_capability(function, &mut unlisted), None);
+    assert_eq!(msi_capability(function, &mut unlisted).unwrap(), None);
 }
 
 /// **The Message Control word is the upper half of the capability's first dword**, for MSI and
@@ -1164,7 +1178,7 @@ fn the_message_control_word_is_read_and_written_in_place() {
         (0, 1, 0, 0x70),
         u32::from_le_bytes([CAPABILITY_ID_MSI, 0x00, 0x80, 0x00]),
     );
-    let msi = msi_capability(function, &mut cfg).unwrap();
+    let msi = msi_capability(function, &mut cfg).unwrap().unwrap();
     assert!(msi.is_64_bit());
     msi.write_message_control(function, &mut cfg, MSI_64_BIT | MSI_ENABLE);
     assert_eq!(cfg.read32(function, Register::new(0x70)), 0x0081_0005);
@@ -1290,7 +1304,9 @@ impl ConfigurationAccess for FifthSlotOnly {
 #[test]
 fn the_walk_moves_past_empty_slots() {
     let mut access = FifthSlotOnly { reads: 0 };
-    let found: Vec<_> = walk(&mut access, 0, 1).collect();
+    let found: Vec<_> = walk(&mut access, SegmentGroup::ZERO, 0, 1)
+        .unwrap()
+        .collect();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].bus_device_function(), at(0, 5, 0));
 }
@@ -1300,13 +1316,13 @@ fn the_walk_moves_past_empty_slots() {
 #[test]
 fn the_iterators_describe_themselves() {
     let mut access = FifthSlotOnly { reads: 0 };
-    let walking = format!("{:?}", walk(&mut access, 0, 1));
+    let walking = format!("{:?}", walk(&mut access, SegmentGroup::ZERO, 0, 1).unwrap());
     assert!(
         walking.starts_with("Walk {") && walking.contains("ceiling: 1"),
         "{walking}"
     );
     let mut access = FifthSlotOnly { reads: 0 };
-    let bars = format!("{:?}", read_bars(at(0, 5, 0), &mut access));
+    let bars = format!("{:?}", read_bars(at(0, 5, 0), &mut access).unwrap());
     assert!(
         bars.starts_with("Bars {") && bars.contains("slot: 0"),
         "{bars}"
@@ -1323,7 +1339,7 @@ fn the_message_signaled_interrupt_walk_ends_on_a_cyclic_list() {
         0x50 => 0x01 | 0x50 << 8, // power management whose next is itself
         _ => 0,
     }));
-    assert_eq!(msi_capability(at(0, 1, 0), &mut cyclic), None);
+    assert_eq!(msi_capability(at(0, 1, 0), &mut cyclic).unwrap(), None);
     assert_eq!(cyclic.reads, 2 + 64);
 }
 
@@ -1343,7 +1359,7 @@ fn each_accessor_answers_its_own_field() {
     );
 
     let mut found = Vec::new();
-    found.extend(walk(&mut FakeCfg::new(), 0, 256));
+    found.extend(walk(&mut FakeCfg::new(), SegmentGroup::ZERO, 0, 256).unwrap());
     let multifunction = found
         .iter()
         .find(|f| f.bus_device_function() == at(0, 2, 0))
@@ -1374,7 +1390,8 @@ fn each_accessor_answers_its_own_field() {
 #[test]
 fn the_walk_reads_nothing_past_where_the_caller_stops() {
     let mut cfg = Watched::new(FakeCfg::new());
-    let first = walk(&mut cfg, 0, 256)
+    let first = walk(&mut cfg, SegmentGroup::ZERO, 0, 256)
+        .unwrap()
         .next()
         .map(|f| f.bus_device_function());
     assert_eq!(first, Some(at(0, 1, 0)));
@@ -1388,7 +1405,8 @@ fn the_walk_reads_nothing_past_where_the_caller_stops() {
 #[test]
 fn a_walk_from_another_root_bus_reads_only_behind_it() {
     let mut cfg = Watched::new(BridgedCfg::new());
-    let found: Vec<_> = walk(&mut cfg, 1, 256)
+    let found: Vec<_> = walk(&mut cfg, SegmentGroup::ZERO, 1, 256)
+        .unwrap()
         .map(|f| f.bus_device_function())
         .collect();
     assert_eq!(found, vec![at(1, 0, 0)]);
@@ -1406,7 +1424,7 @@ fn a_bridge_naming_a_lower_bus_is_not_entered() {
     // primary 5, secondary 3, subordinate 3.
     cfg.space
         .insert((5, 0, 0, BUS_NUMBERS_DWORD), 0x00_03_03_05);
-    let found: Vec<_> = walk(&mut cfg, 5, 6).collect();
+    let found: Vec<_> = walk(&mut cfg, SegmentGroup::ZERO, 5, 6).unwrap().collect();
     assert_eq!(found.len(), 1, "only the bridge on bus 5: {found:?}");
     assert_eq!(found[0].bridge().unwrap().secondary(), 3);
 }
@@ -1416,7 +1434,7 @@ fn a_bridge_naming_a_lower_bus_is_not_entered() {
 #[test]
 fn the_iterators_keep_the_standard_contract() {
     let mut cfg = ProbeTable::new([(0x4000_0000, 0xffff_f000); 6]);
-    let mut bars = read_bars(at(0, 0, 0), &mut cfg);
+    let mut bars = read_bars(at(0, 0, 0), &mut cfg).unwrap();
     assert_eq!(bars.size_hint(), (0, Some(6)));
     bars.next();
     assert_eq!(bars.size_hint(), (5, Some(5)));
@@ -1424,7 +1442,7 @@ fn the_iterators_keep_the_standard_contract() {
     assert!(bars.next().is_none() && bars.next().is_none());
 
     let mut cfg = BridgedCfg::new();
-    let mut functions = walk(&mut cfg, 0, 256);
+    let mut functions = walk(&mut cfg, SegmentGroup::ZERO, 0, 256).unwrap();
     assert_eq!(functions.by_ref().count(), 3);
     assert!(functions.next().is_none() && functions.next().is_none());
 }
@@ -1438,7 +1456,7 @@ fn a_caller_stopping_at_a_64_bit_bar_probes_its_pair_alone() {
     slots[1] = (0x1, 0xffff_ffff);
     slots[2] = (0x5000_0000, 0xffff_f000);
     let mut device = ProbeTable::new(slots);
-    let first = read_bars(at(0, 0, 0), &mut device).next();
+    let first = read_bars(at(0, 0, 0), &mut device).unwrap().next();
     assert_eq!(
         first,
         Some(Ok(BarSlot::Bar(memory_bar(0x1_c000_0000, 0x2000, true))))
@@ -1450,8 +1468,8 @@ fn a_caller_stopping_at_a_64_bit_bar_probes_its_pair_alone() {
 #[test]
 fn a_root_bus_at_the_ceiling_reads_nothing() {
     let mut cfg = Watched::new(BridgedCfg::new());
-    assert_eq!(walk(&mut cfg, 1, 1).count(), 0);
-    assert_eq!(walk(&mut cfg, 0, 0).count(), 0);
+    assert_eq!(walk(&mut cfg, SegmentGroup::ZERO, 1, 1).unwrap().count(), 0);
+    assert_eq!(walk(&mut cfg, SegmentGroup::ZERO, 0, 0).unwrap().count(), 0);
     assert_eq!(cfg.reads, 0);
 }
 
@@ -1475,7 +1493,7 @@ fn read_bar_agrees_with_read_bars_on_every_slot() {
     };
     let mut fake = FakeCfg::new();
     for (function, slots) in [(at(0, 1, 0), 6), (at(0, 3, 0), 6)] {
-        let all: Vec<_> = read_bars(function, &mut fake).collect();
+        let all: Vec<_> = read_bars(function, &mut fake).unwrap().collect();
         assert_eq!(all.len(), slots);
         for (slot, answer) in all.into_iter().enumerate() {
             assert_eq!(read_bar(function, &mut fake, slot), answer, "slot {slot}");
@@ -1486,7 +1504,7 @@ fn read_bar_agrees_with_read_bars_on_every_slot() {
         );
     }
     for (mut device, slots) in [(bridge, 2), (unknown, 0)] {
-        let all: Vec<_> = read_bars(at(0, 0, 0), &mut device).collect();
+        let all: Vec<_> = read_bars(at(0, 0, 0), &mut device).unwrap().collect();
         assert_eq!(all.len(), slots);
         for (slot, answer) in all.into_iter().enumerate() {
             assert_eq!(read_bar(at(0, 0, 0), &mut device, slot), answer);
@@ -1508,7 +1526,7 @@ fn each_slot_says_what_it_holds() {
     slots[1] = (0b100, 0xffff_ffff); // an upper half whose bits read as a 64-bit type
     slots[2] = (0x5000_0000, 0xffff_f000);
     let mut device = ProbeTable::new(slots);
-    let all: Vec<_> = read_bars(at(0, 0, 0), &mut device).collect();
+    let all: Vec<_> = read_bars(at(0, 0, 0), &mut device).unwrap().collect();
     assert_eq!(
         all,
         vec![
@@ -1534,7 +1552,10 @@ fn a_refused_64_bit_bar_keeps_its_upper_half() {
     slots[0] = (0b100, 0xefff_0004); // a hole in the writable bits
     slots[1] = (0, 0xffff_ffff);
     let mut device = ProbeTable::new(slots);
-    let all: Vec<_> = read_bars(at(0, 0, 0), &mut device).take(2).collect();
+    let all: Vec<_> = read_bars(at(0, 0, 0), &mut device)
+        .unwrap()
+        .take(2)
+        .collect();
     assert_eq!(
         all,
         vec![
@@ -1572,7 +1593,7 @@ fn the_bar_iterator_probes_nothing_past_where_the_caller_stops() {
     let mut slots = [(0x4000_0000, 0xffff_f000); 6];
     slots[1] = (0x5000_0000, 0xffff_f000);
     let mut device = ProbeTable::new(slots);
-    let first = read_bars(at(0, 0, 0), &mut device).next();
+    let first = read_bars(at(0, 0, 0), &mut device).unwrap().next();
     assert_eq!(
         first,
         Some(Ok(BarSlot::Bar(memory_bar(0x4000_0000, 0x1000, false))))
@@ -1624,9 +1645,15 @@ fn answers_every_device_number(ports: &'static [Port], leaf: u8) -> impl Configu
 
 /// How many functions of bus `leaf` a walk finds.
 fn found_on(ports: &'static [Port], leaf: u8) -> usize {
-    walk(&mut answers_every_device_number(ports, leaf), 0, 256)
-        .filter(|found| found.bus_device_function().bus() == leaf)
-        .count()
+    walk(
+        &mut answers_every_device_number(ports, leaf),
+        SegmentGroup::ZERO,
+        0,
+        256,
+    )
+    .unwrap()
+    .filter(|found| found.bus_device_function().bus() == leaf)
+    .count()
 }
 
 /// **One device behind a PCI Express port is found once**, whatever its link answers: a root port
@@ -1695,7 +1722,10 @@ fn a_second_bridge_cannot_narrow_a_bus_already_queued() {
         }
         fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
     }
-    assert_eq!(walk(&mut Two, 0, 256).count(), 2 + 32);
+    assert_eq!(
+        walk(&mut Two, SegmentGroup::ZERO, 0, 256).unwrap().count(),
+        2 + 32
+    );
 }
 
 /// A function that firmware left with decoding enabled keeps it off while a register holds all
@@ -1757,7 +1787,7 @@ fn sizing_a_register_leaves_the_command_alone_when_decoding_is_off() {
         }
     }
     let mut access = Counter(FakeCfg::new(), 0);
-    let _ = read_bars(at(0, 1, 0), &mut access).count();
+    let _ = read_bars(at(0, 1, 0), &mut access).unwrap().count();
     assert_eq!(access.1, 0);
 }
 
@@ -1765,6 +1795,7 @@ fn sizing_a_register_leaves_the_command_alone_when_decoding_is_off() {
 fn capability_entries_yield_every_entry_in_list_order() {
     let mut cfg = FakeCfg::new();
     let entries: Vec<_> = capability_entries(at(0, 1, 0), &mut cfg)
+        .unwrap()
         .take(100)
         .collect();
     let offsets: Vec<u32> = entries.iter().map(|entry| entry.offset()).collect();
@@ -1789,7 +1820,10 @@ fn capability_entries_end_on_a_list_that_points_at_itself() {
         fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
     }
     assert_eq!(
-        capability_entries(at(0, 1, 0), &mut Loop).take(100).count(),
+        capability_entries(at(0, 1, 0), &mut Loop)
+            .unwrap()
+            .take(100)
+            .count(),
         64
     );
 }
@@ -1799,7 +1833,10 @@ fn capability_entries_are_empty_without_the_status_bit() {
     let mut cfg = FakeCfg::new();
     cfg.space.insert((0, 1, 0, 0x04), 0);
     assert_eq!(
-        capability_entries(at(0, 1, 0), &mut cfg).take(100).count(),
+        capability_entries(at(0, 1, 0), &mut cfg)
+            .unwrap()
+            .take(100)
+            .count(),
         0
     );
 }
@@ -1817,7 +1854,7 @@ fn a_function_prints_in_the_form_lspci_uses_and_orders_by_bus_first() {
 #[test]
 fn capability_entries_say_how_many_they_can_still_yield() {
     let mut cfg = FakeCfg::new();
-    let mut entries = capability_entries(at(0, 1, 0), &mut cfg);
+    let mut entries = capability_entries(at(0, 1, 0), &mut cfg).unwrap();
     assert_eq!(entries.size_hint(), (0, Some(64)));
     assert!(entries.next().is_some());
     assert_eq!(entries.size_hint(), (0, Some(63)));
@@ -1849,114 +1886,4 @@ fn a_route_swizzles_at_every_step_below_the_root_bus_and_not_at_the_root() {
             route[2]
         ))
     );
-}
-
-/// A function whose conventional list holds the PCI Express capability at 0x40 when `express`, and
-/// whose dword at each offset past 0xff is what `extended` answers.
-fn express_function(
-    express: bool,
-    extended: impl Fn(u32) -> u32,
-) -> Reads<impl FnMut(BusDeviceFunction, u32) -> u32> {
-    Reads(move |_, offset| match offset {
-        0x04 => 1 << (16 + 4),
-        0x34 => 0x40,
-        0x40 if express => 0x0000_0010,
-        0x40 => 0x0000_0001,
-        0x100..=0xffc => extended(offset),
-        _ => 0,
-    })
-}
-
-/// **The extended list is read only on a function with the PCI Express capability**, as OpenBSD's
-/// `pci_get_ext_capability` reads it, so a conventional function whose bytes past 0xff hold
-/// something yields nothing.
-#[test]
-fn the_extended_list_needs_the_pci_express_capability() {
-    let mut conventional = express_function(false, |_| 0x0001_0001);
-    assert_eq!(
-        extended_capability_entries(at(0, 1, 0), &mut conventional).count(),
-        0
-    );
-    let mut express =
-        express_function(true, |offset| if offset == 0x100 { 0x0001_0001 } else { 0 });
-    assert_eq!(
-        extended_capability_entries(at(0, 1, 0), &mut express).count(),
-        1
-    );
-}
-
-/// **Each entry reports its offset, identifier and version**, in list order.
-#[test]
-fn the_extended_list_reports_each_entry_in_order() {
-    let mut device = express_function(true, |offset| match offset {
-        0x100 => 0x1502_0001,
-        0x150 => 0x3003_000b,
-        0x300 => 0x0001_0003,
-        _ => 0,
-    });
-    let entries: Vec<_> = extended_capability_entries(at(0, 1, 0), &mut device)
-        .map(|entry| (entry.offset(), entry.id(), entry.version()))
-        .collect();
-    assert_eq!(entries, [(0x100, 1, 2), (0x150, 0x0b, 3), (0x300, 3, 1)]);
-}
-
-/// **An empty list reads as zero or as all ones**, and ends the walk with no entry.
-#[test]
-fn an_empty_extended_list_reads_as_zero_or_all_ones() {
-    for empty in [0, u32::MAX] {
-        let mut device = express_function(true, move |_| empty);
-        assert_eq!(
-            extended_capability_entries(at(0, 1, 0), &mut device).count(),
-            0
-        );
-    }
-}
-
-/// **A next pointer into the conventional space ends the walk** after the entry that holds it, and
-/// a list that points at itself ends after 480 entries.
-#[test]
-fn an_extended_list_that_points_backward_or_in_a_cycle_ends() {
-    let mut backward =
-        express_function(true, |offset| if offset == 0x100 { 0x0800_0001 } else { 0 });
-    assert_eq!(
-        extended_capability_entries(at(0, 1, 0), &mut backward).count(),
-        1
-    );
-    let mut cycle = express_function(true, |_| 0x1000_0001);
-    assert_eq!(
-        extended_capability_entries(at(0, 1, 0), &mut cycle).count(),
-        480
-    );
-}
-
-/// **A register inside an extended entry is aligned and inside the 4 KiB**, or refused.
-#[test]
-fn an_extended_entry_makes_registers_from_its_own_offset() {
-    let mut device = express_function(true, |offset| if offset == 0x100 { 0x0001_0001 } else { 0 });
-    let entry = extended_capability_entries(at(0, 1, 0), &mut device)
-        .next()
-        .unwrap();
-    assert_eq!(entry.register::<u32>(4).unwrap().offset(), 0x104);
-    assert!(entry.register::<u32>(2).is_err());
-    assert!(entry.register::<u32>(0xf00).is_err());
-}
-
-/// **The iterator reports its bounds and its first dword**: 480 entries to go before a step, one
-/// fewer after, none once the list ends.
-#[test]
-fn the_extended_iterator_reports_its_size_bounds_and_first_dword() {
-    let mut device = express_function(true, |offset| match offset {
-        0x100 => 0x1500_0001,
-        0x150 => 0x0001_000b,
-        _ => 0,
-    });
-    let mut entries = extended_capability_entries(at(0, 1, 0), &mut device);
-    assert_eq!(entries.size_hint(), (0, Some(480)));
-    assert!(format!("{entries:?}").contains("ExtendedCapabilityEntries"));
-    let first = entries.next().unwrap();
-    assert_eq!(first.first_dword(), 0x1500_0001);
-    assert_eq!(entries.size_hint(), (0, Some(479)));
-    assert!(entries.next().is_some());
-    assert!(entries.next().is_none());
-    assert_eq!(entries.size_hint(), (0, Some(0)));
 }

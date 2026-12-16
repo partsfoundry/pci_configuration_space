@@ -3,6 +3,62 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## 0.2.0 - 2026-12-15
+
+- **Breaking:** `BusDeviceFunction` carries a segment group, so an address names the enhanced
+  configuration access mechanism (ECAM) window it belongs to. A machine with more than one window numbers each window's buses from zero. Two
+  functions that agree on the other three fields then share an ECAM offset and a requester
+  identifier, so the segment group is the only thing that tells them apart. `BusDeviceFunction::new`
+  keeps its three arguments and answers segment group 0, the single-window machine's constructor;
+  `BusDeviceFunction::in_segment` names another segment group and `BusDeviceFunction::segment`
+  answers it. A function in segment group 0 prints as before, `00:01.0`, and one in another leads
+  with the four-digit domain, `0001:00:01.0`, as `lspci -D` prints it.
+- **Breaking:** the crate refuses a read of an address in a segment group its access does not
+  serve, rather than forwarding it, and the refusal names both segment groups.
+  `ConfigurationAccess` says which
+  window it is through `segment_group`, defaulted to segment group 0, so an implementation for a
+  single-window machine compiles and behaves as it did. Every walk refuses before it reads: `walk`,
+  `read_bars`, `read_bar`, `capability_entries`, `extended_capability_entries` and `msi_capability`
+  answer a `Result` for it, and `BarError` and `MsixCapabilityError` gain a `NotServed` variant.
+  `read_bars`, `capability_entries`, `extended_capability_entries` and `msi_capability` now answer
+  the refusal instead of an iterator or an `Option`, so a single-window caller adds one `unwrap`.
+- The one-register helpers, `header_type`, `is_multifunction`, `command`, `write_command`,
+  `interrupt_pin` and `bridge_buses`, still answer a value and do not compare the segment group,
+  because they have no error to answer with. The refusal sits at the walks, and a caller that needs
+  it on one register compares `BusDeviceFunction::segment` with
+  `ConfigurationAccess::segment_group`. The README's BUGS section says so.
+- A Kani harness proves the refusal, its own falsification patch removes the comparison to show the
+  harness fails, and the tests gain a multi-segment case for each of the three walks.
+- Names new in this release, provisional until this crate's names round rules on them:
+  `SegmentGroup` with `ZERO`, `new` and `get`, `BusDeviceFunction::in_segment`,
+  `BusDeviceFunction::segment`, `ConfigurationAccess::segment_group`, `SegmentGroupError` with its
+  `NotServed` variant, `BarError::NotServed`, `MsixCapabilityError::NotServed`, and
+  `SimulatedConfigurationSpace::set_segment_group`.
+
+### To migrate from 0.1
+
+Nothing here renames or removes an item. Every item keeps its name, and these keep their shape:
+
+- `BusDeviceFunction::new(bus, device, function)` compiles unchanged and means segment group 0.
+  Its answer is still a `Result`, and `Display` still prints `00:01.0` for segment group 0.
+- `ConfigurationAccess` implementations compile unchanged. An implementation whose window is a
+  segment group other than 0 overrides `segment_group`; one that serves several windows gives each
+  window an access of its own.
+- `read_bar`, `msix_capability` and `interrupt_pin` keep their signatures, and `BarError` and
+  `MsixCapabilityError` gain a variant, which their `#[non_exhaustive]` already allowed.
+
+These calls grow one argument or one `?`, and the compiler names each site:
+
+- `walk(&mut access, root_bus, ceiling)` becomes
+  `walk(&mut access, segment, root_bus, ceiling)?`. The single-window caller passes
+  `SegmentGroup::ZERO`, and `.unwrap()` stands where the call is not already fallible.
+- `read_bars(function, &mut access)` becomes `read_bars(function, &mut access)?`.
+- `capability_entries(function, &mut access)` and `extended_capability_entries(function, &mut
+  access)` become the same call with `?`.
+- `msi_capability(function, &mut access)` answers `Result<Option<MsiCapability>, SegmentGroupError>`
+  where it answered `Option<MsiCapability>`, so `.unwrap()` gives back the old answer on a
+  single-window machine and `.unwrap().unwrap()` gives the capability.
+
 ## 0.1.0
 
 - First release. Decoding for Peripheral Component Interconnect (PCI) and PCI Express configuration

@@ -9,7 +9,8 @@ use crate::{msi_capability, msix_capability, write};
 
 use crate::{
     BusDeviceFunction, CAPABILITIES_POINTER_REGISTER, CAPABILITY_HOPS, ConfigurationAccess,
-    Register, RegisterError, RegisterWidth, STATUS_CAPABILITIES_LIST, STATUS_REGISTER, read,
+    Register, RegisterError, RegisterWidth, STATUS_CAPABILITIES_LIST, STATUS_REGISTER,
+    SegmentGroupError, read,
 };
 
 /// **One entry of a function's capability list** (PCI Local Bus Specification 3.0, section 6.7): where
@@ -45,9 +46,8 @@ impl CapabilityEntry {
         self.first_dword
     }
 
-    /// **The register `relative` bytes into this capability**, of width `T`: a capability's own
-    /// layout gives offsets from its start, and this turns one into a [`Register`] to pass to
-    /// [`read`] or [`write`](fn@write).
+    /// **The register `relative` bytes into this capability**, of width `T`, to pass to [`read`]
+    /// or [`write`](fn@write): a capability's own layout gives offsets from its start.
     ///
     /// # Errors
     ///
@@ -59,8 +59,8 @@ impl CapabilityEntry {
     /// ```
     /// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, Register, capability_entries, read};
     ///
-    /// // One power management capability (identifier 0x01) at 0x40, whose Power Management
-    /// // Control and Status word, four bytes in, reads 0x0003: power state D3hot.
+    /// // One power management capability (identifier 0x01) at 0x40, whose Control and Status
+    /// // word at 0x44 reads 0x0003.
     /// struct Function;
     /// impl ConfigurationAccess for Function {
     ///     fn read32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
@@ -76,7 +76,10 @@ impl CapabilityEntry {
     /// }
     ///
     /// let function = BusDeviceFunction::new(0, 2, 0).unwrap();
-    /// let power = capability_entries(function, &mut Function).find(|entry| entry.id() == 0x01).unwrap();
+    /// let power = capability_entries(function, &mut Function)
+    ///     .unwrap()
+    ///     .find(|entry| entry.id() == 0x01)
+    ///     .unwrap();
     /// let control_and_status = power.register::<u16>(4).unwrap();
     /// assert_eq!(read(function, &mut Function, control_and_status) & 0b11, 3);
     ///
@@ -97,6 +100,11 @@ impl CapabilityEntry {
 /// **Every entry of a function's capability list**, in list order: an iterator that holds `access`
 /// and reads one entry per step. It ends at the end of the list, at a function that reports no
 /// list, and after 64 entries, so a list that points at itself ends too.
+///
+/// # Errors
+///
+/// [`SegmentGroupError::NotServed`] when the address is in a segment group the access does not
+/// serve, before any entry is read.
 ///
 /// # Examples
 ///
@@ -120,7 +128,7 @@ impl CapabilityEntry {
 ///
 /// let function = BusDeviceFunction::new(0, 2, 0).unwrap();
 /// let mut access = Function;
-/// let mut entries = capability_entries(function, &mut access);
+/// let mut entries = capability_entries(function, &mut access).unwrap();
 /// assert_eq!(entries.next().map(|entry| entry.id()), Some(0x01));
 /// assert_eq!(entries.next().map(|entry| entry.id()), Some(0x10));
 /// assert!(entries.next().is_none());
@@ -129,13 +137,14 @@ impl CapabilityEntry {
 pub fn capability_entries<A: ConfigurationAccess + ?Sized>(
     bus_device_function: BusDeviceFunction,
     access: &mut A,
-) -> CapabilityEntries<'_, A> {
-    CapabilityEntries {
+) -> Result<CapabilityEntries<'_, A>, SegmentGroupError> {
+    crate::ensure_served(bus_device_function.segment(), access)?;
+    Ok(CapabilityEntries {
         access,
         bus_device_function,
         at: None,
         hops: 0,
-    }
+    })
 }
 
 /// **The iterator [`capability_entries`] returns**. It holds the access for as long as it lives.
