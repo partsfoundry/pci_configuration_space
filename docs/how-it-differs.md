@@ -9,9 +9,9 @@ stops.
 
 Each claim below rests on that crate's source on crates.io, read at the version named on
 2026-12-13 (UTC). Download counts here are all-time, then the last 90 days, on that date, and
-they will drift. The timings come from a review on 2026-12-01 (UTC), three runs each, and no run
-since. They were taken against a fake bus of four functions that answers from an array, not against
-`SimulatedConfigurationSpace`, the harness this crate ships.
+they will drift. The timings against a fake bus come from a review on 2026-12-01 (UTC), three runs
+each, and no run since. The timings against `SimulatedConfigurationSpace`, the harness this crate
+ships, are measured from this repository by the command below its figure.
 
 - [`pci_types`](https://crates.io/crates/pci_types) 0.10.1 holds the configuration-space headers,
   the base address registers and the capabilities, over a `ConfigRegionAccess` trait. It holds
@@ -49,17 +49,28 @@ crate refuses a list that points at itself rather than following it. It carries 
 allocation and no dependency, and its access is one safe trait, which a test implements on an
 array; `SimulatedConfigurationSpace` provides one for that. It refuses a base address register
 whose writable bits have a hole or whose end overflows, and it decodes the extended capability
-list, MSI and MSI-X with the high half of the Message Address register. Listing bus 0 took 244 to
-340 nanoseconds, against 321 to 383 nanoseconds for `pci_types` with the loop written by the
-caller and 749 to 807 nanoseconds for `virtio-drivers`. Finding MSI-X as the third of three
-capabilities took 33 to 43 nanoseconds, against 54 to 55 nanoseconds for `pci_types` and 15 to 23
-nanoseconds for `virtio-drivers`, which returns the identifier alone. The same two operations
-against `SimulatedConfigurationSpace`, measured on 2026-12-15 (UTC), three runs each, took 1.1 to
-2.6 microseconds for bus 0 in the release build. MSI-X as the third capability took 200 to 511
-nanoseconds there, and the build that plain `cargo test` produces measured 8.6 to 25.7 microseconds
-for bus 0 and 1.3 to 2.3 microseconds for MSI-X. The shipped harness answers every read through a
-`BTreeMap` where a fake of four functions answers from an array, and `cargo test` builds a debug
-binary; `tests/simulator.rs` times the same two operations and bounds them.
+list, MSI and MSI-X with the high half of the Message Address register.
+
+Against a fake bus of four functions that answers from an array, read on 2026-12-01 (UTC), listing
+bus 0 took 244 to 340 nanoseconds, against 321 to 383 nanoseconds for `pci_types` with the loop
+written by the caller and 749 to 807 nanoseconds for `virtio-drivers`. Against the same fake bus of
+four functions, finding MSI-X as the third of three capabilities took 33 to 43 nanoseconds, against
+54 to 55 nanoseconds for `pci_types` and 15 to 23 nanoseconds for `virtio-drivers`, which returns
+the identifier alone. The fake bus's figures answer how fast the walk is.
+
+Against `SimulatedConfigurationSpace`, the harness this crate ships, in release mode, listing bus 0
+took 1209 nanoseconds and finding MSI-X as the third of three capabilities took 231 nanoseconds,
+measured on 2026-12-16 (UTC) with the command below, which prints the fastest of 500 runs.
+`SimulatedConfigurationSpace`'s figures answer how fast the shipped harness is.
+
+```sh
+cargo test --release --features simulator --test simulator \
+  the_two_operations_the_comparison_times_stay_under_their_ceilings -- --nocapture
+```
+
+The shipped harness answers every read through a `BTreeMap` where the fake answers from an array,
+and `cargo test` builds a debug binary; `tests/simulator.rs` times the same two operations and
+bounds them with ceilings.
 
 ## No adapter for `pci_types` or `acpi`
 
