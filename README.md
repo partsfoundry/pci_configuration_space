@@ -54,9 +54,30 @@ assert_eq!((found[0].vendor_id(), found[0].device_id()), (0x1af4, 0x1042));
 assert_eq!(found[0].bus_device_function().ecam_offset(), 1 << 15);
 ```
 
+### Programming an MSI-X table entry
+
+A driver reaches a function's vector table through the decoded `MsixCapability`, then programs it
+in six steps:
+
+1. Call `msix_capability` for the function's `MsixCapability`.
+2. Read the `Bar` that `table_bar()` names with `read_bar`, indexing the caller's own six slots.
+3. Call `message_control`, then `write_message_control` with `MSIX_FUNCTION_MASK` set.
+4. Call `program_entry` for each entry the driver uses, through a caller implementation of
+   `MsixTableAccess` that maps the table at `bar.base_physical_address() + table_offset()` and
+   writes with volatile access.
+5. Call `write_message_control` with `MSIX_ENABLE` set and `MSIX_FUNCTION_MASK` clear.
+6. Call `set_entry_masked(false)` for each entry, last.
+
+`program_entry` writes the control dword with `MSIX_ENTRY_MASKED` at offset 12 first, then message
+address low, address high and data, so the entry stays masked from the first write onward. An
+entry armed before the call can deliver on its old contents until that write, so step 3's function
+mask stays the caller's guard. Both methods run all three refusals before their first write: an I/O
+bar, an index past the table count and an entry past the bar's size each answer a
+`MsixProgrammingError` and write nothing.
+
 ## What is proven
 
-Nineteen Kani harnesses (`cargo kani`) cover every input.
+Twenty-two Kani harnesses (`cargo kani`) cover every input.
 
 - The ECAM offset stays inside the 256-bus window, and `BusDeviceFunction::new` admits exactly the
   device and function numbers that fit their fields.
@@ -149,6 +170,10 @@ ran over twelve CPU-minutes without finishing, so the crate does not keep it.
   host only.
 - `msi_capability`, `msix_capability`: the message-signaled interrupt capabilities, decoded, with
   their Message Control, Message Address (both halves of a 64-bit one) and Message Data registers.
+  `MsixCapability::program_entry` and `MsixCapability::set_entry_masked` write a vector table entry
+  through `MsixTableAccess`, a caller-implemented window; the crate writes the four entry dwords in
+  order and answers `MsixProgrammingError` for an I/O-space register, an index past the table
+  count or an entry past the register's size, before any write.
 
 ## Before a walk: the bus numbers are the platform's
 
@@ -236,7 +261,7 @@ cargo kani setup
 cargo kani
 ```
 
-`cargo kani` runs the nineteen harnesses one after another in about two minutes; the slowest takes about
+`cargo kani` runs the twenty-two harnesses one after another in about two minutes; the slowest takes about
 one of them. The harnesses are all in the `verification` module, and `cargo kani list` shows them:
 
 - `ecam_offset_stays_inside_the_window`
@@ -258,12 +283,15 @@ one of them. The harnesses are all in the `verification` module, and `cargo kani
 - `a_narrow_write_changes_its_own_bytes_alone`
 - `a_route_is_the_composed_swizzles_below_the_root_bus`
 - `the_register_constructor_admits_exactly_the_aligned_offsets_inside_the_space`
+- `programming_one_table_entry_writes_four_dwords_and_leaves_it_masked`
+- `a_refused_table_entry_writes_nothing`
+- `masking_one_table_entry_writes_only_its_control_dword`
 
 Name one as `verification::<name>` with `--harness`. To run harnesses in parallel, Kani wants both flags,
 `cargo kani -j 3 --output-format=terse`, and refuses `-j` alone. A passing run ends:
 
 ```text
-Complete - 19 successfully verified harnesses, 0 failures, 19 total.
+Complete - 22 successfully verified harnesses, 0 failures, 22 total.
 ```
 
 Above that line it also prints two warnings, `use of an unstable feature` and `Found the following unsupported
@@ -323,6 +351,12 @@ cd fuzz && cargo +nightly fuzz run pci_configuration_space_walks -- -max_total_t
   root bus, each through its own window's access and ceiling, and one walk per segment group.
   `walk` refuses a segment group its access does not serve, so a caller that walks several
   segment groups gives each one an access of its own.
+- The crate does not decode the Mask Bits and Pending Bits registers of a Message Signaled
+  Interrupt (MSI) capability; it programs MSI-X table entries, not MSI vector masks.
+- The caller owns the sequence around table programming. An entry that was armed before
+  `program_entry` can deliver on its old contents until the first write masks it, so the caller sets
+  `MSIX_FUNCTION_MASK` before programming the table and clears it only after every entry is
+  programmed.
 
 ## How it differs from other crates
 

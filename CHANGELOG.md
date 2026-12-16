@@ -5,6 +5,16 @@ sentence beside it.
 
 ## Unreleased
 
+- `MsixCapability::program_entry` and `MsixCapability::set_entry_masked` let a caller write and mask
+  an MSI-X vector table entry without writing the four dwords by hand. `program_entry` writes the
+  entry control dword with `MSIX_ENTRY_MASKED` at offset 12 first, then the message address low and
+  high dwords and the message data; `set_entry_masked` writes the control dword alone. Both take a
+  `Bar` and a caller-implemented `MsixTableAccess` window, refuse an I/O-space register, an index
+  past the table count or an entry past the register's size with `MsixProgrammingError`, and run
+  all three checks before any write. `MsixTableAccess` takes `&mut self` for a write-only table
+  window; `ConfigurationAccess` keeps `&mut self` until issue #48's `&self` receiver lands in
+  0.3.0. Provisional names: `MsixTableAccess`, `MsixProgrammingError` and its three variants,
+  `MsixCapability::program_entry` and `MsixCapability::set_entry_masked`.
 - `ClassCode` is the specification's class code table: a variant for each class and subclass that
   the Peripheral Component Interconnect (PCI) Code and ID Assignment Specification publishes, 121
   in all, named in its own words. Each variant carries the specification's words in its
