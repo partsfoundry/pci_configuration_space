@@ -171,10 +171,9 @@ ran over twelve CPU-minutes without finishing, so the crate does not keep it.
 - `message_signaled_interrupt_capability`, `message_signaled_interrupt_extended_capability`: the message-signaled interrupt capabilities, decoded, with
   their Message Control, Message Address (both halves of a 64-bit one) and Message Data registers.
   `MessageSignaledInterruptExtendedCapability::program_entry` and `MessageSignaledInterruptExtendedCapability::set_entry_masked` write a vector table entry
-  through `MessageSignaledInterruptExtendedTableAccess`, a caller-implemented window whose `write` method writes one 32-bit
-  value at a table offset. The crate writes the four entry dwords in order and answers
-  `MessageSignaledInterruptExtendedProgrammingError` for an I/O-space register, an index past the table
-  count or an entry past the register's size, before any write.
+  through `MessageSignaledInterruptExtendedTableAccess`, a caller-implemented window whose method is `write`. It writes four
+  entry dwords in order and answers `MessageSignaledInterruptExtendedProgrammingError` for an I/O-space register, an index past the table
+  count or an entry past the register's size, before writing.
 
 ## Before a walk or a relocation: the bus numbers and base addresses are the platform's
 
