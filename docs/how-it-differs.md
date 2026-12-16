@@ -3,7 +3,15 @@
 This crate decodes Peripheral Component Interconnect (PCI) and PCI Express configuration space. It
 addresses a function in the enhanced configuration access mechanism (ECAM) window and walks a
 machine's buses from a root bus the caller names. It sizes a function's base address registers and
-decodes its capability lists, Message Signaled Interrupts (MSI) and MSI-X among them. The crates
+decodes its capability lists, Message Signaled Interrupts (MSI) and MSI-X among them. It sizes a
+base address register with the all-ones probe and restores the original value; it never programs
+or assigns a base address. A caller that relocates a window on a machine whose firmware prepared
+nothing writes the assignment itself, owning the placement: a free, properly aligned range inside
+every bridge window in front of the function. Assignment belongs to a separate allocator crate,
+filed as
+[partsfoundry/crate-workflows#351](https://github.com/partsfoundry/crate-workflows/issues/351),
+that will own PCI bus resource allocation (windows, bus numbers and the bridge windows they sit
+behind); this crate is its register layer. The crates
 below cover part of that ground, and a caller choosing between them needs to know where each one
 stops.
 
