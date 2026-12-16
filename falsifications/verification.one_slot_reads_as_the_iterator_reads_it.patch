@@ -9,10 +9,12 @@ Expected to fail: the harness's `assert!(all == Some(answer))`, on a header whos
 64-bit BAR and whose slot 1, the upper half, reads with bit 2 set and bit 0 clear: the iterator
 probes slot 2 as a BAR, and the one-slot read answers it as an upper half.
 
+Region: 1 src/lib.rs read_base_address_register sha256:f10f4ac4616a3155059c3a328360628ba04bc5bb5c5e61998f9618c976493a96
+
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1401,10 +1401,9 @@
+@@ -1405,10 +1405,9 @@
      // read from slot 0. At most five reads, and no writes.
      let mut upper_half = false;
      for before in 0..slot {

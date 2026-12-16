@@ -11,6 +11,8 @@ entries. The harness's `#[kani::unwind(66)]` still covers the loop, so this is a
 failure and not an unwinding-assertion failure; that distinction is the thing to check if this
 patch ever reports something else.
 
+Region: 1 src/capability_entries.rs CapabilityEntries::next sha256:cd68f9f541cbdb37d2f515c4c5d83c671b090f5af1acd35d9224a10eaf024490
+
 diff --git a/src/capability_entries.rs b/src/capability_entries.rs
 --- a/src/capability_entries.rs
 +++ b/src/capability_entries.rs

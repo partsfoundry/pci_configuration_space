@@ -10,10 +10,12 @@ Expected to fail: the harness's `assert!(q.tail == queued(&q.seen) && q.tail == 
 root, where `queued` is zero and `tail` is one: the invariant the `enqueue` proof preserves is false in the initial
 state, so preserving it proves nothing.
 
+Region: 1 src/lib.rs BusQueue::starting_at sha256:70fa3e1213e18fcc5dab9a411afba31f225d8373b816d7f524d066b5dd570290
+
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -808,7 +808,6 @@
+@@ -812,7 +812,6 @@
              tail: 1,
          };
          q.queue[0] = root;

@@ -1,0 +1,26 @@
+Falsifies `pci_configuration_space::verification::programming_one_table_entry_writes_four_dwords_and_leaves_it_masked`.
+
+The defect: the first write stores `0` at the control dword (entry offset 12) in place of
+`MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED`. The offset order stays 12, 0, 4 and 8, so the offset assertion passes; the
+value written to the control dword is wrong, and the entry is not masked after that write.
+
+Expected to fail: the harness's value assertion on the first write, which expects `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED`
+at offset 12 and sees `0`; the offset assertion passes because offset 12 is still first.
+
+Region: 1 src/msix_table.rs MessageSignaledInterruptExtendedCapability::program_entry sha256:34f0ae0f6190a537593ce1ee8128e3c11876859f90ee5704c24b8013a5512de7
+
+diff --git a/src/msix_table.rs b/src/msix_table.rs
+--- a/src/msix_table.rs
++++ b/src/msix_table.rs
+@@ -253,10 +253,7 @@
+         message_data: u32,
+     ) -> Result<(), MessageSignaledInterruptExtendedProgrammingError> {
+         let entry_offset = self.entry_base_offset(bar, index)?;
+-        table.write32(
+-            entry_offset + 12,
+-            MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED,
+-        );
++        table.write32(entry_offset + 12, 0);
+         table.write32(entry_offset, message_physical_address as u32);
+         table.write32(entry_offset + 4, (message_physical_address >> 32) as u32);
+         table.write32(entry_offset + 8, message_data);

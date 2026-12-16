@@ -8,6 +8,8 @@ and ORs the new value over the old one.
 Expected to fail: the harness's assertion that the bytes outside the register keep their value,
 at any offset that is not a multiple of four.
 
+Region: 1 src/register.rs ConfigurationAccess::write_u8 sha256:3b137807cb124f30bbfbe27fa8f116edd3d12adcb6309719b7285c9efc3395ec
+
 diff --git a/src/register.rs b/src/register.rs
 --- a/src/register.rs
 +++ b/src/register.rs

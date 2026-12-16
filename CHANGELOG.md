@@ -5,6 +5,22 @@ sentence beside it.
 
 ## Unreleased
 
+- `MessageSignaledInterruptExtendedCapability::program_entry` and
+  `MessageSignaledInterruptExtendedCapability::set_entry_masked` let a caller write and mask an
+  extended Message Signaled Interrupt (MSI) vector table entry without writing the four dwords by
+  hand. `program_entry` writes the entry control dword with
+  `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED` at offset 12 first, then the message address
+  low and high dwords and the message data; `set_entry_masked` writes the control dword alone. Both
+  take a `BaseAddressRegister` and a caller-implemented
+  `MessageSignaledInterruptExtendedTableAccess` window, refuse an I/O-space register, an index past
+  the table count or an entry past the register's size with
+  `MessageSignaledInterruptExtendedProgrammingError`, and run all three checks before any write.
+  `MessageSignaledInterruptExtendedTableAccess` takes `&mut self` for a write-only table window;
+  `ConfigurationAccess` keeps `&mut self` until issue #48's `&self` receiver lands in 0.3.0.
+  Provisional names: `MessageSignaledInterruptExtendedTableAccess`,
+  `MessageSignaledInterruptExtendedProgrammingError` and its three variants,
+  `MessageSignaledInterruptExtendedCapability::program_entry` and
+  `MessageSignaledInterruptExtendedCapability::set_entry_masked`.
 ### Breaking changes
 
 - The base address register family spells `bar` out. `bar` is met only by a driver author, and a

@@ -8,7 +8,7 @@
 [![minimum Rust version](https://img.shields.io/badge/rust-1.88%2B-blue.svg)](https://github.com/partsfoundry/pci_configuration_space/blob/main/Cargo.toml)
 
 Decoding for Peripheral Component Interconnect (PCI) and PCI Express configuration space. The crate addresses a function by its segment group, bus,
-device and function, in the enhanced configuration access mechanism (ECAM) window of that segment group. It does no memory-mapped input or output. It walks a machine's buses for functions (following PCI-to-PCI
+device and function, in the enhanced configuration access mechanism (ECAM) window of that segment group. It decodes configuration space and defines the trait through which a caller writes a Message Signaled Interrupts (MSI) extended (MSI-X) table entry. The memory-mapped input and output stay in the caller's implementation. It walks a machine's buses for functions (following PCI-to-PCI
 bridges), sizes a function's base address registers (BAR), and decodes its capability lists. Those
 lists hold Message Signaled Interrupts (MSI), MSI-X and, through `capability_entries`, any other capability. The
 crate reads and writes through the `ConfigurationAccess` trait, whose two required methods read
@@ -54,9 +54,30 @@ assert_eq!((found[0].vendor_id(), found[0].device_id()), (0x1af4, 0x1042));
 assert_eq!(found[0].bus_device_function().enhanced_configuration_access_mechanism_offset(), 1 << 15);
 ```
 
+### Programming an MSI-X table entry
+
+A driver reaches a function's vector table through the decoded `MessageSignaledInterruptExtendedCapability`, then programs it
+in six steps:
+
+1. Call `message_signaled_interrupt_extended_capability` for the function's `MessageSignaledInterruptExtendedCapability`.
+2. Read the `BaseAddressRegister` that `table_base_address_register_index()` names with `read_base_address_register`, indexing the caller's own six slots.
+3. Call `message_control`, then `write_message_control` with `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_FUNCTION_MASK` set.
+4. Call `program_entry` for each entry the driver uses, through a caller implementation of
+   `MessageSignaledInterruptExtendedTableAccess` that maps the table at `bar.base_physical_address() + table_offset()` and
+   writes with volatile access.
+5. Call `write_message_control` with `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENABLE` set and `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_FUNCTION_MASK` clear.
+6. Call `set_entry_masked(false)` for each entry, last.
+
+`program_entry` writes the control dword with `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED` at offset 12 first, then message
+address low, address high and data, so the entry stays masked from the first write onward. An
+entry armed before the call can deliver on its old contents until that write, so step 3's function
+mask stays the caller's guard. Both methods run all three refusals before their first write: an I/O
+bar, an index past the table count and an entry past the bar's size each answer a
+`MessageSignaledInterruptExtendedProgrammingError` and write nothing.
+
 ## What is proven
 
-Nineteen Kani harnesses (`cargo kani`) cover every input.
+Twenty-two Kani harnesses (`cargo kani`) cover every input.
 
 - The ECAM offset stays inside the 256-bus window, and `BusDeviceFunction::new` admits exactly the
   device and function numbers that fit their fields.
@@ -149,6 +170,10 @@ ran over twelve CPU-minutes without finishing, so the crate does not keep it.
   host only.
 - `message_signaled_interrupt_capability`, `message_signaled_interrupt_extended_capability`: the message-signaled interrupt capabilities, decoded, with
   their Message Control, Message Address (both halves of a 64-bit one) and Message Data registers.
+  `MessageSignaledInterruptExtendedCapability::program_entry` and `MessageSignaledInterruptExtendedCapability::set_entry_masked` write a vector table entry
+  through `MessageSignaledInterruptExtendedTableAccess`, a caller-implemented window. The crate writes the four entry dwords in
+  order and answers `MessageSignaledInterruptExtendedProgrammingError` for an I/O-space register, an index past the table
+  count or an entry past the register's size, before any write.
 
 ## Before a walk: the bus numbers are the platform's
 
@@ -236,7 +261,7 @@ cargo kani setup
 cargo kani
 ```
 
-`cargo kani` runs the nineteen harnesses one after another in about two minutes; the slowest takes about
+`cargo kani` runs the twenty-two harnesses one after another in about two minutes; the slowest takes about
 one of them. The harnesses are all in the `verification` module, and `cargo kani list` shows them:
 
 - `enhanced_configuration_access_mechanism_offset_stays_inside_the_window`
@@ -258,12 +283,15 @@ one of them. The harnesses are all in the `verification` module, and `cargo kani
 - `a_narrow_write_changes_its_own_bytes_alone`
 - `a_route_is_the_composed_swizzles_below_the_root_bus`
 - `the_register_constructor_admits_exactly_the_aligned_offsets_inside_the_space`
+- `programming_one_table_entry_writes_four_dwords_and_leaves_it_masked`
+- `a_refused_table_entry_writes_nothing`
+- `masking_one_table_entry_writes_only_its_control_dword`
 
 Name one as `verification::<name>` with `--harness`. To run harnesses in parallel, Kani wants both flags,
 `cargo kani -j 3 --output-format=terse`, and refuses `-j` alone. A passing run ends:
 
 ```text
-Complete - 19 successfully verified harnesses, 0 failures, 19 total.
+Complete - 22 successfully verified harnesses, 0 failures, 22 total.
 ```
 
 Above that line it also prints two warnings, `use of an unstable feature` and `Found the following unsupported
@@ -323,6 +351,12 @@ cd fuzz && cargo +nightly fuzz run pci_configuration_space_walks -- -max_total_t
   root bus, each through its own window's access and ceiling, and one walk per segment group.
   `walk` refuses a segment group its access does not serve, so a caller that walks several
   segment groups gives each one an access of its own.
+- The crate does not decode the Mask Bits and Pending Bits registers of a Message Signaled
+  Interrupt (MSI) capability; it programs MSI-X table entries, not MSI vector masks.
+- The caller owns the sequence around table programming. An entry that arrives armed before
+  `program_entry` can deliver on its old contents until the first write masks it, so the caller sets
+  `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_FUNCTION_MASK` before programming the table and clears it only after programming every
+  entry.
 
 ## How it differs from other crates
 
