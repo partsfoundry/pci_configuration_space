@@ -171,7 +171,7 @@ const SPECIFICATION_BASE_CLASSES: [(BaseClass, u8, &str); 22] = [
     (BaseClass::UnassignedClass, 0xff, "Unassigned class"),
 ];
 
-/// **Every base class answers its own byte, both ways round, and prints the specification's
+/// **Every base class answers its own byte, in both directions, and prints the specification's
 /// words.** The bytes the table does not name answer `None`, which is the arm that tells an
 /// unassigned class from a read that failed.
 #[test]
