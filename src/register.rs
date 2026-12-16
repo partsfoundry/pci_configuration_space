@@ -43,8 +43,7 @@ use crate::{BusDeviceFunction, SegmentGroup};
 ///
 /// **One access is one segment group's window.** [`segment_group`](Self::segment_group) says which
 /// segment group it is a window into, so a walk can refuse an address meant for another, and the
-/// methods below take no segment group: one window, one dword at a time. The methods take `&self`,
-/// so a caller may share one window across contexts and keeps the ordering between them itself.
+/// methods below take no segment group: one window, one dword at a time. The methods take `&self`, so a caller may share one window across contexts and keeps the ordering between them itself.
 /// Name: ratified 2026-12-16 (UTC).
 #[doc(alias = "ConfigRegionAccess")]
 #[doc(alias = "pci_read_config")]

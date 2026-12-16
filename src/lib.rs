@@ -34,7 +34,7 @@
 //! `pci_types` converts through its named accessors into
 //! [`BusDeviceFunction::with_segment_group`]. The crate needs no dependency on the other crate,
 //! and there is no tuple conversion.
-//!
+
 //! ```
 //! use pci_configuration_space::{BusDeviceFunction, SegmentGroup};
 //!
