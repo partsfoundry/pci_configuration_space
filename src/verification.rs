@@ -703,7 +703,7 @@ fn programming_one_table_entry_writes_four_dwords_and_leaves_it_masked() {
     let entries: u16 = kani::any();
     kani::assume((1..=2048).contains(&entries));
     let table_offset: u32 = kani::any();
-    kani::assume(table_offset % 8 == 0);
+    kani::assume(table_offset.is_multiple_of(8));
     let index: u16 = kani::any();
     kani::assume(index < entries);
     let capability = any_capability(entries, table_offset, kani::any());
