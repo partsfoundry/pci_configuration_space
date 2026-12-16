@@ -17,7 +17,7 @@ Twenty-two Kani harnesses (`cargo kani`) cover every input.
 - The three capability walks terminate on any device, and the shared walk visits at most 64
   entries. One step of the extended capability walk stays inside that space, at a dword-aligned
   offset from `0x100` to `0xffc`, and spends one of its 480 hops, so the walk ends any list, a
-  cycle included. A Message Signaled Interrupts (MSI) extended (MSI-X) table size is in `1..=2048`, and
+  cycle included. A Message Signaled Interrupt (MSI) capability's extended (MSI-X) table size is in `1..=2048`, and
   a decoded MSI-X capability names one of the six base address register slots for its table and
   its pending bit array.
 - The bus queue never runs past its array on any sequence of bridges.

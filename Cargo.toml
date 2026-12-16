@@ -11,6 +11,7 @@ documentation = "https://docs.rs/pci_configuration_space"
 include = [
     "src/**/*.rs",
     "docs/address-conversion.md",
+    "docs/how-it-differs.md",
     "class_codes.tsv",
     "Cargo.toml",
     "README.md",
