@@ -1,0 +1,25 @@
+Falsifies `pci_configuration_space::verification::a_decoded_message_signaled_interrupt_extended_capability_names_one_of_the_six_base_address_registers`.
+
+The defect: the table BAR index is not checked, so the walk returns a capability naming BAR 6 or
+7. Every device that follows the specification states an index below 6, so every fixture passes;
+a caller that indexes its six BAR slots with the value then panics or reads past them.
+
+Expected to fail: the harness's `assert!(capability.table_base_address_register_index < 6 && capability.pending_bit_array_base_address_register_index < 6)`,
+on a capability whose table offset dword has 6 or 7 in its low three bits.
+
+diff --git a/src/capabilities.rs b/src/capabilities.rs
+--- a/src/capabilities.rs
++++ b/src/capabilities.rs
+@@ -546,12 +546,6 @@
+             let table = access.read_u32(bus_device_function, Register::new(at + 4));
+             let pending = access.read_u32(bus_device_function, Register::new(at + 8));
+             let (table_index, pending_index) = ((table & 0x7) as u8, (pending & 0x7) as u8);
+-            if table_index >= BAR_SLOTS {
+-                return Err(MessageSignaledInterruptExtendedCapabilityError::TableBaseAddressRegisterOutOfRange {
+-                    offset: at,
+-                    index: table_index,
+-                });
+-            }
+             if pending_index >= BAR_SLOTS {
+                 return Err(MessageSignaledInterruptExtendedCapabilityError::PendingBitArrayBaseAddressRegisterOutOfRange {
+                     offset: at,

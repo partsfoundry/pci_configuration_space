@@ -14,11 +14,11 @@ use pci_configuration_space::{
 struct Space(Vec<u8>);
 
 impl ConfigurationAccess for Space {
-    fn read32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+    fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
         let at = register.offset() as usize;
         u32::from_le_bytes(self.0[at..at + 4].try_into().unwrap())
     }
-    fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+    fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 }
 
 fuzz_target!(|data: &[u8]| {
@@ -34,6 +34,6 @@ fuzz_target!(|data: &[u8]| {
         assert!(entry.offset() >= 0x100 && entry.offset() <= 0xffc && entry.offset() % 4 == 0);
         let at = entry.offset() as usize;
         let head = u32::from_le_bytes(space.0[at..at + 4].try_into().unwrap());
-        assert_eq!(entry.first_dword(), head);
+        assert_eq!(entry.header(), head);
     }
 });

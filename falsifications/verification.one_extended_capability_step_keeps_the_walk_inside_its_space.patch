@@ -13,7 +13,7 @@ a first dword whose next pointer is 0x004 and the walk is left at 0x004.
 diff --git a/src/extended.rs b/src/extended.rs
 --- a/src/extended.rs
 +++ b/src/extended.rs
-@@ -199,7 +199,7 @@
+@@ -209,7 +209,7 @@
              return None;
          }
          let next = (head >> 20) & 0xffc;
@@ -21,4 +21,4 @@ diff --git a/src/extended.rs b/src/extended.rs
 +        self.at = Some(next);
          Some(ExtendedCapabilityEntry {
              offset: at,
-             first_dword: head,
+             header: head,

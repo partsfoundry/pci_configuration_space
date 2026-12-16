@@ -2,10 +2,11 @@
 
 use super::*;
 
-/// The function at `bus`, `device` and `function` in segment group `segment`, which this file
+/// The function at `bus`, `device` and `function` in segment group `segment_group`, which this file
 /// names in range.
-fn at_segment(segment: u16, bus: u8, device: u8, function: u8) -> BusDeviceFunction {
-    BusDeviceFunction::in_segment(SegmentGroup::new(segment), bus, device, function).unwrap()
+fn at_segment(segment_group: u16, bus: u8, device: u8, function: u8) -> BusDeviceFunction {
+    BusDeviceFunction::with_segment_group(SegmentGroup::new(segment_group), bus, device, function)
+        .unwrap()
 }
 
 /// **A segment group is part of the address.** Two functions that agree on bus, device and
@@ -17,19 +18,19 @@ fn at_segment(segment: u16, bus: u8, device: u8, function: u8) -> BusDeviceFunct
 fn a_segment_group_tells_two_alike_functions_apart() {
     let first = at(0, 1, 0);
     let second = at_segment(1, 0, 1, 0);
-    assert_eq!(first.segment(), SegmentGroup::ZERO);
-    assert_eq!(second.segment(), SegmentGroup::new(1));
+    assert_eq!(first.segment_group(), SegmentGroup::ZERO);
+    assert_eq!(second.segment_group(), SegmentGroup::new(1));
     assert_ne!(first, second, "a segment group is part of the address");
     assert_eq!(
-        first.ecam_offset(),
-        second.ecam_offset(),
+        first.enhanced_configuration_access_mechanism_offset(),
+        second.enhanced_configuration_access_mechanism_offset(),
         "each offset is inside its own window"
     );
     assert_eq!(first.to_string(), "00:01.0");
     assert_eq!(second.to_string(), "0001:00:01.0");
     assert!(first < second, "segment group 0 orders first");
     assert_eq!(
-        BusDeviceFunction::in_segment(SegmentGroup::new(1), 3, 32, 2),
+        BusDeviceFunction::with_segment_group(SegmentGroup::new(1), 3, 32, 2),
         Err(BusDeviceFunctionError::DeviceOutOfRange { device: 32 }),
         "the segment group changes no bound on the other fields"
     );
@@ -62,12 +63,15 @@ fn a_bus_walk_of_another_segment_group_is_refused() {
 fn a_bar_walk_of_another_segment_group_is_refused() {
     let mut cfg = Watched::new(FakeCfg::new());
     let refused = at_segment(1, 0, 1, 0);
-    let not_served = BarError::NotServed {
+    let not_served = BaseAddressRegisterError::NotServed {
         named: SegmentGroup::new(1),
         served: SegmentGroup::ZERO,
     };
-    assert_eq!(read_bar(refused, &mut cfg, 0), Err(not_served));
-    let Err(refusal) = read_bars(refused, &mut cfg) else {
+    assert_eq!(
+        read_base_address_register(refused, &mut cfg, 0),
+        Err(not_served)
+    );
+    let Err(refusal) = read_base_address_registers(refused, &mut cfg) else {
         panic!("the iterator walked a foreign segment group");
     };
     assert_eq!(refusal, not_served);
@@ -101,10 +105,13 @@ fn a_capability_walk_of_another_segment_group_is_refused() {
         extended_capability_entries(refused, &mut cfg).err(),
         Some(not_served)
     );
-    assert_eq!(msi_capability(refused, &mut cfg).err(), Some(not_served));
     assert_eq!(
-        msix_capability(refused, &mut cfg).err(),
-        Some(MsixCapabilityError::NotServed {
+        message_signaled_interrupt_capability(refused, &mut cfg).err(),
+        Some(not_served)
+    );
+    assert_eq!(
+        message_signaled_interrupt_extended_capability(refused, &mut cfg).err(),
+        Some(MessageSignaledInterruptExtendedCapabilityError::NotServed {
             named: SegmentGroup::new(1),
             served: SegmentGroup::ZERO,
         })
@@ -123,12 +130,12 @@ impl ConfigurationAccess for SecondWindow {
         SegmentGroup::new(1)
     }
 
-    fn read32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
-        self.inner.read32(function, register)
+    fn read_u32(&mut self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
+        self.inner.read_u32(function, register)
     }
 
-    fn write32(&mut self, function: BusDeviceFunction, register: Register<u32>, value: u32) {
-        self.inner.write32(function, register, value);
+    fn write_u32(&mut self, function: BusDeviceFunction, register: Register<u32>, value: u32) {
+        self.inner.write_u32(function, register, value);
     }
 }
 
@@ -146,7 +153,9 @@ fn a_walk_of_the_segment_group_its_access_serves_reads_it() {
         .collect();
     assert_eq!(found.len(), 4, "the window's own four functions");
     assert!(
-        found.iter().all(|f| f.segment() == SegmentGroup::new(1)),
+        found
+            .iter()
+            .all(|f| f.segment_group() == SegmentGroup::new(1)),
         "an address left the segment group the walk named: {found:?}"
     );
     assert_eq!(found[0].to_string(), "0001:00:01.0");

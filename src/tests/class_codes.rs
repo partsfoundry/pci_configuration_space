@@ -210,23 +210,23 @@ fn the_function_names_its_class_and_refuses_a_pair_the_table_lacks() {
         bus_device_function: function,
         vendor_id: 0x1234,
         device_id: 0x5678,
-        class: CLASS_NON_VOLATILE_MEMORY_EXPRESS,
+        class_code: CLASS_NON_VOLATILE_MEMORY_EXPRESS,
         header_type: 0,
         multifunction: false,
         bridge: None,
     };
     assert_eq!(
-        named.class_code(),
+        named.class_and_subclass(),
         Some(ClassCode::NonVolatileMemoryController)
     );
-    assert_eq!(named.class(), CLASS_NON_VOLATILE_MEMORY_EXPRESS);
+    assert_eq!(named.class_code(), CLASS_NON_VOLATILE_MEMORY_EXPRESS);
 
     let unnamed = crate::Function {
-        class: 0x13_01_00,
+        class_code: 0x13_01_00,
         ..named
     };
-    assert_eq!(unnamed.class_code(), None);
-    assert_eq!(unnamed.class(), 0x13_01_00);
+    assert_eq!(unnamed.class_and_subclass(), None);
+    assert_eq!(unnamed.class_code(), 0x13_01_00);
 }
 
 /// **The programming interface byte is not part of the class.** The crate's own NVMe fixtures

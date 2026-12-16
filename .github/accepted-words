@@ -3,3 +3,24 @@
 # nobody says its expansion). A line without a reason is refused. Plurals with `s` or `es` follow.
 #
 # lba  the specifications and every reader say LBA
+cfg  the unit tests' short name for a configuration space fixture, not an interface name
+msix  the specification's abbreviation for the extended Message Signaled Interrupt capability, kept in test names and locals while the interface spells it out
+msi  the specification's abbreviation for Message Signaled Interrupt, kept in test names and locals while the interface spells it out
+multifunction  the PCI Local Bus Specification's own word for a device with several functions
+vendored  the ordinary word for a table copied from its published source, as pci.ids is
+swizzle  the PCI-to-PCI Bridge Architecture Specification's own word for the pin rotation (section 9.1)
+swizzled  the past form of swizzle, the PCI-to-PCI Bridge Architecture Specification's word for the rotation
+prefetchable  the PCI Local Bus Specification's word for a memory region whose reads have no side effects
+misaligned  the ordinary word for an offset that does not meet its alignment
+ari  the PCI Express term Alternative Routing-ID Interpretation, kept in the names of its enable bit and tests
+formatter  the standard library's fmt::Formatter type, which the Display implementations name
+virt  QEMU's own name for its virt machine, whose routing tables the swizzle test compares
+unconfigured  the ordinary word for a bridge firmware never configured
+subtree  the ordinary word for the buses below a bridge
+riscv  the RISC-V architecture's name in the test constant RISCV64_INPUTS
+lspci  the PCI utilities' own program name, whose output format the Display test names
+gpu  the virtio-gpu device's name in the test fixture, which nobody expands in a fixture
+fn  the function field of the bus:device.function notation, which the requester-id test names
+dev  the device field of the bus:device.function notation, which the requester-id test names
+coprocessor  the PCI Code and ID Assignment Specification's word for class 40h
+accessor  the ordinary word for a method that reads a field
