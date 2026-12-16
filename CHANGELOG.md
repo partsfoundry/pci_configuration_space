@@ -3,6 +3,20 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## Unreleased
+
+- `ClassCode` is the specification's class code table: a variant for each class and subclass that
+  the Peripheral Component Interconnect (PCI) Code and ID Assignment Specification publishes, 121
+  in all, named in its own words. Each variant carries the specification's words in its
+  documentation and `#[doc(alias)]`. The `BaseClass` enum and `ClassCode::base_class` answer the
+  base class in one comparison, so a driver asks
+  `class.base_class() == BaseClass::MassStorageController` for storage.
+- The table comes from `pci.ids` (version 2026.12.14, read 2026-12-16 UTC) in `class_codes.tsv`,
+  and `cargo test` compares the two in both directions and names the entry that differs.
+  `Function::class_code` reads a function's class as a `ClassCode`, and `Function::class` keeps
+  its raw dword. Provisional names: `ClassCode`, `BaseClass`, `class_code`, `base_class`,
+  `specification_name`, and the 121 variants.
+
 ## 0.2.0 - 2026-12-15
 
 - **Breaking:** `BusDeviceFunction` carries a segment group, so an address names the enhanced

@@ -52,6 +52,7 @@ struct HowItDiffersDoctests;
 use core::fmt;
 
 mod capability_entries;
+mod class_code;
 mod extended;
 mod register;
 mod segment_group;
@@ -61,6 +62,7 @@ extern crate std;
 mod simulator;
 
 pub use capability_entries::{CapabilityEntries, CapabilityEntry, capability_entries};
+pub use class_code::{BaseClass, ClassCode};
 pub use extended::{
     ExtendedCapabilityEntries, ExtendedCapabilityEntry, extended_capability_entries,
 };
@@ -660,6 +662,17 @@ impl Function {
     #[must_use]
     pub const fn class(&self) -> u32 {
         self.class
+    }
+
+    /// The class [`class`](Function::class) names, read past its programming interface byte:
+    /// [`ClassCode::NonVolatileMemoryController`] for a function whose class code is `0x01_08_02`
+    /// or `0x01_08_03`, and `None` for a class and subclass the table does not name.
+    ///
+    /// [`class`](Function::class) keeps the raw dword, so a caller that wants the interface byte
+    /// or the revision id still has it.
+    #[must_use]
+    pub const fn class_code(&self) -> Option<ClassCode> {
+        ClassCode::from_code(self.class)
     }
 
     /// The header layout code, **with the multifunction bit already masked off**: 0 an endpoint,
