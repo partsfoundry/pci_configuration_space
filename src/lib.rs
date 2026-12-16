@@ -27,7 +27,7 @@
 //! caller that relocates a window on a machine whose firmware prepared nothing writes the
 //! assignment itself, owning the placement: a free, properly aligned range inside every bridge
 //! window in front of the function. That assignment belongs to a separate allocator crate, filed
-//! as [partsfoundry/crate-workflows#351](https://github.com/partsfoundry/crate-workflows/issues/351),
+//! as [partsfoundry/pci_configuration_space#61](https://github.com/partsfoundry/pci_configuration_space/issues/61),
 //! that will own PCI bus resource allocation (windows, bus numbers and the bridge windows they sit
 //! behind); this crate is its register layer.
 //!
@@ -1386,7 +1386,7 @@ const fn states_64_bit_memory(register: u32) -> bool {
 /// writes the assignment itself, owning the placement: a free, properly aligned range inside
 /// every bridge window in front of the function. That assignment belongs to a separate allocator
 /// crate, filed as
-/// [partsfoundry/crate-workflows#351](https://github.com/partsfoundry/crate-workflows/issues/351),
+/// [partsfoundry/pci_configuration_space#61](https://github.com/partsfoundry/pci_configuration_space/issues/61),
 /// that will own PCI bus resource allocation (windows, bus numbers and the bridge windows they sit
 /// behind); this crate is its register layer.
 ///

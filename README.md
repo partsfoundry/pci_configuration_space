@@ -234,7 +234,7 @@ The crate sizes base address registers with the all-ones probe and restores the 
 it never programs or assigns a base address. A caller relocating a window on a machine whose
 firmware prepared nothing writes the assignment itself, owning a free, properly aligned range
 inside every bridge window in front of the function. A separate allocator crate, filed as
-[partsfoundry/crate-workflows#351](https://github.com/partsfoundry/crate-workflows/issues/351),
+[partsfoundry/pci_configuration_space#61](https://github.com/partsfoundry/pci_configuration_space/issues/61),
 will own PCI bus resource allocation (windows, bus numbers and bridge windows); this crate is its
 register layer.
 

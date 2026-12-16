@@ -9,7 +9,7 @@ or assigns a base address. A caller that relocates a window on a machine whose f
 nothing writes the assignment itself, owning the placement: a free, properly aligned range inside
 every bridge window in front of the function. Assignment belongs to a separate allocator crate,
 filed as
-[partsfoundry/crate-workflows#351](https://github.com/partsfoundry/crate-workflows/issues/351),
+[partsfoundry/pci_configuration_space#61](https://github.com/partsfoundry/pci_configuration_space/issues/61),
 that will own PCI bus resource allocation (windows, bus numbers and the bridge windows they sit
 behind); this crate is its register layer. The crates
 below cover part of that ground, and a caller choosing between them needs to know where each one
