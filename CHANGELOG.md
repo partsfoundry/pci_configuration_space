@@ -19,7 +19,7 @@ sentence beside it.
   has one `write` method that writes a 32-bit value at a table offset;
   `ConfigurationAccess` keeps `&mut self` until issue #48's `&self` receiver lands in 0.3.0. The
   trait, its error and variants, `program_entry` and `set_entry_masked` are ratified 2026-12-16
-  (UTC) by the names round of #41 (PCS-19).
+  (UTC) by the names round of #41.
 ### Breaking changes
 
 - `MessageSignaledInterruptExtendedTableAccess::write32` becomes `write`, because a trait that
