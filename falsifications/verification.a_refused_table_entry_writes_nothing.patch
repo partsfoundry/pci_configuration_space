@@ -1,0 +1,28 @@
+Falsifies `pci_configuration_space::verification::a_refused_table_entry_writes_nothing`.
+
+The defect: the `index >= self.table_entries` comparison is removed from
+`MsixCapability::entry_base_offset`. An out-of-range index falls through to the fit check, so a
+register whose size holds the entry accepts the call and either entry point reaches the table, and a
+shorter register answers the fit refusal where `EntryOutOfRange` was due.
+
+Expected to fail: the harness's comparison of the answer against the expected refusal, or the
+panic in `PanicTable::write32` when an out-of-range index comes through either entry point.
+
+Region: 1 src/msix_table.rs MsixCapability::entry_base_offset sha256:c497acc88805d658a9b0e93a69421406579d26f0d9296f1a5a56bc52003fb3fb
+
+diff --git a/src/msix_table.rs b/src/msix_table.rs
+--- a/src/msix_table.rs
++++ b/src/msix_table.rs
+@@ -124,12 +124,5 @@
+             });
+         }
+-        if index >= self.table_entries {
+-            return Err(MsixProgrammingError::EntryOutOfRange {
+-                offset: self.capability_offset,
+-                entries: self.table_entries,
+-                index,
+-            });
+-        }
+         let bar_offset_bytes =
+             u64::from(self.table_offset) + u64::from(index) * MSIX_ENTRY_BYTES + MSIX_ENTRY_BYTES;
+         if bar_offset_bytes > bar.size_bytes() {

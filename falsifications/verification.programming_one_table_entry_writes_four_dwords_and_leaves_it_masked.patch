@@ -1,0 +1,22 @@
+Falsifies `pci_configuration_space::verification::programming_one_table_entry_writes_four_dwords_and_leaves_it_masked`.
+
+The defect: the first write stores `0` at the control dword (entry offset 12) in place of
+`MSIX_ENTRY_MASKED`. The offset order stays 12, 0, 4 and 8, so the offset assertion passes; the
+value written to the control dword is wrong, and the entry is not masked after that write.
+
+Expected to fail: the harness's value assertion on the first write, which expects `MSIX_ENTRY_MASKED`
+at offset 12 and sees `0`; the offset assertion passes because offset 12 is still first.
+
+Region: 1 src/msix_table.rs MsixCapability::program_entry sha256:8e99844d7c2eb28bdf134a50f44abff3632b75b698d3154cc4a2ad32de1e9ea4
+
+diff --git a/src/msix_table.rs b/src/msix_table.rs
+--- a/src/msix_table.rs
++++ b/src/msix_table.rs
+@@ -238,6 +238,6 @@
+     ) -> Result<(), MsixProgrammingError> {
+         let entry_offset = self.entry_base_offset(bar, index)?;
+-        table.write32(entry_offset + 12, MSIX_ENTRY_MASKED);
++        table.write32(entry_offset + 12, 0);
+         table.write32(entry_offset, message_address as u32);
+         table.write32(entry_offset + 4, (message_address >> 32) as u32);
+         table.write32(entry_offset + 8, message_data);
