@@ -15,7 +15,7 @@ Region: 1 src/extended.rs ExtendedCapabilityEntries::next sha256:a74414314bfd54b
 diff --git a/src/extended.rs b/src/extended.rs
 --- a/src/extended.rs
 +++ b/src/extended.rs
-@@ -199,7 +199,7 @@
+@@ -209,7 +209,7 @@
              return None;
          }
          let next = (head >> 20) & 0xffc;
@@ -23,4 +23,4 @@ diff --git a/src/extended.rs b/src/extended.rs
 +        self.at = Some(next);
          Some(ExtendedCapabilityEntry {
              offset: at,
-             first_dword: head,
+             header: head,

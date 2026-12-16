@@ -23,21 +23,25 @@ use crate::ConfigurationAccess;
 /// assert_eq!(second.get(), 1);
 /// assert_ne!(second, SegmentGroup::ZERO);
 /// ```
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct SegmentGroup(u16);
 
 impl SegmentGroup {
     /// **Segment group 0**: the one window of a single-segment machine, and the segment group
     /// every access serves unless it says otherwise.
+    /// Name: ratified 2026-12-16 (UTC).
     pub const ZERO: SegmentGroup = SegmentGroup(0);
 
     /// The segment group the ECAM range numbers `group`.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn new(group: u16) -> Self {
         SegmentGroup(group)
     }
 
     /// The segment group number, 0 to `0xffff`.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn get(self) -> u16 {
         self.0
@@ -59,15 +63,19 @@ impl fmt::Display for SegmentGroup {
 /// several segment groups says so through [`ConfigurationAccess::segment_group`] or gives each
 /// window an access of its own; the default is [`SegmentGroup::ZERO`], so an implementation that
 /// serves another segment group and does not override that method sees this refusal too.
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SegmentGroupError {
     /// The address names one segment group and the access is a window into another.
+    /// Name: ratified 2026-12-16 (UTC).
     #[non_exhaustive]
     NotServed {
         /// The segment group the address named.
+        /// Name: ratified 2026-12-16 (UTC).
         named: SegmentGroup,
         /// The segment group the access is a window into.
+        /// Name: ratified 2026-12-16 (UTC).
         served: SegmentGroup,
     },
 }

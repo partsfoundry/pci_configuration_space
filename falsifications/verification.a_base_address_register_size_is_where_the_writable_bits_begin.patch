@@ -1,4 +1,4 @@
-Falsifies `pci_configuration_space::verification::a_bar_size_is_where_the_writable_bits_begin`.
+Falsifies `pci_configuration_space::verification::a_base_address_register_size_is_where_the_writable_bits_begin`.
 
 The defect: `size_from_mask` keeps the lowest-set-bit size and drops the contiguity check. The
 lowest set bit is the right size for every mask a well-formed device returns, so every fixture
@@ -8,12 +8,10 @@ zero, is then sized as though its writable bits ran to the top.
 Expected to fail: the boundary assertion, on any mask with a clear address bit above its lowest
 set one.
 
-Region: 1 src/lib.rs size_from_mask sha256:7fec22c81598d95a28822e6cf94c0ac7b508a6913afe51786065d011849482a6
-
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1182,9 +1182,6 @@
+@@ -1296,9 +1296,6 @@
          return Err(MaskCause::NoWritableBits);
      }
      let size = 1 << mask.trailing_zeros();

@@ -16,7 +16,7 @@ Region: 1 src/capability_entries.rs CapabilityEntries::next sha256:cd68f9f541cbd
 diff --git a/src/capability_entries.rs b/src/capability_entries.rs
 --- a/src/capability_entries.rs
 +++ b/src/capability_entries.rs
-@@ -177,7 +177,7 @@
+@@ -188,7 +188,7 @@
                  )
              }
          };

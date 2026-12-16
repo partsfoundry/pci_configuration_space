@@ -1,23 +1,21 @@
-Falsifies `pci_configuration_space::verification::ecam_offset_stays_inside_the_window`.
+Falsifies `pci_configuration_space::verification::enhanced_configuration_access_mechanism_offset_stays_inside_the_window`.
 
 The defect: the bus stride is doubled, `<< 21` in place of `<< 20`. ECAM gives each bus 32
 devices of 8 functions of 4 KiB, which is 20 bits, and a reader who counts the fields rather
 than the bits can land on 21. Every device on bus 0 addresses correctly under this defect, which
 is every device on both QEMU `virt` boards, so nothing in this tree's fixtures would notice.
 
-Expected to fail: the harness's `assert!(made.ecam_offset() + 0xfff < 0x1000_0000)`, at any bus
+Expected to fail: the harness's `assert!(made.enhanced_configuration_access_mechanism_offset() + 0xfff < 0x1000_0000)`, at any bus
 above 127, where a config read leaves the 256-bus window the kernel mapped and the volatile
 accessor touches whatever is next in the address space.
-
-Region: 1 src/lib.rs BusDeviceFunction::ecam_offset sha256:a1dc5ea47ef2a9a2f207122266498bd09402cb001ae0c76f9bb05bfa90054385
 
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -191,7 +191,7 @@
-     #[doc(alias = "enhanced configuration access mechanism")]
+@@ -216,7 +216,7 @@
+     #[doc(alias = "ECAM offset")]
      #[must_use]
-     pub const fn ecam_offset(self) -> u32 {
+     pub const fn enhanced_configuration_access_mechanism_offset(self) -> u32 {
 -        ((self.bus as u32) << 20) | ((self.device as u32) << 15) | ((self.function as u32) << 12)
 +        ((self.bus as u32) << 21) | ((self.device as u32) << 15) | ((self.function as u32) << 12)
      }

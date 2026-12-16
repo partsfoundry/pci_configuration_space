@@ -32,9 +32,10 @@
 //!
 //! # Examples
 //!
-//! See [`walk`] for finding a function, [`read_bars`] for sizing its base address registers,
+//! See [`walk`] for finding a function, [`read_base_address_registers`] for sizing its base address registers,
 //! [`read`] for reading one register, and [`InterruptPin::swizzle`] for the legacy interrupt
 //! swizzle.
+//! Name: ratified 2026-12-16 (UTC).
 
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
@@ -51,6 +52,7 @@ struct HowItDiffersDoctests;
 
 use core::fmt;
 
+mod capabilities;
 mod capability_entries;
 mod class_code;
 mod extended;
@@ -62,6 +64,16 @@ extern crate std;
 #[cfg(feature = "simulator")]
 mod simulator;
 
+pub(crate) use capabilities::{CAPABILITY_HOPS, leads_to_one_device};
+pub use capabilities::{
+    CAPABILITY_ID_MESSAGE_SIGNALED_INTERRUPT, CAPABILITY_ID_MESSAGE_SIGNALED_INTERRUPT_EXTENDED,
+    MESSAGE_SIGNALED_INTERRUPT_64_BIT, MESSAGE_SIGNALED_INTERRUPT_ENABLE,
+    MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENABLE, MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES,
+    MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED,
+    MESSAGE_SIGNALED_INTERRUPT_EXTENDED_FUNCTION_MASK, MessageSignaledInterruptCapability,
+    MessageSignaledInterruptExtendedCapability, MessageSignaledInterruptExtendedCapabilityError,
+    message_signaled_interrupt_capability, message_signaled_interrupt_extended_capability,
+};
 pub use capability_entries::{CapabilityEntries, CapabilityEntry, capability_entries};
 pub use class_code::{BaseClass, ClassCode};
 pub use extended::{
@@ -80,12 +92,13 @@ pub use simulator::SimulatedConfigurationSpace;
 /// `bus:8 | device:5 | function:3`; the segment group is not one of them, because it selects which
 /// window the other three are read through. [`BusDeviceFunction::new`] refuses a device number
 /// above 31 and a function number above 7, so every value of the type names exactly one function.
+/// Name: ratified 2026-12-16 (UTC).
 #[doc(alias = "Bdf")]
 #[doc(alias = "BDF")]
 #[doc(alias = "bus device function")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BusDeviceFunction {
-    segment: SegmentGroup,
+    segment_group: SegmentGroup,
     bus: u8,
     device: u8,
     function: u8,
@@ -96,7 +109,7 @@ impl BusDeviceFunction {
     /// segment group a single-segment machine has.
     ///
     /// This is the constructor for that machine. A machine with several ECAM windows names the
-    /// segment group through [`BusDeviceFunction::in_segment`], and a walk of an address in a
+    /// segment group through [`BusDeviceFunction::with_segment_group`], and a walk of an address in a
     /// segment group its access does not serve is refused with [`SegmentGroupError`].
     ///
     /// # Errors
@@ -112,7 +125,7 @@ impl BusDeviceFunction {
     ///
     /// let disk = BusDeviceFunction::new(0, 1, 0).unwrap();
     /// assert_eq!((disk.bus(), disk.device(), disk.function()), (0, 1, 0));
-    /// assert_eq!(disk.segment(), SegmentGroup::ZERO);
+    /// assert_eq!(disk.segment_group(), SegmentGroup::ZERO);
     ///
     /// // Device 33 is not device 1: a five-bit field has no room for it.
     /// assert!(matches!(
@@ -120,16 +133,17 @@ impl BusDeviceFunction {
     ///     Err(BusDeviceFunctionError::DeviceOutOfRange { device: 33, .. })
     /// ));
     /// ```
+    /// Name: ratified 2026-12-16 (UTC).
     pub const fn new(bus: u8, device: u8, function: u8) -> Result<Self, BusDeviceFunctionError> {
-        Self::in_segment(SegmentGroup::ZERO, bus, device, function)
+        Self::with_segment_group(SegmentGroup::ZERO, bus, device, function)
     }
 
-    /// **The function at `bus`, `device` and `function` in `segment`**, for a machine whose ECAM
+    /// **The function at `bus`, `device` and `function` in `segment_group`**, for a machine whose ECAM
     /// window is not the first.
     ///
     /// # Errors
     ///
-    /// The same two refusals as [`BusDeviceFunction::new`], and `segment` is not one of them: the
+    /// The same two refusals as [`BusDeviceFunction::new`], and `segment_group` is not one of them: the
     /// ECAM range states it in sixteen bits, which every `u16` fits.
     ///
     /// # Examples
@@ -137,12 +151,14 @@ impl BusDeviceFunction {
     /// ```
     /// use pci_configuration_space::{BusDeviceFunction, SegmentGroup};
     ///
-    /// let nvme = BusDeviceFunction::in_segment(SegmentGroup::new(1), 0, 0x1d, 0).unwrap();
-    /// assert_eq!(nvme.segment().get(), 1);
-    /// assert_eq!(nvme.ecam_offset(), 0x1d << 15, "the offset is inside one window");
+    /// let nvme = BusDeviceFunction::with_segment_group(SegmentGroup::new(1), 0, 0x1d, 0).unwrap();
+    /// assert_eq!(nvme.segment_group().get(), 1);
+    /// assert_eq!(nvme.enhanced_configuration_access_mechanism_offset(), 0x1d << 15, "the offset is inside one window");
     /// ```
-    pub const fn in_segment(
-        segment: SegmentGroup,
+    /// Name: ratified 2026-12-16 (UTC).
+    #[doc(alias = "in_segment")]
+    pub const fn with_segment_group(
+        segment_group: SegmentGroup,
         bus: u8,
         device: u8,
         function: u8,
@@ -154,7 +170,7 @@ impl BusDeviceFunction {
             return Err(BusDeviceFunctionError::FunctionOutOfRange { function });
         }
         Ok(BusDeviceFunction {
-            segment,
+            segment_group,
             bus,
             device,
             function,
@@ -162,35 +178,46 @@ impl BusDeviceFunction {
     }
 
     /// The segment group, which selects the ECAM window this function is read through.
+    /// Name: ratified 2026-12-16 (UTC).
+    #[doc(alias = "segment")]
     #[must_use]
-    pub const fn segment(self) -> SegmentGroup {
-        self.segment
+    pub const fn segment_group(self) -> SegmentGroup {
+        self.segment_group
     }
 
     /// The bus number, 0 to 255.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn bus(self) -> u8 {
         self.bus
     }
 
     /// The device number on the bus, 0 to 31.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn device(self) -> u8 {
         self.device
     }
 
     /// The function number in the device, 0 to 7.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn function(self) -> u8 {
         self.function
     }
 
-    /// The function's byte offset inside the ECAM window: 4 KiB per function, laid out
-    /// `bus:8 | device:5 | function:3 | offset:12`. This shift-and-or is the ECAM layout, and the
-    /// result is below `0x1000_0000`, the size of a 256-bus window.
+    /// The function's byte offset inside the **enhanced configuration access mechanism** window:
+    /// 4 KiB per function, laid out `bus:8 | device:5 | function:3 | offset:12`. This shift-and-or
+    /// is the layout PCI Express Base Specification section 7.2.2 defines, and the window it
+    /// addresses is the one the Advanced Configuration and Power Interface (ACPI) Memory Mapped
+    /// Configuration (MCFG) table describes. The result is below `0x1000_0000`, the
+    /// size of a 256-bus window.
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "enhanced configuration access mechanism")]
+    #[doc(alias = "ecam_offset")]
+    #[doc(alias = "ECAM offset")]
     #[must_use]
-    pub const fn ecam_offset(self) -> u32 {
+    pub const fn enhanced_configuration_access_mechanism_offset(self) -> u32 {
         ((self.bus as u32) << 20) | ((self.device as u32) << 15) | ((self.function as u32) << 12)
     }
 
@@ -205,6 +232,7 @@ impl BusDeviceFunction {
     /// devices and functions agree share it. A machine that gives each segment group its own
     /// input and output memory management unit keeps them apart; one that does not has a
     /// collision, and the caller holds the segment group beside this value.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn requester_id(self) -> u16 {
         ((self.bus as u16) << 8) | ((self.device as u16) << 3) | (self.function as u16)
@@ -219,7 +247,7 @@ impl BusDeviceFunction {
 /// Segment group 0 is left out, so the one-window machine's output is unchanged.
 impl fmt::Display for BusDeviceFunction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.segment == SegmentGroup::ZERO {
+        if self.segment_group == SegmentGroup::ZERO {
             write!(
                 f,
                 "{:02x}:{:02x}.{:x}",
@@ -229,26 +257,31 @@ impl fmt::Display for BusDeviceFunction {
             write!(
                 f,
                 "{}:{:02x}:{:02x}.{:x}",
-                self.segment, self.bus, self.device, self.function
+                self.segment_group, self.bus, self.device, self.function
             )
         }
     }
 }
 
 /// **Why [`BusDeviceFunction::new`] refused a number.**
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum BusDeviceFunctionError {
     /// The device number is above 31, so the five bits of its field cannot hold it.
+    /// Name: ratified 2026-12-16 (UTC).
     #[non_exhaustive]
     DeviceOutOfRange {
         /// The device number given.
+        /// Name: ratified 2026-12-16 (UTC).
         device: u8,
     },
     /// The function number is above 7, so the three bits of its field cannot hold it.
+    /// Name: ratified 2026-12-16 (UTC).
     #[non_exhaustive]
     FunctionOutOfRange {
         /// The function number given.
+        /// Name: ratified 2026-12-16 (UTC).
         function: u8,
     },
 }
@@ -271,27 +304,36 @@ impl core::error::Error for BusDeviceFunctionError {}
 /// The Vendor ID and Device ID dword of the standard header (PCI Local Bus Specification 3.0,
 /// section 6.2.1): the vendor in the low half, the device in the high half. A vendor of `0xffff`
 /// means no function answers.
+/// Name: ratified 2026-12-16 (UTC).
 pub const VENDOR_ID_REGISTER: Register<u32> = Register::new(0x00);
 /// The Command register (section 6.2.2), the low half of the dword it shares with the Status
 /// register. [`command`] reads it and [`write_command`] writes it without disturbing the status.
+/// Name: ratified 2026-12-16 (UTC).
 pub const COMMAND_REGISTER: Register<u16> = Register::new(0x04);
 /// The Status register (section 6.2.3), the high half of the Command dword. The capability walks
 /// read its Capabilities List bit.
 const STATUS_REGISTER: Register<u16> = Register::new(0x06);
 /// The whole Command and Status dword, which [`write_command`] writes with zeros in the status
 /// half.
-const COMMAND_AND_STATUS_DWORD: Register<u32> = Register::new(0x04);
+const COMMAND_AND_STATUS_DOUBLE_WORD: Register<u32> = Register::new(0x04);
 /// The Class Code and Revision ID dword (section 6.2.4): the 24-bit class code over the 8-bit
 /// revision id. The dword read here, shifted right by 8, is the class code.
+/// Name: ratified 2026-12-16 (UTC).
 pub const CLASS_REVISION_REGISTER: Register<u32> = Register::new(0x08);
 /// The Header Type byte (section 6.2.1): the layout code in bits 6:0 and the multifunction flag in
 /// bit 7. [`header_type`] and [`is_multifunction`] read it.
+/// Name: ratified 2026-12-16 (UTC).
 pub const HEADER_TYPE_REGISTER: Register<u8> = Register::new(0x0e);
-/// Base Address Register 0 (section 6.2.5.1); the six BAR registers of a type-0 header follow at
-/// four-byte steps.
-pub const BAR0_REGISTER: Register<u32> = Register::new(0x10);
+/// **Base Address Register 0** (`BASE_ADDRESS_REGISTER_0`, PCI Local Bus Specification 3.0,
+/// section 6.2.5.1): the first of the six base address registers of a type-0 header, which follow
+/// at four-byte steps.
+/// Name: ratified 2026-12-16 (UTC).
+#[doc(alias = "BAR0_REGISTER")]
+#[doc(alias = "BAR0")]
+pub const BASE_ADDRESS_REGISTER_0: Register<u32> = Register::new(0x10);
 /// The Capabilities Pointer byte (section 6.7): where the capability list starts. Its low two
 /// bits are reserved.
+/// Name: ratified 2026-12-16 (UTC).
 pub const CAPABILITIES_POINTER_REGISTER: Register<u8> = Register::new(0x34);
 /// The Interrupt Pin byte (section 6.2.4): 0 for no pin, 1 to 4 for interrupt A to D.
 /// [`interrupt_pin`] reads it.
@@ -302,7 +344,7 @@ pub const CAPABILITIES_POINTER_REGISTER: Register<u8> = Register::new(0x34);
 /// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, INTERRUPT_PIN_REGISTER};
 ///
 /// fn pin<A: ConfigurationAccess>(access: &mut A, function: BusDeviceFunction) -> u32 {
-///     access.read32(function, INTERRUPT_PIN_REGISTER)
+///     access.read_u32(function, INTERRUPT_PIN_REGISTER)
 /// }
 /// ```
 ///
@@ -312,9 +354,10 @@ pub const CAPABILITIES_POINTER_REGISTER: Register<u8> = Register::new(0x34);
 /// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, INTERRUPT_PIN_REGISTER};
 ///
 /// fn pin<A: ConfigurationAccess>(access: &mut A, function: BusDeviceFunction) -> u8 {
-///     access.read8(function, INTERRUPT_PIN_REGISTER)
+///     access.read_u8(function, INTERRUPT_PIN_REGISTER)
 /// }
 /// ```
+/// Name: ratified 2026-12-16 (UTC).
 pub const INTERRUPT_PIN_REGISTER: Register<u8> = Register::new(0x3d);
 
 /// **Header type 1: a PCI-to-PCI bridge**, which is what a PCI Express root port and every switch
@@ -323,6 +366,7 @@ pub const INTERRUPT_PIN_REGISTER: Register<u8> = Register::new(0x3d);
 /// long-dead `CardBus` shape), which [`header_type`] returns; bit 7 is the multifunction flag. A
 /// bridge's header has two BAR slots where an endpoint has six, and where an endpoint's third BAR
 /// sits it carries [`BUS_NUMBERS_REGISTER`] instead.
+/// Name: ratified 2026-12-16 (UTC).
 pub const HEADER_TYPE_BRIDGE: u8 = 1;
 
 /// **Where a type-1 header states the buses behind it**: the primary, secondary and subordinate
@@ -331,17 +375,23 @@ pub const HEADER_TYPE_BRIDGE: u8 = 1;
 /// its own enumeration and they are the only record of the topology that exists; nothing derives
 /// them, and software that does not read them cannot find a device behind a root port. See
 /// [`bridge_buses`].
+/// Name: ratified 2026-12-16 (UTC).
 pub const BUS_NUMBERS_REGISTER: Register<u32> = Register::new(0x18);
 
 /// Command register bit 1, Memory Space Enable (PCI Local Bus Specification 3.0, section 6.2.2):
 /// the function responds to memory accesses that hit its BAR registers.
+/// Name: ratified 2026-12-16 (UTC).
 pub const COMMAND_MEMORY_SPACE_ENABLE: u16 = 1 << 1;
 /// Command register bit 0, Input and Output Space Enable (section 6.2.2): the function responds to
 /// port accesses that hit its I/O BAR registers.
-pub const COMMAND_INPUT_OUTPUT_SPACE_ENABLE: u16 = 1 << 0;
+/// Name: ratified 2026-12-16 (UTC).
+#[doc(alias = "COMMAND_INPUT_OUTPUT_SPACE_ENABLE")]
+#[doc(alias = "Input and Output Space Enable")]
+pub const COMMAND_IO_SPACE_ENABLE: u16 = 1 << 0;
 /// Command register bit 2, Bus Master Enable (section 6.2.2). Bus mastering is direct memory access (DMA) permission at
 /// the PCI level: without it the function cannot issue a single memory transaction. A caller that
 /// polices where the DMA goes sets this bit last, after its own checks are in place.
+/// Name: ratified 2026-12-16 (UTC).
 pub const COMMAND_BUS_MASTER_ENABLE: u16 = 1 << 2;
 
 /// Status register bit 4, Capabilities List (PCI Local Bus Specification 3.0, section 6.2.3): this
@@ -352,6 +402,7 @@ const STATUS_CAPABILITIES_LIST: u16 = 1 << 4;
 /// endpoint, [`HEADER_TYPE_BRIDGE`] a bridge (PCI Local Bus Specification 3.0, section 6.2.1).
 /// Masked here rather than at every call site, because an unmasked comparison against 1 misses
 /// every multifunction bridge, which is what a switch's upstream port is.
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use]
 pub fn header_type<A: ConfigurationAccess + ?Sized>(
     function: BusDeviceFunction,
@@ -363,6 +414,7 @@ pub fn header_type<A: ConfigurationAccess + ?Sized>(
 /// **Whether `function`'s device reports itself multifunction**: bit 7 of its header type byte,
 /// which decides whether functions 1 to 7 of the device exist at all (PCI Local Bus Specification
 /// 3.0, section 6.2.1). It is meaningful on function 0.
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use]
 pub fn is_multifunction<A: ConfigurationAccess + ?Sized>(
     function: BusDeviceFunction,
@@ -381,6 +433,7 @@ fn header_type_byte<A: ConfigurationAccess + ?Sized>(
 
 /// **`function`'s command register** (PCI Local Bus Specification 3.0, section 6.2.2): the low
 /// half of the dword at [`COMMAND_REGISTER`].
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use]
 pub fn command<A: ConfigurationAccess + ?Sized>(
     function: BusDeviceFunction,
@@ -392,29 +445,35 @@ pub fn command<A: ConfigurationAccess + ?Sized>(
 /// **Write `function`'s command register.** The status register shares the dword, and its error
 /// bits clear when a one is written to them, so the write carries zeros in the status half and
 /// leaves every status bit as it was.
+/// Name: ratified 2026-12-16 (UTC).
 pub fn write_command<A: ConfigurationAccess + ?Sized>(
     function: BusDeviceFunction,
     access: &mut A,
     command: u16,
 ) {
-    access.write32(function, COMMAND_AND_STATUS_DWORD, u32::from(command));
+    access.write_u32(function, COMMAND_AND_STATUS_DOUBLE_WORD, u32::from(command));
 }
 
 /// **A legacy interrupt pin**, interrupt A to interrupt D (PCI Local Bus
 /// Specification 3.0, section 6.2.4).
 /// The discriminant is the Interrupt Pin register's own encoding, 1 to 4, so `pin as u8` is what
 /// the register reads.
+/// Name: ratified 2026-12-16 (UTC).
 #[doc(alias = "INTx")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum InterruptPin {
     /// Interrupt A, register value 1.
+    /// Name: ratified 2026-12-16 (UTC).
     A = 1,
     /// Interrupt B, register value 2.
+    /// Name: ratified 2026-12-16 (UTC).
     B = 2,
     /// Interrupt C, register value 3.
+    /// Name: ratified 2026-12-16 (UTC).
     C = 3,
     /// Interrupt D, register value 4.
+    /// Name: ratified 2026-12-16 (UTC).
     D = 4,
 }
 
@@ -445,6 +504,7 @@ impl InterruptPin {
     /// let fifth = BusDeviceFunction::new(0, 4, 0).unwrap();
     /// assert_eq!(InterruptPin::A.swizzle(fifth), InterruptPin::A);
     /// ```
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "irq")]
     #[must_use]
     pub const fn swizzle(self, function: BusDeviceFunction) -> InterruptPin {
@@ -494,6 +554,7 @@ impl InterruptPin {
     /// let on_root = BusDeviceFunction::new(0, 2, 0).unwrap();
     /// assert_eq!(InterruptPin::C.route_to_host_bridge([on_root]), Some((InterruptPin::C, on_root)));
     /// ```
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "pci_common_swizzle")]
     #[must_use]
     pub fn route_to_host_bridge<I: IntoIterator<Item = BusDeviceFunction>>(
@@ -519,6 +580,7 @@ impl InterruptPin {
 ///
 /// [`InterruptPinError::Reserved`] when the register reads above 4, a value the specification
 /// reserves.
+/// Name: ratified 2026-12-16 (UTC).
 pub fn interrupt_pin<A: ConfigurationAccess + ?Sized>(
     function: BusDeviceFunction,
     access: &mut A,
@@ -534,13 +596,16 @@ pub fn interrupt_pin<A: ConfigurationAccess + ?Sized>(
 }
 
 /// **Why [`interrupt_pin`] refused a function's Interrupt Pin register.**
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum InterruptPinError {
     /// The register reads above 4, a value the specification reserves.
+    /// Name: ratified 2026-12-16 (UTC).
     #[non_exhaustive]
     Reserved {
-        /// What the register read.
+        /// The value the register read.
+        /// Name: ratified 2026-12-16 (UTC).
         value: u8,
     },
 }
@@ -565,6 +630,7 @@ impl core::error::Error for InterruptPinError {}
 /// subordinate` is the whole subtree. A bridge that firmware configured but left empty states
 /// `secondary == subordinate`; one firmware never configured at all reads back zeros, which
 /// [`walk`] treats as "nothing behind it" rather than as a second route to bus 0.
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BridgeBuses {
     primary: u8,
@@ -574,18 +640,21 @@ pub struct BridgeBuses {
 
 impl BridgeBuses {
     /// The bus the bridge itself sits on.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn primary(&self) -> u8 {
         self.primary
     }
 
     /// The bus directly behind the bridge.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn secondary(&self) -> u8 {
         self.secondary
     }
 
     /// The highest bus number behind the bridge.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn subordinate(&self) -> u8 {
         self.subordinate
@@ -602,10 +671,10 @@ impl BridgeBuses {
 ///
 /// struct Words(&'static [(Register<u32>, u32)]);
 /// impl ConfigurationAccess for Words {
-///     fn read32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+///     fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
 ///         self.0.iter().find(|(at, _)| *at == register).map_or(0, |(_, word)| *word)
 ///     }
-///     fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+///     fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 /// }
 ///
 /// // Primary bus 0, secondary bus 1, subordinate bus 3.
@@ -613,12 +682,13 @@ impl BridgeBuses {
 /// let buses = bridge_buses(BusDeviceFunction::new(0, 1, 0).unwrap(), &mut port);
 /// assert_eq!((buses.primary(), buses.secondary(), buses.subordinate()), (0, 1, 3));
 /// ```
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use]
 pub fn bridge_buses<A: ConfigurationAccess + ?Sized>(
     bus_device_function: BusDeviceFunction,
     access: &mut A,
 ) -> BridgeBuses {
-    let word = access.read32(bus_device_function, BUS_NUMBERS_REGISTER);
+    let word = access.read_u32(bus_device_function, BUS_NUMBERS_REGISTER);
     BridgeBuses {
         primary: (word & 0xff) as u8,
         secondary: ((word >> 8) & 0xff) as u8,
@@ -628,12 +698,13 @@ pub fn bridge_buses<A: ConfigurationAccess + ?Sized>(
 
 /// **One function the walk met**, with everything a census needs to print and everything the
 /// walk itself needs to decide where to go next.
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Function {
     bus_device_function: BusDeviceFunction,
     vendor_id: u16,
     device_id: u16,
-    class: u32,
+    class_code: u32,
     header_type: u8,
     multifunction: bool,
     bridge: Option<BridgeBuses>,
@@ -641,44 +712,54 @@ pub struct Function {
 
 impl Function {
     /// Where the function lives.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn bus_device_function(&self) -> BusDeviceFunction {
         self.bus_device_function
     }
 
     /// The Vendor ID half of the first header dword (PCI Local Bus Specification 3.0, section 6.2.1).
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn vendor_id(&self) -> u16 {
         self.vendor_id
     }
 
     /// The Device ID half of the first header dword.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn device_id(&self) -> u16 {
         self.device_id
     }
 
-    /// Class over subclass over programming interface, 24 bits: the dword at
+    /// **The Class Code field** of the standard header (PCI Local Bus Specification 3.0, section
+    /// 6.2.4): class over subclass over programming interface, the 24 bits of the dword at
     /// [`CLASS_REVISION_REGISTER`] shifted right by 8. The one thing on the bus that says what a
     /// function *is* rather than who made it.
+    /// Name: ratified 2026-12-16 (UTC).
+    #[doc(alias = "class")]
     #[must_use]
-    pub const fn class(&self) -> u32 {
-        self.class
+    pub const fn class_code(&self) -> u32 {
+        self.class_code
     }
 
-    /// The class [`class`](Function::class) names, read past its programming interface byte:
-    /// [`ClassCode::NonVolatileMemoryController`] for a function whose class code is `0x01_08_02`
-    /// or `0x01_08_03`, and `None` for a class and subclass the table does not name.
+    /// The class and subclass [`class_code`](Function::class_code) names, read past its
+    /// programming interface byte: [`ClassCode::NonVolatileMemoryController`] for a function whose
+    /// class code is `0x01_08_02` or `0x01_08_03`, and `None` for a class and subclass the table
+    /// does not name.
     ///
-    /// [`class`](Function::class) keeps the raw dword, so a caller that wants the interface byte
-    /// or the revision id still has it.
+    /// [`class_code`](Function::class_code) keeps the raw double word, so a caller that wants the
+    /// interface byte or the revision id still has it.
+    /// Name: ratified 2026-12-16 (UTC).
+    #[doc(alias = "class_code")]
     #[must_use]
-    pub const fn class_code(&self) -> Option<ClassCode> {
-        ClassCode::from_code(self.class)
+    pub const fn class_and_subclass(&self) -> Option<ClassCode> {
+        ClassCode::from_code(self.class_code)
     }
 
     /// The header layout code, **with the multifunction bit already masked off**: 0 an endpoint,
     /// [`HEADER_TYPE_BRIDGE`] a bridge, as [`header_type`] reads it.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn header_type(&self) -> u8 {
         self.header_type
@@ -686,12 +767,14 @@ impl Function {
 
     /// Whether this function's device reported itself multifunction, which is the bit that
     /// decides whether functions 1 to 7 were probed at all.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn is_multifunction(&self) -> bool {
         self.multifunction
     }
 
     /// The buses behind it, for a bridge; `None` for an endpoint.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn bridge(&self) -> Option<BridgeBuses> {
         self.bridge
@@ -767,7 +850,7 @@ impl BusQueue {
     }
 }
 
-/// **Walk a PCI topology in `segment` from `root_bus`, following bridges**: an iterator that
+/// **Walk a PCI topology in `segment_group` from `root_bus`, following bridges**: an iterator that
 /// yields each function found and holds `access` while it lives. `ceiling` is the exclusive
 /// bus-number bound the caller can read: a bridge naming a secondary bus at or above it is
 /// reported, with its [`Function`], but not entered, since an unmapped bus is a fault. A
@@ -787,7 +870,6 @@ impl BusQueue {
 /// [`SegmentGroupError::NotServed`] when `access` is a window into another segment group: the
 /// caller passed one window's address to another look-alike, and an answer from the wrong one
 /// reports another machine's functions. Nothing is read before the refusal.
-///
 /// # Examples
 ///
 /// ```
@@ -796,10 +878,10 @@ impl BusQueue {
 /// // Every function but 00:01.0 reads all-ones, as an empty slot does.
 /// struct OneDevice;
 /// impl ConfigurationAccess for OneDevice {
-///     fn read32(&mut self, function: BusDeviceFunction, _: Register<u32>) -> u32 {
+///     fn read_u32(&mut self, function: BusDeviceFunction, _: Register<u32>) -> u32 {
 ///         if function.device() == 1 { 0x1042_1af4 } else { u32::MAX }
 ///     }
-///     fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+///     fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 /// }
 ///
 /// let first = walk(&mut OneDevice, SegmentGroup::ZERO, 0, 1).unwrap().next().unwrap();
@@ -807,14 +889,15 @@ impl BusQueue {
 /// // The access is a window into segment group 0, so segment group 1 is refused.
 /// assert!(walk(&mut OneDevice, SegmentGroup::new(1), 0, 1).is_err());
 /// ```
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use = "the walk reads nothing until it is iterated"]
 pub fn walk<A: ConfigurationAccess + ?Sized>(
     access: &mut A,
-    segment: SegmentGroup,
+    segment_group: SegmentGroup,
     root_bus: u8,
     ceiling: u16,
 ) -> Result<Walk<'_, A>, SegmentGroupError> {
-    ensure_served(segment, access)?;
+    ensure_served(segment_group, access)?;
     let ceiling = ceiling.min(256);
     let buses = if u16::from(root_bus) < ceiling {
         BusQueue::starting_at(root_bus)
@@ -823,7 +906,7 @@ pub fn walk<A: ConfigurationAccess + ?Sized>(
     };
     Ok(Walk {
         access,
-        segment,
+        segment_group,
         ceiling,
         buses,
         buses_scanned: 0,
@@ -849,11 +932,12 @@ pub fn walk<A: ConfigurationAccess + ?Sized>(
 /// root bus, the bus inside a switch, and a bus behind a conventional bridge are scanned in full.
 /// OpenBSD's `pci_enumerate_bus` and NetBSD's `pci_enumerate_bus1` apply the rule to the same three
 /// port types.
+/// Name: ratified 2026-12-16 (UTC).
 pub struct Walk<'a, A: ConfigurationAccess + ?Sized> {
     access: &'a mut A,
     /// The segment group every address this walk builds is in, and the one `access` was checked
     /// against when the walk was made.
-    segment: SegmentGroup,
+    segment_group: SegmentGroup,
     /// The exclusive bus bound, already clamped to 256.
     ceiling: u16,
     buses: BusQueue,
@@ -908,14 +992,14 @@ impl<A: ConfigurationAccess + ?Sized> Iterator for Walk<'_, A> {
             }
             if self.functions == 0 {
                 let bus_device_function_zero = BusDeviceFunction {
-                    segment: self.segment,
+                    segment_group: self.segment_group,
                     bus,
                     device: self.device,
                     function: 0,
                 };
                 if self
                     .access
-                    .read32(bus_device_function_zero, VENDOR_ID_REGISTER)
+                    .read_u32(bus_device_function_zero, VENDOR_ID_REGISTER)
                     & 0xffff
                     == 0xffff
                 {
@@ -933,12 +1017,14 @@ impl<A: ConfigurationAccess + ?Sized> Iterator for Walk<'_, A> {
                 continue;
             };
             let bus_device_function = BusDeviceFunction {
-                segment: self.segment,
+                segment_group: self.segment_group,
                 bus,
                 device: self.device,
                 function,
             };
-            let id = self.access.read32(bus_device_function, VENDOR_ID_REGISTER);
+            let id = self
+                .access
+                .read_u32(bus_device_function, VENDOR_ID_REGISTER);
             if id & 0xffff == 0xffff {
                 continue;
             }
@@ -967,9 +1053,9 @@ impl<A: ConfigurationAccess + ?Sized> Iterator for Walk<'_, A> {
                 bus_device_function,
                 vendor_id: (id & 0xffff) as u16,
                 device_id: (id >> 16) as u16,
-                class: self
+                class_code: self
                     .access
-                    .read32(bus_device_function, CLASS_REVISION_REGISTER)
+                    .read_u32(bus_device_function, CLASS_REVISION_REGISTER)
                     >> 8,
                 header_type,
                 multifunction: self.multifunction,
@@ -992,34 +1078,43 @@ impl<A: ConfigurationAccess + ?Sized> fmt::Debug for Walk<'_, A> {
     }
 }
 
-/// Which address space a base address register decodes (PCI Local Bus Specification 3.0,
-/// section 6.2.5.1): bit 0 of the register.
+/// **Which address space a base address register decodes** (`BaseAddressRegisterSpace`, PCI Local
+/// Bus Specification 3.0, section 6.2.5.1): bit 0 of the register.
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum BarSpace {
+#[doc(alias = "BarSpace")]
+pub enum BaseAddressRegisterSpace {
     /// Memory space: bit 0 clear.
+    /// Name: ratified 2026-12-16 (UTC).
     Memory,
     /// I/O space, the port space of x86: bit 0 set.
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "io")]
     #[doc(alias = "I/O")]
-    InputOutput,
+    #[doc(alias = "InputOutput")]
+    Io,
 }
 
-/// One decoded Base Address Register: where the register block is, how big, which space it is
-/// in, and how wide (PCI Local Bus Specification 3.0, section 6.2.5.1).
+/// **One decoded base address register** (`BaseAddressRegister`, PCI Local Bus Specification 3.0,
+/// section 6.2.5.1): where the register block is, how big, which space it is in, and how wide.
+/// Name: ratified 2026-12-16 (UTC).
+#[doc(alias = "Bar")]
+#[doc(alias = "BAR")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Bar {
+pub struct BaseAddressRegister {
     base_physical_address: u64,
     size_bytes: u64,
-    space: BarSpace,
+    space: BaseAddressRegisterSpace,
     is_64_bit: bool,
     is_prefetchable: bool,
 }
 
-impl Bar {
+impl BaseAddressRegister {
     /// The assigned base address (0 if firmware assigned nothing; the caller must then place it).
     /// It is the address a bus master puts on the bus; on a machine with no translation between the
     /// bus and the processor it is also the processor's physical address, which is what the name
     /// says. For an I/O BAR it is the port address.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn base_physical_address(&self) -> u64 {
         self.base_physical_address
@@ -1027,19 +1122,22 @@ impl Bar {
 
     /// The region size in bytes, from the write-ones probe: a power of two of at least 16 for
     /// memory and at least 4 for I/O, and `base_physical_address + size_bytes` does not overflow.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn size_bytes(&self) -> u64 {
         self.size_bytes
     }
 
     /// Whether the register decodes memory or I/O.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
-    pub const fn space(&self) -> BarSpace {
+    pub const fn space(&self) -> BaseAddressRegisterSpace {
         self.space
     }
 
     /// A 64-bit BAR consumes two BAR slots; the caller's index bookkeeping needs to know. Always
     /// false for I/O.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn is_64_bit(&self) -> bool {
         self.is_64_bit
@@ -1047,96 +1145,114 @@ impl Bar {
 
     /// Whether the region is prefetchable, bit 3 of a memory BAR: reads have no side effects, so
     /// a bridge may read ahead and a caller may map it write-combining. Always false for I/O.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn is_prefetchable(&self) -> bool {
         self.is_prefetchable
     }
 }
 
-/// **Why [`read_bar`] or [`read_bars`] refused a BAR slot.** `offset` is the refused register's
-/// place in configuration space, and `slot` the slot a caller asked for that the header does not
-/// have.
+/// **Why [`read_base_address_register`] or [`read_base_address_registers`] refused a base
+/// address register slot** (`BaseAddressRegisterError`, PCI Local Bus Specification 3.0, section
+/// 6.2.5.1): `offset` is the refused register's place in configuration space, and `slot` the slot
+/// a caller asked for that the header does not have.
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum BarError {
+#[doc(alias = "BarError")]
+#[doc(alias = "BAR error")]
+pub enum BaseAddressRegisterError {
     /// The register answered the probe, but no address bit read back as one after the all-ones
     /// write, so there is no size. A register that reads zero both before and after the write is
-    /// not refused: it is an unimplemented slot, [`BarSlot::Unimplemented`].
+    /// not refused: it is an unimplemented slot, [`BaseAddressRegisterSlot::Unimplemented`].
+    /// Name: ratified 2026-12-16 (UTC).
     #[non_exhaustive]
     NoWritableBits {
         /// The register's byte offset in configuration space.
+        /// Name: ratified 2026-12-16 (UTC).
         offset: u32,
     },
     /// The writable address bits are not every bit from the lowest one up to the top of the
     /// BAR's width. A 64-bit BAR whose upper half reads back zero is this shape too.
+    /// Name: ratified 2026-12-16 (UTC).
     #[non_exhaustive]
     MaskNotContiguous {
         /// The register's byte offset in configuration space.
+        /// Name: ratified 2026-12-16 (UTC).
         offset: u32,
     },
     /// The assigned base plus the size passes the top of the 64-bit address space.
+    /// Name: ratified 2026-12-16 (UTC).
     #[non_exhaustive]
     EndOverflows {
         /// The register's byte offset in configuration space.
+        /// Name: ratified 2026-12-16 (UTC).
         offset: u32,
     },
     /// A 64-bit BAR in the header's last slot: its upper half would be the register after the
     /// BAR registers (the `CardBus` Card Information Structure (CIS) pointer on an endpoint), which is not a BAR.
+    /// Name: ratified 2026-12-16 (UTC).
     #[non_exhaustive]
     SixtyFourBitInLastSlot {
         /// The register's byte offset in configuration space.
+        /// Name: ratified 2026-12-16 (UTC).
         offset: u32,
     },
     /// The header has no such slot: six for an endpoint, two for a bridge, and none for a header
     /// layout this crate does not know.
+    /// Name: ratified 2026-12-16 (UTC).
     #[non_exhaustive]
     SlotOutOfRange {
         /// The slot the caller asked for.
+        /// Name: ratified 2026-12-16 (UTC).
         slot: usize,
     },
     /// The address names one segment group and the access is a window into another, so no slot
     /// was read: [`SegmentGroupError::NotServed`] in these functions' vocabulary. A caller sees it
     /// when it built the address for one ECAM window and passed the access for another.
+    /// Name: ratified 2026-12-16 (UTC).
     #[non_exhaustive]
     NotServed {
         /// The segment group the address named.
+        /// Name: ratified 2026-12-16 (UTC).
         named: SegmentGroup,
         /// The segment group the access is a window into.
+        /// Name: ratified 2026-12-16 (UTC).
         served: SegmentGroup,
     },
 }
 
-impl BarError {
+impl BaseAddressRegisterError {
     /// The same refusal, in this enum's vocabulary.
     fn not_served(refusal: SegmentGroupError) -> Self {
         let SegmentGroupError::NotServed { named, served } = refusal;
-        BarError::NotServed { named, served }
+        BaseAddressRegisterError::NotServed { named, served }
     }
 }
 
-impl fmt::Display for BarError {
+impl fmt::Display for BaseAddressRegisterError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            BarError::NoWritableBits { offset } => write!(
+            BaseAddressRegisterError::NoWritableBits { offset } => write!(
                 f,
                 "base address register at {offset:#x} keeps no address bit after the size probe"
             ),
-            BarError::MaskNotContiguous { offset } => write!(
+            BaseAddressRegisterError::MaskNotContiguous { offset } => write!(
                 f,
                 "base address register at {offset:#x} has writable address bits that are not contiguous"
             ),
-            BarError::EndOverflows { offset } => write!(
+            BaseAddressRegisterError::EndOverflows { offset } => write!(
                 f,
                 "base address register at {offset:#x} ends past the top of the address space"
             ),
-            BarError::SixtyFourBitInLastSlot { offset } => write!(
+            BaseAddressRegisterError::SixtyFourBitInLastSlot { offset } => write!(
                 f,
                 "base address register at {offset:#x} is 64-bit in the header's last slot"
             ),
-            BarError::SlotOutOfRange { slot } => {
+            BaseAddressRegisterError::SlotOutOfRange { slot } => {
                 write!(f, "the header has no base address register slot {slot}")
             }
-            BarError::NotServed { named, served } => write!(
+            BaseAddressRegisterError::NotServed { named, served } => write!(
                 f,
                 "segment group {} is not the one this access serves, segment group {}",
                 named.get(),
@@ -1146,10 +1262,10 @@ impl fmt::Display for BarError {
     }
 }
 
-impl core::error::Error for BarError {}
+impl core::error::Error for BaseAddressRegisterError {}
 
 /// A probe's mask was not one [`size_from_mask`] can size; [`probe_bar`] adds the register's
-/// offset to make it a [`BarError`].
+/// offset to make it a [`BaseAddressRegisterError`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MaskCause {
     NoWritableBits,
@@ -1188,17 +1304,25 @@ fn size_from_mask(mask: u64, decode_bits: u64) -> Result<u64, MaskCause> {
     Ok(size)
 }
 
-/// **What one BAR slot holds**, as [`read_bar`] and [`read_bars`] answer it when the slot is not
-/// refused.
+/// **What one base address register slot holds** (`BaseAddressRegisterSlot`, PCI Local Bus
+/// Specification 3.0, section 6.2.5.1), as [`read_base_address_register`] and
+/// [`read_base_address_registers`] answer it when the slot is not refused.
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum BarSlot {
+#[doc(alias = "BarSlot")]
+#[doc(alias = "BAR slot")]
+pub enum BaseAddressRegisterSlot {
     /// A register that decodes a region, sized.
-    Bar(Bar),
-    /// The upper half of the 64-bit BAR in the slot before, which [`Bar`] already covers.
+    /// Name: ratified 2026-12-16 (UTC).
+    #[doc(alias = "Bar")]
+    Sized(BaseAddressRegister),
+    /// The upper half of the 64-bit BAR in the slot before, which [`BaseAddressRegister`] already covers.
+    /// Name: ratified 2026-12-16 (UTC).
     UpperHalf,
     /// A register wired to zero: it reads zero before the size probe and after it, type bits
     /// included, so the function has no region here.
+    /// Name: ratified 2026-12-16 (UTC).
     Unimplemented,
 }
 
@@ -1212,9 +1336,9 @@ const fn bar_slots(header_type: u8) -> u8 {
     }
 }
 
-/// The register of BAR slot `slot`, 0 to 5: [`BAR0_REGISTER`] and the dwords after it.
+/// The register of BAR slot `slot`, 0 to 5: [`BASE_ADDRESS_REGISTER_0`] and the dwords after it.
 const fn bar_register(slot: u8) -> Register<u32> {
-    Register::new(BAR0_REGISTER.offset() + slot as u32 * 4)
+    Register::new(BASE_ADDRESS_REGISTER_0.offset() + slot as u32 * 4)
 }
 
 /// Whether a BAR register's value states a 64-bit memory BAR: bit 0 clear, type bits `0b10`.
@@ -1222,55 +1346,57 @@ const fn states_64_bit_memory(register: u32) -> bool {
     register & 1 == 0 && register & 0b110 == 0b100
 }
 
-/// **Read and size the BAR in `slot`** of a function: slot 0 is [`BAR0_REGISTER`], and the slots
-/// a header has are six for an endpoint (type 0) and two for a bridge (type 1). A slot that is the
+/// **Read and size the base address register in `slot`** (`read_base_address_register`, PCI Local
+/// Bus Specification 3.0, section 6.2.5.1): slot 0 is [`BASE_ADDRESS_REGISTER_0`], and a header
+/// has six slots for an endpoint (type 0) and two for a bridge (type 1). A slot that is the
 /// upper half of a 64-bit BAR is found by reading the registers before it, without a probe, and
-/// answers [`BarSlot::UpperHalf`]. Sizing is the dance PCI Local Bus Specification 3.0, section
-/// 6.2.5.1 prescribes: write all-ones, read back the mask of writable bits, restore the original.
-/// Memory and input and output decoding are cleared in the command register for the probe of each
-/// register and restored after it, as OpenBSD and Linux do, so a function that firmware left
-/// enabled never decodes the all-ones value. The probe does not spare a host bridge or a device in
-/// use: a caller sizes only functions nothing is using.
+/// answers [`BaseAddressRegisterSlot::UpperHalf`]. Sizing is the write-all-ones probe of section
+/// 6.2.5.1: write all ones, read back the writable bits, restore the original. Memory and input
+/// and output decoding are cleared in the command register for each probe and restored after it,
+/// as OpenBSD and Linux do; a caller sizes only functions nothing is using.
 ///
 /// An unimplemented BAR reads zero before the probe and zero after the all-ones write, type bits
-/// included: the hardware wires it to zero, and it answers [`BarSlot::Unimplemented`]. Any other
+/// included: the hardware wires it to zero, and it answers [`BaseAddressRegisterSlot::Unimplemented`]. Any other
 /// register that keeps no address bit set after the write is refused. One that ignores the write
 /// and keeps a nonzero address is sized from what it reads back, so it is usually refused as
-/// [`BarError::MaskNotContiguous`]. An I/O BAR whose upper half reads back zero decodes 16 bits
+/// [`BaseAddressRegisterError::MaskNotContiguous`]. An I/O BAR whose upper half reads back zero decodes 16 bits
 /// of port address, as the specification lets it, and is sized over those.
 ///
 /// Prior art: OpenBSD's `pci_mapreg_info` (`sys/dev/pci/pci_map.c`, revision 1.33) sizes one
-/// register; [`read_bars`] is the loop of `pci_probe_device` (`sys/dev/pci/pci.c`).
+/// register; [`read_base_address_registers`] is the loop of `pci_probe_device` (`sys/dev/pci/pci.c`).
 ///
 /// # Errors
 ///
-/// [`BarError::NotServed`] when the address is in a segment group the access does not serve,
-/// before any register is read; [`BarError::SlotOutOfRange`] when the header lacks the slot; and
-/// any other [`BarError`] when the register cannot be sized.
+/// [`BaseAddressRegisterError::NotServed`] when the address is in a segment group the access does not serve,
+/// before any register is read; [`BaseAddressRegisterError::SlotOutOfRange`] when the header lacks the slot; and
+/// any other [`BaseAddressRegisterError`] when the register cannot be sized.
 ///
 /// # Examples
 ///
 /// ```
-/// use pci_configuration_space::{BarError, BarSlot, BusDeviceFunction, ConfigurationAccess, Register, read_bar};
+/// use pci_configuration_space::{BaseAddressRegisterError, BaseAddressRegisterSlot, BusDeviceFunction, ConfigurationAccess, Register, read_base_address_register};
 ///
 /// struct Empty;
 /// impl ConfigurationAccess for Empty {
-///     fn read32(&mut self, _: BusDeviceFunction, _: Register<u32>) -> u32 { 0 }
-///     fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+///     fn read_u32(&mut self, _: BusDeviceFunction, _: Register<u32>) -> u32 { 0 }
+///     fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 /// }
 /// let function = BusDeviceFunction::new(0, 1, 0).unwrap();
-/// assert_eq!(read_bar(function, &mut Empty, 0), Ok(BarSlot::Unimplemented));
-/// assert!(matches!(read_bar(function, &mut Empty, 6), Err(BarError::SlotOutOfRange { .. })));
+/// assert_eq!(read_base_address_register(function, &mut Empty, 0), Ok(BaseAddressRegisterSlot::Unimplemented));
+/// assert!(matches!(read_base_address_register(function, &mut Empty, 6), Err(BaseAddressRegisterError::SlotOutOfRange { .. })));
 /// ```
-pub fn read_bar<A: ConfigurationAccess + ?Sized>(
+/// Name: ratified 2026-12-16 (UTC).
+#[doc(alias = "read_bar")]
+pub fn read_base_address_register<A: ConfigurationAccess + ?Sized>(
     bus_device_function: BusDeviceFunction,
     access: &mut A,
     slot: usize,
-) -> Result<BarSlot, BarError> {
-    ensure_served(bus_device_function.segment(), access).map_err(BarError::not_served)?;
+) -> Result<BaseAddressRegisterSlot, BaseAddressRegisterError> {
+    ensure_served(bus_device_function.segment_group(), access)
+        .map_err(BaseAddressRegisterError::not_served)?;
     let slots = bar_slots(header_type(bus_device_function, access));
     if slot >= usize::from(slots) {
-        return Err(BarError::SlotOutOfRange { slot });
+        return Err(BaseAddressRegisterError::SlotOutOfRange { slot });
     }
     // The slot is an upper half when the slot before is the lower half of a 64-bit BAR, and the
     // slot before is a lower half only when it is not itself an upper half, so the registers are
@@ -1278,60 +1404,65 @@ pub fn read_bar<A: ConfigurationAccess + ?Sized>(
     let mut upper_half = false;
     for before in 0..slot {
         upper_half = !upper_half
-            && states_64_bit_memory(access.read32(bus_device_function, bar_register(before as u8)));
+            && states_64_bit_memory(
+                access.read_u32(bus_device_function, bar_register(before as u8)),
+            );
     }
     if upper_half {
-        return Ok(BarSlot::UpperHalf);
+        return Ok(BaseAddressRegisterSlot::UpperHalf);
     }
     probe_bar(bus_device_function, access, slot as u8, slots).0
 }
 
-/// **Every BAR slot of a function, in slot order**: an iterator that holds `access` and yields one
-/// item per slot of the header, six for an endpoint (type 0), two for a bridge (type 1) and none
-/// for any other layout. Item `i` is what [`read_bar`] answers for slot `i`, so
+/// **Every base address register slot of a function, in slot order**
+/// (`read_base_address_registers`, PCI Local Bus Specification 3.0, section 6.2.5.1): an iterator
+/// that holds `access` and yields one item per slot of the header, six for an endpoint (type 0),
+/// two for a bridge (type 1) and none for any other layout. Item `i` is what [`read_base_address_register`] answers for slot `i`, so
 /// [`Iterator::enumerate`] gives each item its slot. A refused slot is an `Err` in its place, and
 /// the slots after it are still read. It reads the header type on its first step and probes one
 /// slot per step, both registers of a 64-bit BAR, so a caller that stops early probes no further.
-///
 /// # Examples
 ///
 /// ```
-/// use pci_configuration_space::{BAR0_REGISTER, BarSlot, BusDeviceFunction, ConfigurationAccess, Register, read_bars};
+/// use pci_configuration_space::{BASE_ADDRESS_REGISTER_0, BaseAddressRegisterSlot, BusDeviceFunction, ConfigurationAccess, Register, read_base_address_registers};
 ///
 /// // BAR 0 is 4 KiB of memory at 0x4000_0000; the other slots are wired to zero.
 /// struct OneRegion { probing: bool }
 /// impl ConfigurationAccess for OneRegion {
-///     fn read32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+///     fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
 ///         match (register, self.probing) {
-///             (BAR0_REGISTER, false) => 0x4000_0000,
-///             (BAR0_REGISTER, true) => 0xffff_f000,
+///             (BASE_ADDRESS_REGISTER_0, false) => 0x4000_0000,
+///             (BASE_ADDRESS_REGISTER_0, true) => 0xffff_f000,
 ///             _ => 0,
 ///         }
 ///     }
-///     fn write32(&mut self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
-///         self.probing = register == BAR0_REGISTER && value == u32::MAX;
+///     fn write_u32(&mut self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
+///         self.probing = register == BASE_ADDRESS_REGISTER_0 && value == u32::MAX;
 ///     }
 /// }
 ///
 /// let function = BusDeviceFunction::new(0, 1, 0).unwrap();
-/// let slots: Vec<_> = read_bars(function, &mut OneRegion { probing: false }).unwrap().collect();
-/// let Ok(BarSlot::Bar(bar)) = slots[0] else { panic!("BAR 0 was not sized") };
+/// let slots: Vec<_> = read_base_address_registers(function, &mut OneRegion { probing: false }).unwrap().collect();
+/// let Ok(BaseAddressRegisterSlot::Sized(bar)) = slots[0] else { panic!("BAR 0 was not sized") };
 /// assert_eq!((bar.base_physical_address(), bar.size_bytes()), (0x4000_0000, 0x1000));
-/// assert!(slots[1..].iter().all(|slot| *slot == Ok(BarSlot::Unimplemented)));
+/// assert!(slots[1..].iter().all(|slot| *slot == Ok(BaseAddressRegisterSlot::Unimplemented)));
 /// ```
 ///
 /// # Errors
 ///
-/// [`BarError::NotServed`] when the address is in a segment group the access does not serve, and
-/// no slot is read. An item is an `Err` for any [`BarError`] that [`read_bar`] answers for its
-/// slot, except [`BarError::SlotOutOfRange`]: the iterator stops at the header's last slot.
+/// [`BaseAddressRegisterError::NotServed`] when the address is in a segment group the access does not serve, and
+/// no slot is read. An item is an `Err` for any [`BaseAddressRegisterError`] that [`read_base_address_register`] answers for its
+/// slot, except [`BaseAddressRegisterError::SlotOutOfRange`]: the iterator stops at the header's last slot.
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use = "the iterator reads nothing until it is iterated"]
-pub fn read_bars<A: ConfigurationAccess + ?Sized>(
+#[doc(alias = "read_bars")]
+pub fn read_base_address_registers<A: ConfigurationAccess + ?Sized>(
     bus_device_function: BusDeviceFunction,
     access: &mut A,
-) -> Result<Bars<'_, A>, BarError> {
-    ensure_served(bus_device_function.segment(), access).map_err(BarError::not_served)?;
-    Ok(Bars {
+) -> Result<BaseAddressRegisters<'_, A>, BaseAddressRegisterError> {
+    ensure_served(bus_device_function.segment_group(), access)
+        .map_err(BaseAddressRegisterError::not_served)?;
+    Ok(BaseAddressRegisters {
         access,
         bus_device_function,
         slots: None,
@@ -1340,9 +1471,13 @@ pub fn read_bars<A: ConfigurationAccess + ?Sized>(
     })
 }
 
-/// **The iterator [`read_bars`] returns**: one `Result<BarSlot, BarError>` per BAR slot of the
-/// header. It holds the access for as long as it lives.
-pub struct Bars<'a, A: ConfigurationAccess + ?Sized> {
+/// **The iterator [`read_base_address_registers`] returns** (`BaseAddressRegisters`, PCI Local Bus
+/// Specification 3.0, section 6.2.5.1): one `Result<BaseAddressRegisterSlot,
+/// BaseAddressRegisterError>` per base address register slot of the header. It holds the access
+/// for as long as it lives.
+/// Name: ratified 2026-12-16 (UTC).
+#[doc(alias = "Bars")]
+pub struct BaseAddressRegisters<'a, A: ConfigurationAccess + ?Sized> {
     access: &'a mut A,
     bus_device_function: BusDeviceFunction,
     /// How many slots the header has; `None` until the first step reads the header type.
@@ -1353,8 +1488,8 @@ pub struct Bars<'a, A: ConfigurationAccess + ?Sized> {
     upper_half: bool,
 }
 
-impl<A: ConfigurationAccess + ?Sized> Iterator for Bars<'_, A> {
-    type Item = Result<BarSlot, BarError>;
+impl<A: ConfigurationAccess + ?Sized> Iterator for BaseAddressRegisters<'_, A> {
+    type Item = Result<BaseAddressRegisterSlot, BaseAddressRegisterError>;
 
     fn next(&mut self) -> Option<Self::Item> {
         let slots = *self
@@ -1366,7 +1501,7 @@ impl<A: ConfigurationAccess + ?Sized> Iterator for Bars<'_, A> {
         let slot = self.slot;
         self.slot += 1;
         if core::mem::take(&mut self.upper_half) {
-            return Some(Ok(BarSlot::UpperHalf));
+            return Some(Ok(BaseAddressRegisterSlot::UpperHalf));
         }
         let (answer, is_64_bit) = probe_bar(self.bus_device_function, self.access, slot, slots);
         self.upper_half = is_64_bit;
@@ -1384,11 +1519,11 @@ impl<A: ConfigurationAccess + ?Sized> Iterator for Bars<'_, A> {
     }
 }
 
-impl<A: ConfigurationAccess + ?Sized> core::iter::FusedIterator for Bars<'_, A> {}
+impl<A: ConfigurationAccess + ?Sized> core::iter::FusedIterator for BaseAddressRegisters<'_, A> {}
 
-impl<A: ConfigurationAccess + ?Sized> fmt::Debug for Bars<'_, A> {
+impl<A: ConfigurationAccess + ?Sized> fmt::Debug for BaseAddressRegisters<'_, A> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Bars")
+        f.debug_struct("BaseAddressRegisters")
             .field("bus_device_function", &self.bus_device_function)
             .field("slots", &self.slots)
             .field("slot", &self.slot)
@@ -1404,20 +1539,26 @@ fn probe_bar<A: ConfigurationAccess + ?Sized>(
     access: &mut A,
     slot: u8,
     slots: u8,
-) -> (Result<BarSlot, BarError>, bool) {
+) -> (
+    Result<BaseAddressRegisterSlot, BaseAddressRegisterError>,
+    bool,
+) {
     let register = bar_register(slot);
     let offset = register.offset();
-    let original = access.read32(bus_device_function, register);
+    let original = access.read_u32(bus_device_function, register);
     let space = if original & 1 != 0 {
-        BarSpace::InputOutput
+        BaseAddressRegisterSpace::Io
     } else {
-        BarSpace::Memory
+        BaseAddressRegisterSpace::Memory
     };
     let is_64_bit = states_64_bit_memory(original);
-    let is_prefetchable = space == BarSpace::Memory && original & 0b1000 != 0;
+    let is_prefetchable = space == BaseAddressRegisterSpace::Memory && original & 0b1000 != 0;
     if is_64_bit && slot + 1 == slots {
         // Refused before the probe, so the register after the last slot is never written.
-        return (Err(BarError::SixtyFourBitInLastSlot { offset }), is_64_bit);
+        return (
+            Err(BaseAddressRegisterError::SixtyFourBitInLastSlot { offset }),
+            is_64_bit,
+        );
     }
 
     // Decoding is off while the register holds all ones: a register that reads all ones for a
@@ -1425,7 +1566,7 @@ fn probe_bar<A: ConfigurationAccess + ?Sized>(
     // answers (OpenBSD `obsd_pci_mem_find` and Linux `__pci_read_base` do the same). The command
     // word is restored after the last write, and only when it changed.
     let command_before = command(bus_device_function, access);
-    let command_decode_bits = COMMAND_MEMORY_SPACE_ENABLE | COMMAND_INPUT_OUTPUT_SPACE_ENABLE;
+    let command_decode_bits = COMMAND_MEMORY_SPACE_ENABLE | COMMAND_IO_SPACE_ENABLE;
     let decoding = command_before & command_decode_bits != 0;
     if decoding {
         write_command(
@@ -1434,22 +1575,22 @@ fn probe_bar<A: ConfigurationAccess + ?Sized>(
             command_before & !command_decode_bits,
         );
     }
-    access.write32(bus_device_function, register, u32::MAX);
-    let mask_lo = access.read32(bus_device_function, register);
-    access.write32(bus_device_function, register, original);
+    access.write_u32(bus_device_function, register, u32::MAX);
+    let mask_lo = access.read_u32(bus_device_function, register);
+    access.write_u32(bus_device_function, register, original);
 
     let (base, mask, decode_bits) = if is_64_bit {
         let high = bar_register(slot + 1);
-        let original_high = access.read32(bus_device_function, high);
-        access.write32(bus_device_function, high, u32::MAX);
-        let mask_hi = access.read32(bus_device_function, high);
-        access.write32(bus_device_function, high, original_high);
+        let original_high = access.read_u32(bus_device_function, high);
+        access.write_u32(bus_device_function, high, u32::MAX);
+        let mask_hi = access.read_u32(bus_device_function, high);
+        access.write_u32(bus_device_function, high, original_high);
         (
             ((original_high as u64) << 32) | (original as u64 & BAR_DECODE_BITS_32),
             (((mask_hi as u64) << 32) | mask_lo as u64) & BAR_DECODE_BITS_64,
             BAR_DECODE_BITS_64,
         )
-    } else if space == BarSpace::InputOutput {
+    } else if space == BaseAddressRegisterSpace::Io {
         let decode_bits = if mask_lo & 0xffff_0000 == 0 {
             BAR_DECODE_BITS_INPUT_OUTPUT_16
         } else {
@@ -1475,18 +1616,20 @@ fn probe_bar<A: ConfigurationAccess + ?Sized>(
     // An unimplemented BAR is hardwired to zero and reads back zero, type bits included.
     // That is an empty slot, not a malformed one.
     if original == 0 && mask_lo == 0 {
-        return (Ok(BarSlot::Unimplemented), is_64_bit);
+        return (Ok(BaseAddressRegisterSlot::Unimplemented), is_64_bit);
     }
     let sized = match size_from_mask(mask, decode_bits) {
         Ok(size) => base
             .checked_add(size)
             .map(|_| size)
-            .ok_or(BarError::EndOverflows { offset }),
-        Err(MaskCause::NoWritableBits) => Err(BarError::NoWritableBits { offset }),
-        Err(MaskCause::NotContiguous) => Err(BarError::MaskNotContiguous { offset }),
+            .ok_or(BaseAddressRegisterError::EndOverflows { offset }),
+        Err(MaskCause::NoWritableBits) => Err(BaseAddressRegisterError::NoWritableBits { offset }),
+        Err(MaskCause::NotContiguous) => {
+            Err(BaseAddressRegisterError::MaskNotContiguous { offset })
+        }
     };
     let answer = sized.map(|size_bytes| {
-        BarSlot::Bar(Bar {
+        BaseAddressRegisterSlot::Sized(BaseAddressRegister {
             base_physical_address: base,
             size_bytes,
             space,
@@ -1495,496 +1638,6 @@ fn probe_bar<A: ConfigurationAccess + ?Sized>(
         })
     });
     (answer, is_64_bit)
-}
-
-/// The most entries of a capability list any walk in this crate follows. A list is a linked list
-/// the function supplies, so a cycle or a very long chain must end the walk rather than hang the
-/// caller that is enumerating hardware nobody has vetted. A conforming list fits: capabilities are
-/// at least four bytes and live in the 192 bytes above the standard header, so it has at most 48
-/// entries.
-const CAPABILITY_HOPS: usize = 64;
-
-/// **The one walk of a function's capability list** (PCI Local Bus Specification 3.0, section 6.7),
-/// which [`msi_capability`] and [`msix_capability`] share, and [`walk`] reads for the one
-/// capability it needs, so a single bound covers them. [`capability_entries`] is the same walk as
-/// an iterator, and its proof covers the bound.
-///
-/// Status bit 4 says a list exists, the pointer at [`CAPABILITIES_POINTER_REGISTER`] gives the first
-/// entry, and each entry starts `{capability_id: u8, next: u8, ...}` with the pointer's low two bits
-/// reserved. `visit` gets the entry's offset (nonzero, a multiple of four), its first dword and
-/// the access for the rest of the entry; it returns `Some` to stop with that answer. At most
-/// [`CAPABILITY_HOPS`] entries are visited, so a cycle ends the walk.
-fn capabilities<A: ConfigurationAccess + ?Sized, T>(
-    bus_device_function: BusDeviceFunction,
-    access: &mut A,
-    mut visit: impl FnMut(u32, u32, &mut A) -> Option<T>,
-) -> Option<T> {
-    if read(bus_device_function, access, STATUS_REGISTER) & STATUS_CAPABILITIES_LIST == 0 {
-        return None;
-    }
-    let mut at = u32::from(read(bus_device_function, access, CAPABILITIES_POINTER_REGISTER) & 0xfc);
-    for _ in 0..CAPABILITY_HOPS {
-        if at == 0 {
-            return None;
-        }
-        let head = access.read32(bus_device_function, Register::new(at));
-        if let Some(answer) = visit(at, head, access) {
-            return Some(answer);
-        }
-        at = (head >> 8) & 0xfc;
-    }
-    None
-}
-
-/// The PCI Express capability id (PCI Express Base Specification, section 7.5.3.1).
-const CAPABILITY_ID_PCI_EXPRESS: u8 = 0x10;
-
-/// The Device Control 2 register's offset in the PCI Express capability (PCI Express Base
-/// Specification, section 7.5.3.16). A version 1 capability has no such register.
-const PCI_EXPRESS_DEVICE_CONTROL_2: u32 = 0x28;
-
-/// Device Control 2 bit 5, Alternative Routing-ID Interpretation Forwarding Enable.
-const ARI_FORWARDING_ENABLE: u32 = 1 << 5;
-
-/// Whether the bus behind `bridge` can hold device 0 alone: its PCI Express capability says it is a
-/// root port (4), a switch's downstream port (6) or a PCI-to-PCI-Express bridge (8), and
-/// Alternative Routing-ID Interpretation forwarding is off. A bridge with no such capability is a
-/// conventional one, with 32 devices behind it.
-fn leads_to_one_device<A: ConfigurationAccess + ?Sized>(
-    bridge: BusDeviceFunction,
-    access: &mut A,
-) -> bool {
-    capabilities(bridge, access, |at, head, access| {
-        ((head & 0xff) as u8 == CAPABILITY_ID_PCI_EXPRESS).then(|| {
-            let is_downstream_port = matches!((head >> 20) & 0xf, 4 | 6 | 8);
-            let version = (head >> 16) & 0xf;
-            let is_ari_forwarding = version >= 2
-                && access.read32(bridge, Register::new(at + PCI_EXPRESS_DEVICE_CONTROL_2))
-                    & ARI_FORWARDING_ENABLE
-                    != 0;
-            is_downstream_port && !is_ari_forwarding
-        })
-    })
-    .unwrap_or(false)
-}
-
-/// A function has six base address registers, so an index read from a capability names one of
-/// 0 to 5.
-const BAR_SLOTS: u8 = 6;
-
-/// A function's **MSI-X capability**, decoded (PCI Local Bus Specification 3.0, section 6.8.2).
-/// Where its vector table lives, as a (BAR index, byte offset into that BAR) pair, how many
-/// entries it has, and where the capability itself sits in config space so a caller can write its
-/// Message Control word.
-///
-/// **Why this and not MSI.** MSI (capability 0x05) puts its address and data in config space and
-/// gives a function one contiguous block of vectors; MSI-X puts them in a table in a BAR, one
-/// independently maskable entry per vector. Neither consults a board-specific interrupt routing
-/// table, because the *function* is told where to deliver, so a host without such a table can use
-/// either. What sets MSI-X apart is the table: each vector has its own address, data and mask bit,
-/// in memory a caller maps rather than in configuration space.
-#[doc(alias = "message signaled interrupt extended")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MsixCapability {
-    capability_offset: u32,
-    table_entries: u16,
-    table_bar: u8,
-    table_offset: u32,
-    pending_bit_array_bar: u8,
-    pending_bit_array_offset: u32,
-}
-
-impl MsixCapability {
-    /// Where the capability structure starts in config space: nonzero, a multiple of four.
-    #[must_use]
-    pub const fn capability_offset(&self) -> u32 {
-        self.capability_offset
-    }
-
-    /// How many table entries the function has. At least 1, at most 2048, by the field's own
-    /// encoding (it holds the count minus one in eleven bits).
-    #[must_use]
-    pub const fn table_entries(&self) -> u16 {
-        self.table_entries
-    }
-
-    /// Which BAR the vector table lives in: the base address register index, 0 to 5.
-    #[must_use]
-    pub const fn table_bar(&self) -> u8 {
-        self.table_bar
-    }
-
-    /// The table's byte offset into that BAR. Eight-byte aligned by the field's encoding.
-    #[must_use]
-    pub const fn table_offset(&self) -> u32 {
-        self.table_offset
-    }
-
-    /// Which BAR the pending bit array lives in, 0 to 5. Often the table's, sometimes not.
-    #[must_use]
-    pub const fn pending_bit_array_bar(&self) -> u8 {
-        self.pending_bit_array_bar
-    }
-
-    /// The pending bit array's byte offset into that BAR. A driver that maps the page this sits on
-    /// cannot aim an interrupt, but a caller may still deny the page, because the rule "never the
-    /// pages the interrupt message lives on" is easier to check whole.
-    #[must_use]
-    pub const fn pending_bit_array_offset(&self) -> u32 {
-        self.pending_bit_array_offset
-    }
-
-    /// **The capability's Message Control register** (PCI Local Bus Specification 3.0, section
-    /// 6.8.2.3): the word two bytes past the capability's start, the upper half of its first dword.
-    #[must_use]
-    pub const fn message_control_register(&self) -> Register<u16> {
-        message_control_register(self.capability_offset)
-    }
-
-    /// **The capability's Message Control word**: [`MSIX_ENABLE`], [`MSIX_FUNCTION_MASK`] and the table size.
-    #[must_use]
-    pub fn message_control<A: ConfigurationAccess + ?Sized>(
-        &self,
-        function: BusDeviceFunction,
-        access: &mut A,
-    ) -> u16 {
-        read(function, access, self.message_control_register())
-    }
-
-    /// **Write the capability's Message Control word.** A host that derives the word write from
-    /// dword access writes the capability's identifier and next pointer back as it read them;
-    /// both are read-only, so the write-back changes nothing.
-    pub fn write_message_control<A: ConfigurationAccess + ?Sized>(
-        &self,
-        function: BusDeviceFunction,
-        access: &mut A,
-        control: u16,
-    ) {
-        write(function, access, self.message_control_register(), control);
-    }
-}
-
-/// The Message Control word of the MSI or MSI-X capability at `capability_offset`: the upper half
-/// of its first dword, two bytes past the capability's start.
-const fn message_control_register(capability_offset: u32) -> Register<u16> {
-    Register::new(capability_offset + 2)
-}
-
-/// **Why [`msix_capability`] refused the capability it found.** `offset` is where the capability
-/// starts in configuration space.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum MsixCapabilityError {
-    /// The table's BAR index is above 5, so it names no base address register.
-    #[non_exhaustive]
-    TableBarOutOfRange {
-        /// Where the capability starts in configuration space.
-        offset: u32,
-        /// The index the capability states.
-        bar: u8,
-    },
-    /// The pending bit array's BAR index is above 5, so it names no base address register.
-    #[non_exhaustive]
-    PendingBitArrayBarOutOfRange {
-        /// Where the capability starts in configuration space.
-        offset: u32,
-        /// The index the capability states.
-        bar: u8,
-    },
-    /// The address names one segment group and the access is a window into another, so the list
-    /// was not walked: [`SegmentGroupError::NotServed`] in this function's vocabulary. A caller
-    /// sees it when it built the address for one ECAM window and passed the access for another.
-    #[non_exhaustive]
-    NotServed {
-        /// The segment group the address named.
-        named: SegmentGroup,
-        /// The segment group the access is a window into.
-        served: SegmentGroup,
-    },
-}
-
-impl MsixCapabilityError {
-    /// The same refusal, in this enum's vocabulary.
-    fn not_served(refusal: SegmentGroupError) -> Self {
-        let SegmentGroupError::NotServed { named, served } = refusal;
-        MsixCapabilityError::NotServed { named, served }
-    }
-}
-
-impl fmt::Display for MsixCapabilityError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
-            MsixCapabilityError::TableBarOutOfRange { offset, bar } => write!(
-                f,
-                "MSI-X capability at {offset:#x} puts its table in base address register {bar}, which does not exist"
-            ),
-            MsixCapabilityError::PendingBitArrayBarOutOfRange { offset, bar } => write!(
-                f,
-                "MSI-X capability at {offset:#x} puts its pending bit array in base address register {bar}, which does not exist"
-            ),
-            MsixCapabilityError::NotServed { named, served } => write!(
-                f,
-                "segment group {} is not the one this access serves, segment group {}",
-                named.get(),
-                served.get()
-            ),
-        }
-    }
-}
-
-impl core::error::Error for MsixCapabilityError {}
-
-/// The MSI-X capability id in a config-space capability list (PCI Local Bus Specification 3.0,
-/// section 6.8.2).
-pub const CAPABILITY_ID_MSIX: u8 = 0x11;
-
-/// The MSI capability id in a config-space capability list (PCI Local Bus Specification 3.0,
-/// section 6.8.1).
-pub const CAPABILITY_ID_MSI: u8 = 0x05;
-
-/// MSI Message Control bit 0: **MSI Enable** (PCI Local Bus Specification 3.0, section 6.8.1.3).
-pub const MSI_ENABLE: u16 = 1 << 0;
-
-/// MSI Message Control bit 7: the function takes a 64-bit message address, which moves the data
-/// register from offset 8 to offset 12 (PCI Local Bus Specification 3.0, section 6.8.1.3).
-pub const MSI_64_BIT: u16 = 1 << 7;
-
-/// A function's **MSI capability** (PCI Local Bus Specification 3.0, section 6.8.1), decoded:
-/// where it is, and where its message data register sits, which depends on whether the address is
-/// 64-bit.
-///
-/// **Why this exists beside [`MsixCapability`]:** some functions have MSI and no MSI-X; one that
-/// made it matter is the xHCI controller of an Intel chipset. MSI keeps its address and data in
-/// config space rather than in a BAR, so a driver that maps every page of its BAR still cannot
-/// reach them.
-#[doc(alias = "message signaled interrupt")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MsiCapability {
-    capability_offset: u32,
-    is_64_bit: bool,
-}
-
-impl MsiCapability {
-    /// Where the capability starts in config space: nonzero, a multiple of four.
-    #[must_use]
-    pub const fn capability_offset(&self) -> u32 {
-        self.capability_offset
-    }
-
-    /// Whether the message address is 64 bits.
-    #[must_use]
-    pub const fn is_64_bit(&self) -> bool {
-        self.is_64_bit
-    }
-
-    /// (`message_address_low`, PCI Local Bus Specification 3.0, section 6.8.1.4) The Message
-    /// Address register's low dword, four bytes past the capability's start.
-    #[doc(alias = "Message Address")]
-    #[must_use]
-    pub const fn message_address_low(&self) -> Register<u32> {
-        Register::new(self.capability_offset + 4)
-    }
-
-    /// (`message_address_high`, PCI Local Bus Specification 3.0, section 6.8.1.5) The Message
-    /// Upper Address register, eight bytes past the capability's start, or `None` for a capability
-    /// whose address is 32 bits and so has no such register. FreeBSD's `PCIR_MSI_ADDR_HIGH` and
-    /// OpenBSD's `PCI_MSI_MAU32` name the same offset.
-    #[doc(alias = "Message Upper Address")]
-    #[must_use]
-    pub const fn message_address_high(&self) -> Option<Register<u32>> {
-        if self.is_64_bit {
-            Some(Register::new(self.capability_offset + 8))
-        } else {
-            None
-        }
-    }
-
-    /// The Message Data register, a word: 8 past the capability for a 32-bit address, 12 for a
-    /// 64-bit one (section 6.8.1.6). The register, not the data it holds. FreeBSD and Linux write
-    /// it as a word; the word above it is the Extended Message Data of later revisions, which this
-    /// crate does not decode.
-    #[doc(alias = "Message Data")]
-    #[must_use]
-    pub const fn message_data_register(&self) -> Register<u16> {
-        Register::new(self.capability_offset + if self.is_64_bit { 12 } else { 8 })
-    }
-
-    /// **The capability's Message Control register** (PCI Local Bus Specification 3.0, section
-    /// 6.8.1.3): the word two bytes past the capability's start, the upper half of its first dword.
-    #[must_use]
-    pub const fn message_control_register(&self) -> Register<u16> {
-        message_control_register(self.capability_offset)
-    }
-
-    /// **The capability's Message Control word**: [`MSI_ENABLE`], [`MSI_64_BIT`] and the vector counts.
-    #[must_use]
-    pub fn message_control<A: ConfigurationAccess + ?Sized>(
-        &self,
-        function: BusDeviceFunction,
-        access: &mut A,
-    ) -> u16 {
-        read(function, access, self.message_control_register())
-    }
-
-    /// **Write the capability's Message Control word.** A host that derives the word write from
-    /// dword access writes the capability's identifier and next pointer back as it read them;
-    /// both are read-only, so the write-back changes nothing.
-    pub fn write_message_control<A: ConfigurationAccess + ?Sized>(
-        &self,
-        function: BusDeviceFunction,
-        access: &mut A,
-        control: u16,
-    ) {
-        write(function, access, self.message_control_register(), control);
-    }
-}
-
-/// Find the **MSI capability** of `bus_device_function`: `Ok(None)` when the function has none.
-/// The same bounded walk as [`msix_capability`] and [`capability_entries`]: at most 64 entries, so
-/// a cycle in the list ends the walk, and an offset that is a multiple of four, since the list's
-/// pointers drop their low two bits.
-///
-/// # Errors
-///
-/// [`SegmentGroupError::NotServed`] when the address is in a segment group the access does not
-/// serve, before the list is walked.
-///
-/// # Examples
-///
-/// ```
-/// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, Register, msi_capability};
-///
-/// struct Words(&'static [(u32, u32)]);
-/// impl ConfigurationAccess for Words {
-///     fn read32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
-///         self.0.iter().find(|(at, _)| *at == register.offset()).map_or(0, |(_, word)| *word)
-///     }
-///     fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
-/// }
-///
-/// // Status: a capability list exists. The list holds one entry at 0x40: identifier 0x05 (MSI)
-/// // whose message control has the 64-bit address bit (bit 7) set.
-/// let mut function = Words(&[(0x04, 1 << 20), (0x34, 0x40), (0x40, 0x0080_0005)]);
-/// let msi = msi_capability(BusDeviceFunction::new(0, 2, 0).unwrap(), &mut function)
-///     .unwrap()
-///     .unwrap();
-/// assert_eq!(msi.capability_offset(), 0x40);
-/// assert!(msi.is_64_bit());
-/// assert_eq!(msi.message_address_high().map(Register::offset), Some(0x48));
-/// ```
-pub fn msi_capability<A: ConfigurationAccess + ?Sized>(
-    bus_device_function: BusDeviceFunction,
-    access: &mut A,
-) -> Result<Option<MsiCapability>, SegmentGroupError> {
-    ensure_served(bus_device_function.segment(), access)?;
-    Ok(capabilities(bus_device_function, access, |at, head, _| {
-        ((head & 0xff) as u8 == CAPABILITY_ID_MSI).then(|| {
-            let control = (head >> 16) as u16;
-            MsiCapability {
-                capability_offset: at,
-                is_64_bit: control & MSI_64_BIT != 0,
-            }
-        })
-    }))
-}
-
-/// Message Control bit 15: **MSI-X Enable** (PCI Local Bus Specification 3.0, section 6.8.2.3).
-/// Until it is set the function delivers its legacy interrupt pins.
-pub const MSIX_ENABLE: u16 = 1 << 15;
-
-/// Message Control bit 14: **Function Mask** (section 6.8.2.3). Set, every vector is masked
-/// whatever its own per-entry control bit says. It is set at reset on some parts, so a driver
-/// clears it explicitly.
-pub const MSIX_FUNCTION_MASK: u16 = 1 << 14;
-
-/// How many bytes one MSI-X table entry occupies: message address (64 bits), message data (32),
-/// vector control (32) (PCI Local Bus Specification 3.0, section 6.8.2.7). Fixed by the
-/// specification, not by the function.
-pub const MSIX_ENTRY_BYTES: u64 = 16;
-
-/// Vector control bit 0: this entry is masked (PCI Local Bus Specification 3.0, section 6.8.2.9).
-/// An entry powers on masked, so unmasking is a deliberate act.
-pub const MSIX_ENTRY_MASKED: u32 = 1;
-
-/// Find the **MSI-X capability** of `bus_device_function`: `Ok(None)` if the function has none.
-///
-/// Same walk as [`capability_entries`], and bounded the same way (64 hops), for the same reason: the
-/// list is a function-supplied linked list, so a broken or hostile function must terminate the walk
-/// rather than hang the caller that is enumerating it.
-///
-/// # Errors
-///
-/// [`MsixCapabilityError::NotServed`] when the address is in a segment group the access does not
-/// serve, before the list is walked; [`MsixCapabilityError`] when the first MSI-X capability on
-/// the list puts its table or its pending bit array in a base address register above 5. The walk
-/// stops at that capability.
-///
-/// # Examples
-///
-/// ```
-/// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, Register, msix_capability};
-///
-/// struct Words(&'static [(u32, u32)]);
-/// impl ConfigurationAccess for Words {
-///     fn read32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
-///         self.0.iter().find(|(at, _)| *at == register.offset()).map_or(0, |(_, word)| *word)
-///     }
-///     fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
-/// }
-///
-/// // One entry at 0x40: identifier 0x11 (MSI-X), a table of 4 entries (the field holds the count
-/// // minus one) in BAR 1 at offset 0x2000, and the pending bit array in BAR 1 at offset 0x3000.
-/// let mut function = Words(&[
-///     (0x04, 1 << 20),
-///     (0x34, 0x40),
-///     (0x40, 0x0003_0011),
-///     (0x44, 0x2001),
-///     (0x48, 0x3001),
-/// ]);
-/// let msix = msix_capability(BusDeviceFunction::new(0, 2, 0).unwrap(), &mut function)
-///     .unwrap()
-///     .unwrap();
-/// assert_eq!((msix.table_entries(), msix.table_bar(), msix.table_offset()), (4, 1, 0x2000));
-/// ```
-pub fn msix_capability<A: ConfigurationAccess + ?Sized>(
-    bus_device_function: BusDeviceFunction,
-    access: &mut A,
-) -> Result<Option<MsixCapability>, MsixCapabilityError> {
-    ensure_served(bus_device_function.segment(), access)
-        .map_err(MsixCapabilityError::not_served)?;
-    capabilities(bus_device_function, access, |at, head, access| {
-        ((head & 0xff) as u8 == CAPABILITY_ID_MSIX).then(|| {
-            let control = (head >> 16) as u16;
-            let table = access.read32(bus_device_function, Register::new(at + 4));
-            let pending = access.read32(bus_device_function, Register::new(at + 8));
-            let (table_bar, pending_bit_array_bar) = ((table & 0x7) as u8, (pending & 0x7) as u8);
-            if table_bar >= BAR_SLOTS {
-                return Err(MsixCapabilityError::TableBarOutOfRange {
-                    offset: at,
-                    bar: table_bar,
-                });
-            }
-            if pending_bit_array_bar >= BAR_SLOTS {
-                return Err(MsixCapabilityError::PendingBitArrayBarOutOfRange {
-                    offset: at,
-                    bar: pending_bit_array_bar,
-                });
-            }
-            Ok(MsixCapability {
-                capability_offset: at,
-                // Bits 10:0 hold the count MINUS ONE, so a one-entry table reads as zero and the
-                // maximum 2048-entry table reads as 0x7ff. Reading it as the count itself gives a
-                // table one short of the truth on every function, and zero entries on a function that
-                // has one, which is the shape of failure that looks like "no MSI-X here".
-                table_entries: (control & 0x7ff) + 1,
-                table_bar,
-                table_offset: table & !0x7,
-                pending_bit_array_bar,
-                pending_bit_array_offset: pending & !0x7,
-            })
-        })
-    })
-    .transpose()
 }
 
 #[cfg(kani)]

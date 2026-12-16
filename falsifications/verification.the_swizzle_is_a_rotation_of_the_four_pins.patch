@@ -7,12 +7,10 @@ which covers the first slots of both QEMU `virt` boards, so a fixture with few d
 Expected to fail: the harness's `assert!(InterruptPin::A.swizzle(function) as u8 == function.device() % 4 + 1)`,
 at device 3, where pin A swizzles to A in place of D.
 
-Region: 1 src/lib.rs InterruptPin::swizzle sha256:f89b524f36d6a12a6f7e2dcc0144fa29be9e5eb4ef90cf677ba0ee7a16cbc2e2
-
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -448,7 +448,7 @@
+@@ -506,7 +506,7 @@
      #[doc(alias = "irq")]
      #[must_use]
      pub const fn swizzle(self, function: BusDeviceFunction) -> InterruptPin {

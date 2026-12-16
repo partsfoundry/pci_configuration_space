@@ -6,8 +6,7 @@ sentence beside it.
 ## Unreleased
 
 - `MsixCapability::program_entry` and `MsixCapability::set_entry_masked` let a caller write and mask
-  a Message Signaled Interrupts (MSI) extended (MSI-X) vector table entry without writing the four
-  dwords by hand. `program_entry` writes the
+  an MSI-X vector table entry without writing the four dwords by hand. `program_entry` writes the
   entry control dword with `MSIX_ENTRY_MASKED` at offset 12 first, then the message address low and
   high dwords and the message data; `set_entry_masked` writes the control dword alone. Both take a
   `Bar` and a caller-implemented `MsixTableAccess` window, refuse an I/O-space register, an index
@@ -16,6 +15,45 @@ sentence beside it.
   window; `ConfigurationAccess` keeps `&mut self` until issue #48's `&self` receiver lands in
   0.3.0. Provisional names: `MsixTableAccess`, `MsixProgrammingError` and its three variants,
   `MsixCapability::program_entry` and `MsixCapability::set_entry_masked`.
+### Breaking changes
+
+- The base address register family spells `bar` out. `bar` is met only by a driver author, and a
+  stranger should read the crate without asking. `Bar` becomes `BaseAddressRegister`, `Bars`
+  becomes `BaseAddressRegisters`, and `BarSlot` becomes `BaseAddressRegisterSlot` with `Sized`
+  for its `Bar` case. `BarError` becomes `BaseAddressRegisterError`, and `BarSpace` becomes
+  `BaseAddressRegisterSpace` with `Io` for its `InputOutput` case. `read_bar` and `read_bars`
+  become `read_base_address_register` and `read_base_address_registers`. `BAR0_REGISTER` becomes
+  `BASE_ADDRESS_REGISTER_0`.
+- `COMMAND_INPUT_OUTPUT_SPACE_ENABLE` becomes `COMMAND_IO_SPACE_ENABLE`, because nobody says
+  input output aloud.
+- The Message Signaled Interrupt (MSI) and extended Message Signaled Interrupt (MSI-X)
+  capabilities spell their names out on the same accessibility ground. `msi_capability`, `MsiCapability`, `CAPABILITY_ID_MSI`, `MSI_ENABLE` and `MSI_64_BIT`
+  take `MessageSignaledInterrupt`. `msix_capability`, `MsixCapability`, `MsixCapabilityError`
+  and the four MSI-X constants take `MessageSignaledInterruptExtended`.
+- Thirty-four `ClassCode` acronym cases expand, because an acronym expands while a standards
+  body's own name stays. `CoProcessor` stays because renaming it would duplicate the existing
+  `Coprocessor` variant for class 40h.
+- `first_dword` becomes `header` on `CapabilityEntry` and `ExtendedCapabilityEntry`, because the
+  naming rules refuse an ordinal in an identifier. `dword` becomes `double_word` in every name
+  this crate authors, because it is a contraction of double word.
+- `BusDeviceFunction::segment` becomes `segment_group`, and `in_segment` becomes
+  `with_segment_group`, because Peripheral Component Interconnect (PCI) defines only a segment
+  group. `ecam_offset` becomes `enhanced_configuration_access_mechanism_offset`, because the
+  enhanced configuration access mechanism (ECAM) is a technical phrase that expands. Both
+  `register` methods take `relative_offset` in place of the bare `relative`.
+- `Function::class` becomes `class_code`, and `class_code` becomes `class_and_subclass`, so each
+  getter names the field or table columns it reads.
+- `ConfigurationAccess`'s six accessors name their width as the type they move. `read32`,
+  `write32`, `read16`, `write16`, `read8` and `write8` become `read_u32`, `write_u32`,
+  `read_u16`, `write_u16`, `read_u8` and `write_u8`.
+- `table_entries`, `table_bar` and `pending_bit_array_bar` become `table_entry_count`,
+  `table_base_address_register_index` and `pending_bit_array_base_address_register_index`.
+  The first counts entries, and the others name a base address register index. The two
+  out-of-range error fields become `index`.
+- `SimulatedConfigurationSpace::add_memory_bar_32` and `_64` become
+  `add_memory_base_address_register_32` and `_64` on the same `bar` ground. `set_segment_group`
+  takes `segment_group`.
+
 - `ClassCode` is the specification's class code table: a variant for each class and subclass that
   the Peripheral Component Interconnect (PCI) Code and ID Assignment Specification publishes, 121
   in all, named in its own words. Each variant carries the specification's words in its
@@ -24,9 +62,9 @@ sentence beside it.
   `class.base_class() == BaseClass::MassStorageController` for storage.
 - The table comes from `pci.ids` (version 2026.12.14, read 2026-12-16 UTC) in `class_codes.tsv`,
   and `cargo test` compares the two in both directions and names the entry that differs.
-  `Function::class_code` reads a function's class as a `ClassCode`, and `Function::class` keeps
-  its raw dword. Provisional names: `ClassCode`, `BaseClass`, `class_code`, `base_class`,
-  `specification_name`, and the 121 variants.
+  `Function::class_and_subclass` reads a function's class as a `ClassCode`, and `Function::class_code`
+  keeps its raw double word. The names and the 121 variants are ratified by the names round of
+  2026-12-16.
 
 ## 0.2.0 - 2026-12-15
 
@@ -35,7 +73,7 @@ sentence beside it.
   functions that agree on the other three fields then share an ECAM offset and a requester
   identifier, so the segment group is the only thing that tells them apart. `BusDeviceFunction::new`
   keeps its three arguments and answers segment group 0, the single-window machine's constructor;
-  `BusDeviceFunction::in_segment` names another segment group and `BusDeviceFunction::segment`
+  `BusDeviceFunction::with_segment_group` names another segment group and `BusDeviceFunction::segment_group`
   answers it. A function in segment group 0 prints as before, `00:01.0`, and one in another leads
   with the four-digit domain, `0001:00:01.0`, as `lspci -D` prints it.
 - **Breaking:** the crate refuses a read of an address in a segment group its access does not
@@ -43,21 +81,21 @@ sentence beside it.
   `ConfigurationAccess` says which
   window it is through `segment_group`, defaulted to segment group 0, so an implementation for a
   single-window machine compiles and behaves as it did. Every walk refuses before it reads: `walk`,
-  `read_bars`, `read_bar`, `capability_entries`, `extended_capability_entries` and `msi_capability`
-  answer a `Result` for it, and `BarError` and `MsixCapabilityError` gain a `NotServed` variant.
-  `read_bars`, `capability_entries`, `extended_capability_entries` and `msi_capability` now answer
+  `read_base_address_registers`, `read_base_address_register`, `capability_entries`, `extended_capability_entries` and `message_signaled_interrupt_capability`
+  answer a `Result` for it, and `BaseAddressRegisterError` and `MessageSignaledInterruptExtendedCapabilityError` gain a `NotServed` variant.
+  `read_base_address_registers`, `capability_entries`, `extended_capability_entries` and `message_signaled_interrupt_capability` now answer
   the refusal instead of an iterator or an `Option`, so a single-window caller adds one `unwrap`.
 - The one-register helpers, `header_type`, `is_multifunction`, `command`, `write_command`,
   `interrupt_pin` and `bridge_buses`, still answer a value and do not compare the segment group,
   because they have no error to answer with. The refusal sits at the walks, and a caller that needs
-  it on one register compares `BusDeviceFunction::segment` with
+  it on one register compares `BusDeviceFunction::segment_group` with
   `ConfigurationAccess::segment_group`. The README's BUGS section says so.
 - A Kani harness proves the refusal, its own falsification patch removes the comparison to show the
   harness fails, and the tests gain a multi-segment case for each of the three walks.
 - Names new in this release, provisional until this crate's names round rules on them:
-  `SegmentGroup` with `ZERO`, `new` and `get`, `BusDeviceFunction::in_segment`,
-  `BusDeviceFunction::segment`, `ConfigurationAccess::segment_group`, `SegmentGroupError` with its
-  `NotServed` variant, `BarError::NotServed`, `MsixCapabilityError::NotServed`, and
+  `SegmentGroup` with `ZERO`, `new` and `get`, `BusDeviceFunction::with_segment_group`,
+  `BusDeviceFunction::segment_group`, `ConfigurationAccess::segment_group`, `SegmentGroupError` with its
+  `NotServed` variant, `BaseAddressRegisterError::NotServed`, `MessageSignaledInterruptExtendedCapabilityError::NotServed`, and
   `SimulatedConfigurationSpace::set_segment_group`.
 
 ### To migrate from 0.1
@@ -69,19 +107,19 @@ Nothing here renames or removes an item. Every item keeps its name, and these ke
 - `ConfigurationAccess` implementations compile unchanged. An implementation whose window is a
   segment group other than 0 overrides `segment_group`; one that serves several windows gives each
   window an access of its own.
-- `read_bar`, `msix_capability` and `interrupt_pin` keep their signatures, and `BarError` and
-  `MsixCapabilityError` gain a variant, which their `#[non_exhaustive]` already allowed.
+- `read_base_address_register`, `message_signaled_interrupt_extended_capability` and `interrupt_pin` keep their signatures, and `BaseAddressRegisterError` and
+  `MessageSignaledInterruptExtendedCapabilityError` gain a variant, which their `#[non_exhaustive]` already allowed.
 
 These calls grow one argument or one `?`, and the compiler names each site:
 
 - `walk(&mut access, root_bus, ceiling)` becomes
   `walk(&mut access, segment, root_bus, ceiling)?`. The single-window caller passes
   `SegmentGroup::ZERO`, and `.unwrap()` stands where the call is not already fallible.
-- `read_bars(function, &mut access)` becomes `read_bars(function, &mut access)?`.
+- `read_base_address_registers(function, &mut access)` becomes `read_base_address_registers(function, &mut access)?`.
 - `capability_entries(function, &mut access)` and `extended_capability_entries(function, &mut
   access)` become the same call with `?`.
-- `msi_capability(function, &mut access)` answers `Result<Option<MsiCapability>, SegmentGroupError>`
-  where it answered `Option<MsiCapability>`, so `.unwrap()` gives back the old answer on a
+- `message_signaled_interrupt_capability(function, &mut access)` answers `Result<Option<MessageSignaledInterruptCapability>, SegmentGroupError>`
+  where it answered `Option<MessageSignaledInterruptCapability>`, so `.unwrap()` gives back the old answer on a
   single-window machine and `.unwrap().unwrap()` gives the capability.
 
 ## 0.1.0
@@ -102,7 +140,7 @@ These calls grow one argument or one `?`, and the compiler names each site:
 
 ## 0.1.0-pre.2
 
-- `MsiCapability::message_address_high` names the Message Upper Address register of a 64-bit
+- `MessageSignaledInterruptCapability::message_address_high` names the Message Upper Address register of a 64-bit
   Message Signaled Interrupt (MSI) capability, and answers `None` for a 32-bit one. A caller that
   writes a message address no longer computes the offset between the low address and the data.
   FreeBSD's `PCIR_MSI_ADDR_HIGH` and OpenBSD's `PCI_MSI_MAU32` (`pcireg.h`) name it. The
@@ -134,20 +172,20 @@ These calls grow one argument or one `?`, and the compiler names each site:
   Interpretation forwarding is on at the port. A port that forwards every device
   number made one device appear 32 times. OpenBSD's `pci_enumerate_bus` and NetBSD's
   `pci_enumerate_bus1` (`sys/dev/pci/pci.c`) have the same rule.
-- `read_bar` reads and sizes one base address register (BAR) slot, and `read_bars` returns an iterator
-  over a header's slots. Each answers a `Result<BarSlot, BarError>`, so a refusal sits in its own
-  slot instead of going to a closure, and a slot says whether it is a sized `Bar`, the upper half
-  of the BAR before it, or unimplemented. `BarError::SlotOutOfRange` refuses a slot the header
+- `read_base_address_register` reads and sizes one base address register (BAR) slot, and `read_base_address_registers` returns an iterator
+  over a header's slots. Each answers a `Result<BaseAddressRegisterSlot, BaseAddressRegisterError>`, so a refusal sits in its own
+  slot instead of going to a closure, and a slot says whether it is a sized `BaseAddressRegister`, the upper half
+  of the BAR before it, or unimplemented. `BaseAddressRegisterError::SlotOutOfRange` refuses a slot the header
   lacks. OpenBSD's `pci_mapreg_info` (`sys/dev/pci/pci_map.c`) sizes one register, and
   `pci_probe_device` (`sys/dev/pci/pci.c`) loops over all of them.
 - `Function::vendor` and `Function::device` are `vendor_id` and `device_id`, and
-  `MsiCapability::data` is `message_data_register`, so each name says what it answers: an
+  `MessageSignaledInterruptCapability::data` is `message_data_register`, so each name says what it answers: an
   identifier, and the offset of a register rather than the data it holds.
 - Sizing a base address register clears the command register's memory and input and output
   decoding bits for the probe and restores the word after it, and writes nothing to the command
   register when decoding is already off. OpenBSD's `obsd_pci_mem_find` and Linux's
   `__pci_read_base` do the same, so a function that firmware left enabled never decodes the
-  all-ones value. `COMMAND_INPUT_OUTPUT_SPACE_ENABLE` names bit 0.
+  all-ones value. `COMMAND_IO_SPACE_ENABLE` names bit 0.
 - `capability_entries` yields every entry of a function's capability list, with its offset,
   identifier and first dword, under the same 64-entry bound as the decoded walks. The name is
   provisional.
@@ -158,19 +196,19 @@ These calls grow one argument or one `?`, and the compiler names each site:
   have examples.
 - Every configuration register is a `Register<T>`, whose type carries its width: `u8`, `u16` or
   `u32`, and no other. Its offset sits aligned inside the 4 KiB that the enhanced configuration
-  access mechanism (ECAM) gives a function. So `read32(function, INTERRUPT_PIN_REGISTER)` does
+  access mechanism (ECAM) gives a function. So `read_u32(function, INTERRUPT_PIN_REGISTER)` does
   not compile, and neither does a constant with a misaligned offset.
 - `Register::try_new` and `CapabilityEntry::register` answer a `RegisterError` for an offset
   computed at run time. `read` and `write` access any register through the method of its width.
-- `ConfigurationAccess` requires `read32` and `write32` over `Register<u32>`. It derives
-  `read16`, `write16`, `read8` and `write8` from them by shifting and by read-modify-write, and a
+- `ConfigurationAccess` requires `read_u32` and `write_u32` over `Register<u32>`. It derives
+  `read_u16`, `write_u16`, `read_u8` and `write_u8` from them by shifting and by read-modify-write, and a
   host with native narrow access overrides them.
 - FreeBSD's `pci_read_config(dev, reg, width)` takes the width at run time. OpenBSD's `pcireg.h`
   leaves it to the caller. Here it is a type, as `tock-registers` and `safe-mmio` type
   memory-mapped registers.
 - `HEADER_TYPE_REGISTER` and `INTERRUPT_PIN_REGISTER` name the two header bytes.
   `COMMAND_REGISTER` is a word and `CAPABILITIES_POINTER_REGISTER` a byte.
-- `MsiCapability` and `MsixCapability` gain `message_control_register`. `message_address_low` and
+- `MessageSignaledInterruptCapability` and `MessageSignaledInterruptExtendedCapability` gain `message_control_register`. `message_address_low` and
   `message_data_register` return registers, the data register a word as FreeBSD and Linux write
   it.
 - `InterruptPin::route_to_host_bridge` composes the swizzle over the chain of functions from a
@@ -180,7 +218,7 @@ These calls grow one argument or one `?`, and the compiler names each site:
   root bus into `pa_intrswiz`; Linux's `pci_common_swizzle` walks the same route.
 - The new names are provisional, for a later names round: `Register`, `RegisterWidth`,
   `RegisterError` and its variants, `Register::new`, `Register::try_new`, `Register::offset`,
-  `read`, `write`, `read32`, `write32`, `read16`, `write16`, `read8`, `write8`,
+  `read`, `write`, `read_u32`, `write_u32`, `read_u16`, `write_u16`, `read_u8`, `write_u8`,
   `CapabilityEntry::register`, `message_control_register`, `HEADER_TYPE_REGISTER`,
   `INTERRUPT_PIN_REGISTER` and `InterruptPin::route_to_host_bridge`.
 - Every virtio item leaves: `virtual_io_capabilities`, `VirtualIoCapability` and the four

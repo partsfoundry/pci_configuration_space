@@ -13,16 +13,14 @@ refused. The `Err` arm is then unreachable, and the harness reports the assertio
 panic. The four test cases that walk a foreign segment group (`a_bus_walk_of_another_segment_group_is_refused`
 among them) fail on the same patch, each at the `unwrap_err` of the read it expected to be refused.
 
-Region: 1 src/lib.rs walk sha256:0eadf8753c32507f80fd025601fc546aee877d67e2cebea284cc85f0dcd93f75
-
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -814,7 +814,6 @@
+@@ -895,7 +895,6 @@
      root_bus: u8,
      ceiling: u16,
  ) -> Result<Walk<'_, A>, SegmentGroupError> {
--    ensure_served(segment, access)?;
+-    ensure_served(segment_group, access)?;
      let ceiling = ceiling.min(256);
      let buses = if u16::from(root_bus) < ceiling {
          BusQueue::starting_at(root_bus)

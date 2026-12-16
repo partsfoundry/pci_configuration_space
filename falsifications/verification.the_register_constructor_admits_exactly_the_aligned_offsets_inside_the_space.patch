@@ -13,7 +13,7 @@ Region: 1 src/register.rs Register::try_new sha256:676a71b27f9164a0e6dc24e2d42a5
 diff --git a/src/register.rs b/src/register.rs
 --- a/src/register.rs
 +++ b/src/register.rs
-@@ -287,7 +287,7 @@
+@@ -304,7 +304,7 @@
                  width_bytes: T::BYTES as u8,
              });
          }

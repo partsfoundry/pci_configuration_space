@@ -1,5 +1,5 @@
-//! Fuzz the walks over an arbitrary configuration space: `walk`, `read_bars`, `read_bar`,
-//! `capability_entries`, `msi_capability` and `msix_capability`.
+//! Fuzz the walks over an arbitrary configuration space: `walk`, `read_base_address_registers`, `read_base_address_register`,
+//! `capability_entries`, `message_signaled_interrupt_capability` and `message_signaled_interrupt_extended_capability`.
 //!
 //! The input is a small machine. Its first byte picks the bus ceiling (1 to 4); the rest fills the
 //! 256-byte configuration header of each of 32 functions (buses 0 to 3, devices 0 to 3, functions 0
@@ -11,11 +11,11 @@
 //! it, and a zero keeps it, as the specification's write-one-to-clear bits do.
 //!
 //! The walks must not panic, and each answer must keep the rules the crate states: the walk reports
-//! each function once and never reads a bus at or above the ceiling; `read_bars` writes nothing but
+//! each function once and never reads a bus at or above the ceiling; `read_base_address_registers` writes nothing but
 //! the BAR slots of the header it sizes and the command dword, whose decode bits it clears for the
 //! probe, restores every one, yields at most six slots, and returns
 //! only power-of-two sizes of at least 16 for memory and 4 for I/O whose end does not overflow;
-//! `read_bar` answers each slot as `read_bars` does and refuses the slot past the last; the capability walks stop within their bound and return
+//! `read_base_address_register` answers each slot as `read_base_address_registers` does and refuses the slot past the last; the capability walks stop within their bound and return
 //! offsets inside the header that are multiples of four.
 
 #![no_main]
@@ -24,9 +24,11 @@ use std::collections::HashSet;
 
 use libfuzzer_sys::fuzz_target;
 use pci_configuration_space::{
-    BAR0_REGISTER, BarError, BarSlot, BarSpace, BusDeviceFunction, COMMAND_REGISTER,
-    ConfigurationAccess, Register, SegmentGroup, capability_entries, msi_capability,
-    msix_capability, read_bar, read_bars, walk,
+    BASE_ADDRESS_REGISTER_0, BaseAddressRegisterError, BaseAddressRegisterSlot,
+    BaseAddressRegisterSpace, BusDeviceFunction, COMMAND_REGISTER, ConfigurationAccess, Register,
+    SegmentGroup, capability_entries, message_signaled_interrupt_capability,
+    message_signaled_interrupt_extended_capability, read_base_address_register,
+    read_base_address_registers, walk,
 };
 
 const BUSES: usize = 4;
@@ -56,25 +58,25 @@ struct Space {
 }
 
 impl Space {
-    fn dword(&self, at: usize) -> u32 {
+    fn double_word(&self, at: usize) -> u32 {
         u32::from_le_bytes(self.bytes[at..at + 4].try_into().unwrap())
     }
 }
 
 impl ConfigurationAccess for Space {
-    fn read32(&mut self, bus_device_function: BusDeviceFunction, register: Register<u32>) -> u32 {
+    fn read_u32(&mut self, bus_device_function: BusDeviceFunction, register: Register<u32>) -> u32 {
         let offset = register.offset();
         self.reads += 1;
         self.buses_read.insert(bus_device_function.bus());
         match page(bus_device_function) {
             Some(page) if offset < PAGE_BYTES as u32 => {
-                self.dword(page * PAGE_BYTES + (offset as usize & !3))
+                self.double_word(page * PAGE_BYTES + (offset as usize & !3))
             }
             _ => u32::MAX,
         }
     }
 
-    fn write32(
+    fn write_u32(
         &mut self,
         bus_device_function: BusDeviceFunction,
         register: Register<u32>,
@@ -89,8 +91,8 @@ impl ConfigurationAccess for Space {
             return;
         }
         let at = page * PAGE_BYTES + (offset as usize & !3);
-        let writable = self.dword(((page + 1) % PAGES) * PAGE_BYTES + (offset as usize & !3));
-        let old = self.dword(at);
+        let writable = self.double_word(((page + 1) % PAGES) * PAGE_BYTES + (offset as usize & !3));
+        let old = self.double_word(at);
         let mut stored = (old & !writable) | (value & writable);
         if offset & !3 == COMMAND_REGISTER.offset() {
             // The Status half clears a bit where a one is written, and keeps it where a zero is.
@@ -123,7 +125,7 @@ fuzz_target!(|data: &[u8]| {
         let bus_device_function = function.bus_device_function();
         assert!(u16::from(bus_device_function.bus()) < ceiling);
         assert!(
-            seen.insert(bus_device_function.ecam_offset()),
+            seen.insert(bus_device_function.enhanced_configuration_access_mechanism_offset()),
             "a function was reported twice"
         );
     }
@@ -136,35 +138,39 @@ fuzz_target!(|data: &[u8]| {
         let bus_device_function = function.bus_device_function();
         let before = space.bytes.clone();
         space.writes.clear();
-        let slots: Vec<_> = read_bars(bus_device_function, &mut space)
+        let slots: Vec<_> = read_base_address_registers(bus_device_function, &mut space)
             .unwrap()
             .collect();
         assert!(slots.len() <= 6);
         for (slot, answer) in slots.iter().enumerate() {
-            assert_eq!(read_bar(bus_device_function, &mut space, slot), *answer);
+            assert_eq!(
+                read_base_address_register(bus_device_function, &mut space, slot),
+                *answer
+            );
         }
         assert!(matches!(
-            read_bar(bus_device_function, &mut space, slots.len()),
-            Err(BarError::SlotOutOfRange { slot, .. }) if slot == slots.len()
+            read_base_address_register(bus_device_function, &mut space, slots.len()),
+            Err(BaseAddressRegisterError::SlotOutOfRange { slot, .. }) if slot == slots.len()
         ));
         for (b, o) in &space.writes {
             assert_eq!(*b, bus_device_function);
             assert!(
                 *o == COMMAND_REGISTER.offset()
-                    || (BAR0_REGISTER.offset()..BAR0_REGISTER.offset() + 24).contains(o),
-                "read_bars or read_bar wrote outside the command dword and the BAR slots"
+                    || (BASE_ADDRESS_REGISTER_0.offset()..BASE_ADDRESS_REGISTER_0.offset() + 24)
+                        .contains(o),
+                "read_base_address_registers or read_base_address_register wrote outside the command dword and the BAR slots"
             );
         }
         assert!(
             space.bytes == before,
-            "read_bars or read_bar left a BAR changed"
+            "read_base_address_registers or read_base_address_register left a BAR changed"
         );
         for answer in &slots {
-            let Ok(BarSlot::Bar(bar)) = answer else {
+            let Ok(BaseAddressRegisterSlot::Sized(bar)) = answer else {
                 continue;
             };
             let least = match bar.space() {
-                BarSpace::InputOutput => 4,
+                BaseAddressRegisterSpace::Io => 4,
                 _ => 16,
             };
             assert!(bar.size_bytes().is_power_of_two() && bar.size_bytes() >= least);
@@ -180,15 +186,22 @@ fuzz_target!(|data: &[u8]| {
             .unwrap()
             .count();
         assert!(capabilities <= 64);
-        if let Some(capability) = msi_capability(bus_device_function, &mut space).unwrap() {
+        if let Some(capability) =
+            message_signaled_interrupt_capability(bus_device_function, &mut space).unwrap()
+        {
             let offset = capability.capability_offset();
             assert!(offset != 0 && offset % 4 == 0 && offset < PAGE_BYTES as u32);
         }
-        if let Ok(Some(capability)) = msix_capability(bus_device_function, &mut space) {
+        if let Ok(Some(capability)) =
+            message_signaled_interrupt_extended_capability(bus_device_function, &mut space)
+        {
             let offset = capability.capability_offset();
             assert!(offset != 0 && offset % 4 == 0 && offset < PAGE_BYTES as u32);
-            assert!((1..=2048).contains(&capability.table_entries()));
-            assert!(capability.table_bar() < 6 && capability.pending_bit_array_bar() < 6);
+            assert!((1..=2048).contains(&capability.table_entry_count()));
+            assert!(
+                capability.table_base_address_register_index() < 6
+                    && capability.pending_bit_array_base_address_register_index() < 6
+            );
         }
         // Each walk reads the status and the pointer, then at most 64 entries of at most five
         // dwords each.
