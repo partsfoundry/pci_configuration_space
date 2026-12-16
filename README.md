@@ -292,7 +292,7 @@ one of them. The harnesses are all in the `verification` module, and `cargo kani
 - `the_register_constructor_admits_exactly_the_aligned_offsets_inside_the_space`
 - `programming_one_table_entry_writes_four_dwords_and_leaves_it_masked`
 - `a_refused_table_entry_writes_nothing`
-- `masking_one_table_entry_writes_only_its_control_dword`
+- `masking_one_table_entry_writes_only_its_control_double_word`
 
 Name one as `verification::<name>` with `--harness`. To run harnesses in parallel, Kani wants both flags,
 `cargo kani -j 3 --output-format=terse`, and refuses `-j` alone. A passing run ends:

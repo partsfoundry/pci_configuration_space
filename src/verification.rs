@@ -855,13 +855,13 @@ impl MessageSignaledInterruptExtendedTableAccess for OneWrite {
     }
 }
 
-/// Falsification: replayable `falsifications/verification.masking_one_table_entry_writes_only_its_control_dword.patch`
+/// Falsification: replayable `falsifications/verification.masking_one_table_entry_writes_only_its_control_double_word.patch`
 /// **Masking one table entry writes only its control dword.** For any accepted index and either
 /// value of `masked`, exactly one write reaches the table, at
 /// `index * MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES + 12`, with `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED` for true and `0` for false. An
 /// I/O-space, out-of-range or over-size refusal answers its variant and writes nothing.
 #[kani::proof]
-fn masking_one_table_entry_writes_only_its_control_dword() {
+fn masking_one_table_entry_writes_only_its_control_double_word() {
     let entries: u16 = kani::any();
     kani::assume((1..=2048).contains(&entries));
     let table_offset: u32 = kani::any();

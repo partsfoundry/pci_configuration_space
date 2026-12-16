@@ -1,4 +1,4 @@
-Falsifies `pci_configuration_space::verification.masking_one_table_entry_writes_only_its_control_dword`.
+Falsifies `pci_configuration_space::verification.masking_one_table_entry_writes_only_its_control_double_word`.
 
 The defect: `set_entry_masked` writes `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED` for both values of `masked`, so an unmask
 call writes one into the control dword where zero is required.

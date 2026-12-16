@@ -171,7 +171,7 @@ fn a_table_past_the_end_of_its_register_is_refused() {
 }
 
 #[test]
-fn masking_and_unmasking_write_one_dword() {
+fn masking_and_unmasking_write_one_double_word() {
     let capability = capability(3, 0x2000);
     let register = memory_base_address_register(0x4000_0000, 0x10000, false);
     let mut table = RecordingTable::default();
