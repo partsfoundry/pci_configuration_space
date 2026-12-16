@@ -30,7 +30,7 @@ sentence beside it.
   between them is the caller's to keep. The safe call site stays and the exclusivity guarantee
   goes.
 - To migrate, every `ConfigurationAccess` implementation changes its six methods to `&self` and
-  carries whatever interior mutability its writes need: the crate's own
+  carries whatever interior mutability its writes need. The crate's own
   `SimulatedConfigurationSpace` holds its pages in a `RefCell`, and its tests, proofs and fuzz
   targets hold their state in `Cell` and `RefCell`. Every call site changes `&mut access` to
   `&access`. In the nife consumer tree, the implementations at

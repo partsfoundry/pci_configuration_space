@@ -54,6 +54,40 @@ assert_eq!((found[0].vendor_id(), found[0].device_id()), (0x1af4, 0x1042));
 assert_eq!(found[0].bus_device_function().enhanced_configuration_access_mechanism_offset(), 1 << 15);
 ```
 
+An address from a crate that shapes one like `pci_types` converts through its named accessors.
+`BusDeviceFunction` is the address type here, and the crate adds no tuple conversion or dependency
+on the other crate:
+
+```rust
+use pci_configuration_space::{BusDeviceFunction, SegmentGroup};
+
+/// A pci_types-shaped address: four fields behind named accessors.
+struct Address {
+    segment: u16,
+    bus: u8,
+    device: u8,
+    function: u8,
+}
+
+impl Address {
+    fn segment(&self) -> u16 { self.segment }
+    fn bus(&self) -> u8 { self.bus }
+    fn device(&self) -> u8 { self.device }
+    fn function(&self) -> u8 { self.function }
+}
+
+let address = Address { segment: 1, bus: 2, device: 3, function: 4 };
+let function = BusDeviceFunction::with_segment_group(
+    SegmentGroup::new(address.segment()),
+    address.bus(),
+    address.device(),
+    address.function(),
+)
+.unwrap();
+assert_eq!(function.segment_group(), SegmentGroup::new(1));
+assert_eq!((function.bus(), function.device(), function.function()), (2, 3, 4));
+```
+
 ### Programming an MSI-X table entry
 
 A driver reaches a function's vector table through the decoded `MessageSignaledInterruptExtendedCapability`, then programs it
@@ -77,32 +111,7 @@ bar, an index past the table count and an entry past the bar's size each answer 
 
 ## What is proven
 
-Twenty-two Kani harnesses (`cargo kani`) cover every input.
-
-- The ECAM offset stays inside the 256-bus window, and `BusDeviceFunction::new` admits exactly the
-  device and function numbers that fit their fields.
-- The crate refuses a walk of a segment group its access does not serve, names both segment
-  groups in the refusal, and answers no read first. A walk of the segment group the access serves
-  goes ahead, and it too reads nothing until the caller iterates it.
-- The interrupt pin register reads as a pin, as no pin, or as a refusal, and the swizzle is a
-  rotation of the four pins. The route to the host bridge is that swizzle composed at every step
-  below the root bus.
-- `read_base_address_registers` is total, yields at most six slots, and every register it returns has a power-of-two
-  size and an end that does not overflow. `read_base_address_register` answers each slot as `read_base_address_registers` does.
-- A size is exactly the boundary between the bits a device ignores and the bits it decodes.
-- The three capability walks terminate on any device, and the shared walk visits at most 64
-  entries. One step of the extended capability walk stays inside that space, at a dword-aligned
-  offset from `0x100` to `0xffc`, and spends one of its 480 hops, so the walk ends any list, a
-  cycle included. An MSI-X table size is in `1..=2048`, and a decoded MSI-X capability names one of
-  the six BAR slots for its table and its pending bit array.
-- The bus queue never runs past its array on any sequence of bridges.
-- A byte or word read derived from dword access is the register's own bytes of the dword, and a
-  derived write changes those bytes alone. `Register::try_new` admits exactly the offsets aligned
-  to the width whose register ends inside the 4 KiB.
-
-Each harness has a patch under `falsifications/` that makes it fail. Literals bound the scan loops
-of `walk` over 256 buses, and the proofs do not cover them. A harness of `walk` on a two-bus machine
-ran over twelve CPU-minutes without finishing, so the crate does not keep it.
+Twenty-two Kani harnesses cover every input; [`docs/what-is-proven.md`](https://github.com/partsfoundry/pci_configuration_space/blob/main/docs/what-is-proven.md) lists what each proves and its falsification patch.
 
 ## What it decodes
 
