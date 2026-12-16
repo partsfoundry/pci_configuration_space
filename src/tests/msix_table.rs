@@ -248,3 +248,99 @@ fn the_entry_offset_is_sixteen_bytes_per_index() {
     assert_eq!(end, 0x9000);
     assert!(u64::from(u32::MAX).checked_add(end).is_some());
 }
+
+#[test]
+fn a_programming_error_displays_the_documented_message() {
+    let out_of_range = MessageSignaledInterruptExtendedProgrammingError::EntryOutOfRange {
+        offset: 0x70,
+        entries: 3,
+        index: 5,
+    };
+    assert_eq!(
+        out_of_range.to_string(),
+        "MSI-X capability at 0x70 has 3 table entries, and entry 5 is past the last"
+    );
+    let not_memory = MessageSignaledInterruptExtendedProgrammingError::TableBarIsNotMemory {
+        offset: 0x70,
+        bar: 1,
+    };
+    assert_eq!(
+        not_memory.to_string(),
+        "MSI-X capability at 0x70 puts its table in base address register 1, which is I/O space, and the table must be memory"
+    );
+    let does_not_fit =
+        MessageSignaledInterruptExtendedProgrammingError::EntryDoesNotFitBaseAddressRegister {
+            offset: 0x70,
+            bar: 1,
+            index: 2047,
+            bar_offset_bytes: 0x9000,
+            size_bytes: 0x8fff,
+        };
+    assert_eq!(
+        does_not_fit.to_string(),
+        "entry 2047 of the MSI-X capability at 0x70 ends 0x9000 bytes into base address register 1, past its 0x8fff bytes"
+    );
+}
+
+#[test]
+fn an_entry_ending_exactly_at_the_register_end_is_accepted() {
+    let capability = capability(2048, 0x1000);
+    let register = memory_bar(0x4000_0000, 0x9000, false);
+    let last = 2047;
+    let mut table = RecordingTable::default();
+    capability
+        .program_entry(&register, &mut table, last, 0xfee0_0000, 0x40)
+        .unwrap();
+    assert_eq!(
+        table.writes,
+        [
+            (
+                last as u32 * MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES as u32 + 12,
+                MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED,
+            ),
+            (
+                last as u32 * MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES as u32,
+                0xfee0_0000,
+            ),
+            (
+                last as u32 * MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES as u32 + 4,
+                0,
+            ),
+            (
+                last as u32 * MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES as u32 + 8,
+                0x40,
+            ),
+        ]
+    );
+    let mut table = RecordingTable::default();
+    capability
+        .set_entry_masked(&register, &mut table, last, true)
+        .unwrap();
+    assert_eq!(
+        table.writes,
+        [(
+            last as u32 * MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES as u32 + 12,
+            MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED,
+        )]
+    );
+}
+
+#[test]
+fn a_message_location_with_an_upper_double_word_is_written_whole() {
+    let capability = capability(3, 0x2000);
+    let register = memory_bar(0x4000_0000, 0x10000, false);
+    let message_physical_address = 0x0000_0001_fee0_1000;
+    let mut table = RecordingTable::default();
+    capability
+        .program_entry(&register, &mut table, 0, message_physical_address, 0x0040)
+        .unwrap();
+    assert_eq!(
+        table.writes,
+        [
+            (12, MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED),
+            (0, 0xfee0_1000),
+            (4, 1),
+            (8, 0x0040),
+        ]
+    );
+}
