@@ -173,17 +173,21 @@ fuzz_target!(|data: &[u8]| {
             "read_base_address_registers or read_base_address_register left a BAR changed"
         );
         for answer in &slots {
-            let Ok(BaseAddressRegisterSlot::Sized(bar)) = answer else {
+            let Ok(BaseAddressRegisterSlot::Sized(base_address_register)) = answer else {
                 continue;
             };
-            let least = match bar.space() {
+            let least = match base_address_register.space() {
                 BaseAddressRegisterSpace::Io => 4,
                 _ => 16,
             };
-            assert!(bar.size_bytes().is_power_of_two() && bar.size_bytes() >= least);
             assert!(
-                bar.base_physical_address()
-                    .checked_add(bar.size_bytes())
+                base_address_register.size_bytes().is_power_of_two()
+                    && base_address_register.size_bytes() >= least
+            );
+            assert!(
+                base_address_register
+                    .base_physical_address()
+                    .checked_add(base_address_register.size_bytes())
                     .is_some()
             );
         }

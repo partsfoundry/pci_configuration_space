@@ -60,7 +60,7 @@ fn a_bus_walk_of_another_segment_group_is_refused() {
 /// **A base address register walk of a segment group its access does not serve is refused**, by
 /// the one-slot read and by the iterator alike, and no register is probed or written.
 #[test]
-fn a_bar_walk_of_another_segment_group_is_refused() {
+fn a_base_address_register_walk_of_another_segment_group_is_refused() {
     let cfg = Watched::new(FakeCfg::new());
     let refused = at_segment(1, 0, 1, 0);
     let not_served = BaseAddressRegisterError::NotServed {

@@ -97,7 +97,7 @@ in six steps:
 2. Read the `BaseAddressRegister` that `table_base_address_register_index()` names with `read_base_address_register`, indexing the caller's own six slots.
 3. Call `message_control`, then `write_message_control` with `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_FUNCTION_MASK` set.
 4. Call `program_entry` for each entry the driver uses, through a caller implementation of
-   `MessageSignaledInterruptExtendedTableAccess` that maps the table at `bar.base_physical_address() + table_offset()` and
+   `MessageSignaledInterruptExtendedTableAccess` that maps the table at `base_address_register.base_physical_address() + table_offset()` and
    writes with volatile access.
 5. Call `write_message_control` with `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENABLE` set and `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_FUNCTION_MASK` clear.
 6. Call `set_entry_masked(false)` for each entry, last.
@@ -181,9 +181,9 @@ Twenty-two Kani harnesses cover every input; [`docs/what-is-proven.md`](https://
 - `message_signaled_interrupt_capability`, `message_signaled_interrupt_extended_capability`: the message-signaled interrupt capabilities, decoded, with
   their Message Control, Message Address (both halves of a 64-bit one) and Message Data registers.
   `MessageSignaledInterruptExtendedCapability::program_entry` and `MessageSignaledInterruptExtendedCapability::set_entry_masked` write a vector table entry
-  through `MessageSignaledInterruptExtendedTableAccess`, a caller-implemented window. The crate writes the four entry dwords in
-  order and answers `MessageSignaledInterruptExtendedProgrammingError` for an I/O-space register, an index past the table
-  count or an entry past the register's size, before any write.
+  through `MessageSignaledInterruptExtendedTableAccess`, a caller-implemented window whose method is `write`. It writes four
+  entry dwords in order and answers `MessageSignaledInterruptExtendedProgrammingError` for an I/O-space register, an index past the table
+  count or an entry past the register's size, before writing.
 
 ## Before a walk or a relocation: the bus numbers and base addresses are the platform's
 
@@ -301,7 +301,7 @@ one of them. The harnesses are all in the `verification` module, and `cargo kani
 - `the_register_constructor_admits_exactly_the_aligned_offsets_inside_the_space`
 - `programming_one_table_entry_writes_four_dwords_and_leaves_it_masked`
 - `a_refused_table_entry_writes_nothing`
-- `masking_one_table_entry_writes_only_its_control_dword`
+- `masking_one_table_entry_writes_only_its_control_double_word`
 
 Name one as `verification::<name>` with `--harness`. To run harnesses in parallel, Kani wants both flags,
 `cargo kani -j 3 --output-format=terse`, and refuses `-j` alone. A passing run ends:

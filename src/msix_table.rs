@@ -7,7 +7,7 @@
 //! [`MessageSignaledInterruptExtendedCapability::set_entry_masked`] define the writes.
 //!
 //! Offsets the trait passes are bytes from the first byte of the table, not from the base address
-//! register: the caller maps the table at `bar.base_physical_address() + capability.table_offset()`.
+//! register: the caller maps the table at `base_address_register.base_physical_address() + capability.table_offset()`.
 //! Error fields name the capability's configuration-space offset and the entry's end within the
 //! base address register, so no coordinate system shares a name with another.
 //!
@@ -36,53 +36,75 @@ use core::fmt;
 /// window the caller maps.
 ///
 /// The offsets are bytes from the first byte of the table, not from the base address register: a
-/// caller maps the table at `bar.base_physical_address() + capability.table_offset()`. An
+/// caller maps the table at `base_address_register.base_physical_address() + capability.table_offset()`. An
 /// implementation must reach the memory with volatile access, because the function reads the entry
 /// when it delivers an interrupt, and it takes `&mut self` so two writers stay distinguishable
 /// without interior mutability.
+/// Name: ratified 2026-12-16 (UTC).
 pub trait MessageSignaledInterruptExtendedTableAccess {
-    /// Write `value` at `table_offset` bytes from the first byte of the table, with volatile
-    /// access.
-    fn write32(&mut self, table_offset: u32, value: u32);
+    /// Write the 32-bit `value` at `table_offset` bytes from the first byte of the table, with
+    /// volatile access.
+    /// Name: ratified 2026-12-16 (UTC).
+    #[doc(alias = "write32")]
+    fn write(&mut self, table_offset: u32, value: u32);
 }
 
 /// **Why a table entry was refused.** `offset` is the capability's byte offset in configuration
 /// space.
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum MessageSignaledInterruptExtendedProgrammingError {
-    /// Entry `index` is past the last entry of a table of `entries` entries.
+    /// Entry `index` is past the last entry of a table of `table_entry_count` entries.
+    /// Name: ratified 2026-12-16 (UTC).
     #[non_exhaustive]
     EntryOutOfRange {
         /// Where the MSI-X capability starts in configuration space.
+        /// Name: ratified 2026-12-16 (UTC).
         offset: u32,
         /// The table's entry count the capability states.
-        entries: u16,
+        /// Name: ratified 2026-12-16 (UTC).
+        #[doc(alias = "entries")]
+        table_entry_count: u16,
         /// The entry index the caller asked for.
+        /// Name: ratified 2026-12-16 (UTC).
         index: u16,
     },
     /// The table's base address register is in I/O space, and the table must be memory.
+    /// Name: ratified 2026-12-16 (UTC).
     #[non_exhaustive]
-    TableBarIsNotMemory {
+    #[doc(alias = "TableBarIsNotMemory")]
+    TableBaseAddressRegisterIsNotMemory {
         /// Where the MSI-X capability starts in configuration space.
+        /// Name: ratified 2026-12-16 (UTC).
         offset: u32,
         /// The base address register index the capability states.
-        bar: u8,
+        /// Name: ratified 2026-12-16 (UTC).
+        #[doc(alias = "bar")]
+        base_address_register_index: u8,
     },
     /// (`EntryDoesNotFitBaseAddressRegister`, PCI Local Bus Specification 3.0 section 6.8.2.7)
     /// Entry `index` ends past the base address register's size.
+    /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "table entry does not fit its base address register")]
     #[non_exhaustive]
     EntryDoesNotFitBaseAddressRegister {
         /// Where the MSI-X capability starts in configuration space.
+        /// Name: ratified 2026-12-16 (UTC).
         offset: u32,
         /// The base address register index the capability states.
-        bar: u8,
+        /// Name: ratified 2026-12-16 (UTC).
+        #[doc(alias = "bar")]
+        base_address_register_index: u8,
         /// The entry index the caller asked for.
+        /// Name: ratified 2026-12-16 (UTC).
         index: u16,
         /// How many bytes into the base address register the entry ends.
-        bar_offset_bytes: u64,
+        /// Name: ratified 2026-12-16 (UTC).
+        #[doc(alias = "bar_offset_bytes")]
+        base_address_register_offset_bytes: u64,
         /// The base address register's size in bytes.
+        /// Name: ratified 2026-12-16 (UTC).
         size_bytes: u64,
     },
 }
@@ -92,25 +114,25 @@ impl fmt::Display for MessageSignaledInterruptExtendedProgrammingError {
         match *self {
             MessageSignaledInterruptExtendedProgrammingError::EntryOutOfRange {
                 offset,
-                entries,
+                table_entry_count,
                 index,
             } => write!(
                 f,
-                "MSI-X capability at {offset:#x} has {entries} table entries, and entry {index} is past the last"
+                "MSI-X capability at {offset:#x} has {table_entry_count} table entries, and entry {index} is past the last"
             ),
-            MessageSignaledInterruptExtendedProgrammingError::TableBarIsNotMemory { offset, bar } => write!(
+            MessageSignaledInterruptExtendedProgrammingError::TableBaseAddressRegisterIsNotMemory { offset, base_address_register_index } => write!(
                 f,
-                "MSI-X capability at {offset:#x} puts its table in base address register {bar}, which is I/O space, and the table must be memory"
+                "MSI-X capability at {offset:#x} puts its table in base address register {base_address_register_index}, which is I/O space, and the table must be memory"
             ),
             MessageSignaledInterruptExtendedProgrammingError::EntryDoesNotFitBaseAddressRegister {
                 offset,
-                bar,
+                base_address_register_index,
                 index,
-                bar_offset_bytes,
+                base_address_register_offset_bytes,
                 size_bytes,
             } => write!(
                 f,
-                "entry {index} of the MSI-X capability at {offset:#x} ends {bar_offset_bytes:#x} bytes into base address register {bar}, past its {size_bytes:#x} bytes"
+                "entry {index} of the MSI-X capability at {offset:#x} ends {base_address_register_offset_bytes:#x} bytes into base address register {base_address_register_index}, past its {size_bytes:#x} bytes"
             ),
         }
     }
@@ -119,18 +141,18 @@ impl fmt::Display for MessageSignaledInterruptExtendedProgrammingError {
 impl core::error::Error for MessageSignaledInterruptExtendedProgrammingError {}
 
 impl MessageSignaledInterruptExtendedCapability {
-    /// Check `bar` and `index` in the documented refusal order, and answer `index`'s byte offset
+    /// Check `base_address_register` and `index` in the documented refusal order, and answer `index`'s byte offset
     /// from the first byte of the table.
     fn entry_base_offset(
         &self,
-        bar: &BaseAddressRegister,
+        base_address_register: &BaseAddressRegister,
         index: u16,
     ) -> Result<u32, MessageSignaledInterruptExtendedProgrammingError> {
-        if bar.space() != BaseAddressRegisterSpace::Memory {
+        if base_address_register.space() != BaseAddressRegisterSpace::Memory {
             return Err(
-                MessageSignaledInterruptExtendedProgrammingError::TableBarIsNotMemory {
+                MessageSignaledInterruptExtendedProgrammingError::TableBaseAddressRegisterIsNotMemory {
                     offset: self.capability_offset,
-                    bar: self.table_base_address_register_index,
+                    base_address_register_index: self.table_base_address_register_index,
                 },
             );
         }
@@ -138,21 +160,21 @@ impl MessageSignaledInterruptExtendedCapability {
             return Err(
                 MessageSignaledInterruptExtendedProgrammingError::EntryOutOfRange {
                     offset: self.capability_offset,
-                    entries: self.table_entry_count,
+                    table_entry_count: self.table_entry_count,
                     index,
                 },
             );
         }
-        let bar_offset_bytes = u64::from(self.table_offset)
+        let base_address_register_offset_bytes = u64::from(self.table_offset)
             + u64::from(index) * MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES
             + MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES;
-        if bar_offset_bytes > bar.size_bytes() {
+        if base_address_register_offset_bytes > base_address_register.size_bytes() {
             return Err(MessageSignaledInterruptExtendedProgrammingError::EntryDoesNotFitBaseAddressRegister {
                 offset: self.capability_offset,
-                bar: self.table_base_address_register_index,
+                base_address_register_index: self.table_base_address_register_index,
                 index,
-                bar_offset_bytes,
-                size_bytes: bar.size_bytes(),
+                base_address_register_offset_bytes,
+                size_bytes: base_address_register.size_bytes(),
             });
         }
         Ok(u32::from(index) * MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES as u32)
@@ -170,17 +192,18 @@ impl MessageSignaledInterruptExtendedCapability {
     /// entry is programmed. The entry stays masked on return;
     /// [`MessageSignaledInterruptExtendedCapability::set_entry_masked`] unmasks it when the caller chooses.
     ///
-    /// The `bar` is the [`BaseAddressRegister`] for the slot [`MessageSignaledInterruptExtendedCapability::table_base_address_register_index`] names, read with
+    /// The `base_address_register` is the [`BaseAddressRegister`] for the slot [`MessageSignaledInterruptExtendedCapability::table_base_address_register_index`] names, read with
     /// [`read_base_address_register`](crate::read_base_address_register). `BaseAddressRegister` carries no slot number, so a caller that passes another
     /// slot's register is not refused.
     ///
     /// # Errors
     ///
     /// All three checks run in this order before the first write, and a refused call writes
-    /// nothing: [`MessageSignaledInterruptExtendedProgrammingError::TableBarIsNotMemory`] when `bar` is I/O space,
+    /// nothing: [`MessageSignaledInterruptExtendedProgrammingError::TableBaseAddressRegisterIsNotMemory`] when `base_address_register` is I/O space,
     /// [`MessageSignaledInterruptExtendedProgrammingError::EntryOutOfRange`] when `index` is at or above the entry count, and
     /// [`MessageSignaledInterruptExtendedProgrammingError::EntryDoesNotFitBaseAddressRegister`] when the entry ends past
-    /// `bar.size_bytes()`.
+    /// `base_address_register.size_bytes()`.
+    /// Name: ratified 2026-12-16 (UTC).
     ///
     //
     /// # Examples
@@ -192,7 +215,7 @@ impl MessageSignaledInterruptExtendedCapability {
     /// };
     ///
     /// struct Function {
-    ///     bar1: core::cell::Cell<u32>,
+    ///     base_address_register_1: core::cell::Cell<u32>,
     ///     probing: core::cell::Cell<bool>,
     /// }
     ///
@@ -201,7 +224,7 @@ impl MessageSignaledInterruptExtendedCapability {
     ///         match register.offset() {
     ///             0x04 => 1 << 20,
     ///             0x14 if self.probing.get() => 0xffff_f000,
-    ///             0x14 => self.bar1.get(),
+    ///             0x14 => self.base_address_register_1.get(),
     ///             0x34 => 0x40,
     ///             0x40 => 0x0002_0011,
     ///             0x44 => 1,
@@ -212,7 +235,7 @@ impl MessageSignaledInterruptExtendedCapability {
     ///         if register.offset() == 0x14 {
     ///             self.probing.set(value == u32::MAX);
     ///             if !self.probing.get() {
-    ///                 self.bar1.set(value);
+    ///                 self.base_address_register_1.set(value);
     ///             }
     ///         }
     ///     }
@@ -222,23 +245,23 @@ impl MessageSignaledInterruptExtendedCapability {
     /// struct Table(Vec<(u32, u32)>);
     ///
     /// impl MessageSignaledInterruptExtendedTableAccess for Table {
-    ///     fn write32(&mut self, table_offset: u32, value: u32) {
+    ///     fn write(&mut self, table_offset: u32, value: u32) {
     ///         self.0.push((table_offset, value));
     ///     }
     /// }
     ///
     /// let function = BusDeviceFunction::new(0, 1, 0).unwrap();
     /// let window = Function {
-    ///     bar1: core::cell::Cell::new(0x4000_0000),
+    ///     base_address_register_1: core::cell::Cell::new(0x4000_0000),
     ///     probing: core::cell::Cell::new(false),
     /// };
     /// let msix = message_signaled_interrupt_extended_capability(function, &window).unwrap().unwrap();
-    /// let Ok(BaseAddressRegisterSlot::Sized(bar)) = read_base_address_register(function, &window, usize::from(msix.table_base_address_register_index()))
+    /// let Ok(BaseAddressRegisterSlot::Sized(base_address_register)) = read_base_address_register(function, &window, usize::from(msix.table_base_address_register_index()))
     /// else {
     ///     panic!("BAR 1 was not sized");
     /// };
     /// let mut table = Table(Vec::new());
-    /// msix.program_entry(&bar, &mut table, 0, 0xfee0_1000, 0x0040).unwrap();
+    /// msix.program_entry(&base_address_register, &mut table, 0, 0xfee0_1000, 0x0040).unwrap();
     /// assert_eq!(
     ///     table.0,
     ///     [(12, 1), (0, 0xfee0_1000), (4, 0), (8, 0x0040)]
@@ -246,20 +269,20 @@ impl MessageSignaledInterruptExtendedCapability {
     /// ```
     pub fn program_entry<T: MessageSignaledInterruptExtendedTableAccess + ?Sized>(
         &self,
-        bar: &BaseAddressRegister,
+        base_address_register: &BaseAddressRegister,
         table: &mut T,
         index: u16,
         message_physical_address: u64,
         message_data: u32,
     ) -> Result<(), MessageSignaledInterruptExtendedProgrammingError> {
-        let entry_offset = self.entry_base_offset(bar, index)?;
-        table.write32(
+        let entry_offset = self.entry_base_offset(base_address_register, index)?;
+        table.write(
             entry_offset + 12,
             MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED,
         );
-        table.write32(entry_offset, message_physical_address as u32);
-        table.write32(entry_offset + 4, (message_physical_address >> 32) as u32);
-        table.write32(entry_offset + 8, message_data);
+        table.write(entry_offset, message_physical_address as u32);
+        table.write(entry_offset + 4, (message_physical_address >> 32) as u32);
+        table.write(entry_offset + 8, message_data);
         Ok(())
     }
 
@@ -273,20 +296,21 @@ impl MessageSignaledInterruptExtendedCapability {
     ///
     /// The three checks run in the same order as [`MessageSignaledInterruptExtendedCapability::program_entry`], before the
     /// write, and a refused call writes nothing.
+    /// Name: ratified 2026-12-16 (UTC).
     pub fn set_entry_masked<T: MessageSignaledInterruptExtendedTableAccess + ?Sized>(
         &self,
-        bar: &BaseAddressRegister,
+        base_address_register: &BaseAddressRegister,
         table: &mut T,
         index: u16,
         masked: bool,
     ) -> Result<(), MessageSignaledInterruptExtendedProgrammingError> {
-        let entry_offset = self.entry_base_offset(bar, index)?;
+        let entry_offset = self.entry_base_offset(base_address_register, index)?;
         let value = if masked {
             MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED
         } else {
             0
         };
-        table.write32(entry_offset + 12, value);
+        table.write(entry_offset + 12, value);
         Ok(())
     }
 }

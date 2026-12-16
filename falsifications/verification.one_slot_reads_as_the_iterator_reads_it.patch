@@ -9,22 +9,24 @@ Expected to fail: the harness's `assert!(all == Some(answer))`, on a header whos
 64-bit BAR and whose slot 1, the upper half, reads with bit 2 set and bit 0 clear: the iterator
 probes slot 2 as a BAR, and the one-slot read answers it as an upper half.
 
-Region: 1 src/lib.rs read_base_address_register sha256:f10f4ac4616a3155059c3a328360628ba04bc5bb5c5e61998f9618c976493a96
+Region: 1 src/lib.rs read_base_address_register sha256:7eabd6576559e4ae223cfa5f1c071af2b45bf9bdb812152fc3e51643852f3247
 
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1405,10 +1405,9 @@
+@@ -1405,11 +1405,10 @@
      // read from slot 0. At most five reads, and no writes.
      let mut upper_half = false;
      for before in 0..slot {
 -        upper_half = !upper_half
--            && states_64_bit_memory(
--                access.read_u32(bus_device_function, bar_register(before as u8)),
--            );
-+        upper_half = states_64_bit_memory(
-+            access.read_u32(bus_device_function, bar_register(before as u8)),
-+        );
+-            && states_64_bit_memory(access.read_u32(
+-                bus_device_function,
+-                base_address_register_register(before as u8),
+-            ));
++        upper_half = states_64_bit_memory(access.read_u32(
++            bus_device_function,
++            base_address_register_register(before as u8),
++        ));
      }
      if upper_half {
          return Ok(BaseAddressRegisterSlot::UpperHalf);

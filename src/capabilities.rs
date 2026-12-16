@@ -81,7 +81,7 @@ pub(crate) fn leads_to_one_device<A: ConfigurationAccess + ?Sized>(
 
 /// A function has six base address registers, so an index read from a capability names one of
 /// 0 to 5.
-const BAR_SLOTS: u8 = 6;
+const BASE_ADDRESS_REGISTER_SLOTS: u8 = 6;
 
 /// A function's **MSI-X capability**, decoded (PCI Local Bus Specification 3.0, section 6.8.2).
 /// Where its vector table lives, as a (BAR index, byte offset into that BAR) pair, how many
@@ -546,13 +546,13 @@ pub fn message_signaled_interrupt_extended_capability<A: ConfigurationAccess + ?
             let table = access.read_u32(bus_device_function, Register::new(at + 4));
             let pending = access.read_u32(bus_device_function, Register::new(at + 8));
             let (table_index, pending_index) = ((table & 0x7) as u8, (pending & 0x7) as u8);
-            if table_index >= BAR_SLOTS {
+            if table_index >= BASE_ADDRESS_REGISTER_SLOTS {
                 return Err(MessageSignaledInterruptExtendedCapabilityError::TableBaseAddressRegisterOutOfRange {
                     offset: at,
                     index: table_index,
                 });
             }
-            if pending_index >= BAR_SLOTS {
+            if pending_index >= BASE_ADDRESS_REGISTER_SLOTS {
                 return Err(MessageSignaledInterruptExtendedCapabilityError::PendingBitArrayBaseAddressRegisterOutOfRange {
                     offset: at,
                     index: pending_index,
