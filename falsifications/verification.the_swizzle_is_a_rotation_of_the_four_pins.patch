@@ -10,7 +10,7 @@ at device 3, where pin A swizzles to A in place of D.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -446,7 +446,7 @@
+@@ -506,7 +506,7 @@
      #[doc(alias = "irq")]
      #[must_use]
      pub const fn swizzle(self, function: BusDeviceFunction) -> InterruptPin {

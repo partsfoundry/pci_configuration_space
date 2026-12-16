@@ -15,10 +15,10 @@ use super::*;
 struct AnyDevice;
 
 impl ConfigurationAccess for AnyDevice {
-    fn read32(&mut self, _: BusDeviceFunction, _: Register<u32>) -> u32 {
+    fn read_u32(&mut self, _: BusDeviceFunction, _: Register<u32>) -> u32 {
         kani::any()
     }
-    fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+    fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 }
 
 /// Any function the type admits.
@@ -28,21 +28,25 @@ fn any_function() -> BusDeviceFunction {
     made.unwrap()
 }
 
-/// Falsification: replayable `falsifications/verification.ecam_offset_stays_inside_the_window.patch`
+/// Falsification: replayable `falsifications/verification.enhanced_configuration_access_mechanism_offset_stays_inside_the_window.patch`
 /// **ECAM addressing stays inside the window, and every value the constructor accepts names
 /// its own page.** Any bus, device and function the constructor accepts has its config page
-/// below the 256-bus window size (`0x1000_0000`), so `ecam_base + ecam_offset() + off` for
+/// below the 256-bus window size (`0x1000_0000`), so `ecam_base + enhanced_configuration_access_mechanism_offset() + off` for
 /// off < 4096 cannot escape a correctly-sized mapping; and two different functions never share
 /// a page. This is the arithmetic the kernel's volatile accessors trust.
 #[kani::proof]
-fn ecam_offset_stays_inside_the_window() {
+fn enhanced_configuration_access_mechanism_offset_stays_inside_the_window() {
     let (bus, device, function) = (kani::any(), kani::any(), kani::any());
     match BusDeviceFunction::new(bus, device, function) {
         Ok(made) => {
             assert!(device < 32 && function < 8);
-            assert!(made.ecam_offset() + 0xfff < 0x1000_0000);
+            assert!(made.enhanced_configuration_access_mechanism_offset() + 0xfff < 0x1000_0000);
             let other = any_function();
-            assert!((made.ecam_offset() == other.ecam_offset()) == (made == other));
+            assert!(
+                (made.enhanced_configuration_access_mechanism_offset()
+                    == other.enhanced_configuration_access_mechanism_offset())
+                    == (made == other)
+            );
             assert!((made.requester_id() == other.requester_id()) == (made == other));
         }
         Err(_) => assert!(device >= 32 || function >= 8),
@@ -80,11 +84,11 @@ impl ConfigurationAccess for WindowToOneSegment {
     fn segment_group(&self) -> SegmentGroup {
         self.serves
     }
-    fn read32(&mut self, _: BusDeviceFunction, _: Register<u32>) -> u32 {
+    fn read_u32(&mut self, _: BusDeviceFunction, _: Register<u32>) -> u32 {
         self.reads += 1;
         kani::any()
     }
-    fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+    fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 }
 
 /// Falsification: replayable `falsifications/verification.a_walk_of_another_segment_group_is_refused.patch`
@@ -129,10 +133,10 @@ fn the_interrupt_pin_register_is_read_as_a_pin_or_refused() {
 struct Reads(u32);
 
 impl ConfigurationAccess for Reads {
-    fn read32(&mut self, _: BusDeviceFunction, _: Register<u32>) -> u32 {
+    fn read_u32(&mut self, _: BusDeviceFunction, _: Register<u32>) -> u32 {
         self.0
     }
-    fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+    fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 }
 
 /// Falsification: replayable `falsifications/verification.the_swizzle_is_a_rotation_of_the_four_pins.patch`
@@ -156,8 +160,10 @@ fn the_swizzle_is_a_rotation_of_the_four_pins() {
     assert!(InterruptPin::A.swizzle(function) as u8 == function.device() % 4 + 1);
 }
 
-/// Falsification: replayable `falsifications/verification.read_bars_is_total_for_any_device.patch`
-/// **`read_bars` is total for any device responses, yields at most six slots, and every BAR
+/// The proof harness read_base_address_registers_is_total_for_any_device (`read_base_address_registers_is_total_for_any_device`, PCI Local Bus Specification 3.0, section 6.2.5.1).
+///
+/// Falsification: replayable `falsifications/verification.read_base_address_registers_is_total_for_any_device.patch`
+/// **`read_base_address_registers` is total for any device responses, yields at most six slots, and every BAR
 /// it returns can be used.**
 /// The access returns arbitrary values on every call, standing in for a device that answers
 /// the size probe with garbage; the decode must never panic, and each BAR it keeps has a
@@ -165,17 +171,18 @@ fn the_swizzle_is_a_rotation_of_the_four_pins() {
 /// and bounds arithmetic rely on.
 #[kani::proof]
 #[kani::unwind(8)]
-fn read_bars_is_total_for_any_device() {
+#[doc(alias = "read_bars_is_total_for_any_device")]
+fn read_base_address_registers_is_total_for_any_device() {
     let mut slots = 0;
-    for answer in read_bars(any_function(), &mut AnyDevice).unwrap() {
+    for answer in read_base_address_registers(any_function(), &mut AnyDevice).unwrap() {
         slots += 1;
         assert!(slots <= 6);
-        let Ok(BarSlot::Bar(bar)) = answer else {
+        let Ok(BaseAddressRegisterSlot::Sized(bar)) = answer else {
             continue;
         };
         let least = match bar.space {
-            BarSpace::Memory => 16,
-            BarSpace::InputOutput => 4,
+            BaseAddressRegisterSpace::Memory => 16,
+            BaseAddressRegisterSpace::Io => 4,
         };
         assert!(bar.size_bytes.is_power_of_two() && bar.size_bytes >= least);
         assert!(
@@ -197,7 +204,7 @@ struct AnyHeader {
 }
 
 impl ConfigurationAccess for AnyHeader {
-    fn read32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+    fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
         let offset = register.offset();
         let i = (offset / 4) as usize;
         if i >= 16 {
@@ -208,7 +215,7 @@ impl ConfigurationAccess for AnyHeader {
             self.values[i]
         }
     }
-    fn write32(&mut self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
+    fn write_u32(&mut self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
         let offset = register.offset();
         let i = (offset / 4) as usize;
         if i < 16 {
@@ -218,7 +225,7 @@ impl ConfigurationAccess for AnyHeader {
 }
 
 /// Falsification: replayable `falsifications/verification.one_slot_reads_as_the_iterator_reads_it.patch`
-/// **[`read_bar`] answers each slot as [`read_bars`] answers it**, for any header. The
+/// **[`read_base_address_register`] answers each slot as [`read_base_address_registers`] answers it**, for any header. The
 /// iterator learns that a slot is an upper half from the slot it just probed; the one-slot
 /// read learns it from the registers before the slot, and a register that is itself an upper
 /// half can hold any bits, a 64-bit type included. A slot the header lacks is refused by the
@@ -234,24 +241,29 @@ fn one_slot_reads_as_the_iterator_reads_it() {
     let function = any_function();
     let slot: usize = kani::any();
     kani::assume(slot <= 6);
-    let one = read_bar(function, &mut header.clone(), slot);
-    let all = read_bars(function, &mut header.clone()).unwrap().nth(slot);
+    let one = read_base_address_register(function, &mut header.clone(), slot);
+    let all = read_base_address_registers(function, &mut header.clone())
+        .unwrap()
+        .nth(slot);
     match one {
-        Err(BarError::SlotOutOfRange { slot: refused }) => {
+        Err(BaseAddressRegisterError::SlotOutOfRange { slot: refused }) => {
             assert!(refused == slot && all.is_none());
         }
         answer => assert!(all == Some(answer)),
     }
 }
 
-/// Falsification: replayable `falsifications/verification.a_bar_size_is_where_the_writable_bits_begin.patch`
+/// The proof harness a_base_address_register_size_is_where_the_writable_bits_begin (`a_base_address_register_size_is_where_the_writable_bits_begin`, PCI Local Bus Specification 3.0, section 6.2.5.1).
+///
+/// Falsification: replayable `falsifications/verification.a_base_address_register_size_is_where_the_writable_bits_begin.patch`
 /// **A BAR size is the boundary between the bits a device ignores and the bits it decodes.**
 /// For any mask of any width: when a size comes back, every address bit at or above it is
 /// writable and every one below it is not, so the size is exactly the region the mask
 /// describes. And every mask that does describe a region, the width's address bits from some
 /// power of two up, gets that size back rather than a refusal.
 #[kani::proof]
-fn a_bar_size_is_where_the_writable_bits_begin() {
+#[doc(alias = "a_bar_size_is_where_the_writable_bits_begin")]
+fn a_base_address_register_size_is_where_the_writable_bits_begin() {
     let decode_bits = match kani::any::<u8>() % 4 {
         0 => BAR_DECODE_BITS_64,
         1 => BAR_DECODE_BITS_32,
@@ -318,7 +330,7 @@ fn one_extended_capability_step_keeps_the_walk_inside_its_space() {
     }
 }
 
-/// Falsification: replayable `falsifications/verification.the_msix_walk_terminates_and_bounds_its_table_size.patch`
+/// Falsification: replayable `falsifications/verification.the_message_signaled_interrupt_extended_walk_terminates_and_bounds_its_table_size.patch`
 /// **The MSI-X capability walk terminates and its decoded capability is in range**, on any
 /// device response at all. The size field is eleven bits plus one, so the result is
 /// `1..=2048` and the `+ 1` cannot overflow a `u16`. A device that answers every config read with garbage must still leave the
@@ -326,14 +338,18 @@ fn one_extended_capability_step_keeps_the_walk_inside_its_space() {
 /// hardware nobody has vetted.
 #[kani::proof]
 #[kani::unwind(66)]
-fn the_msix_walk_terminates_and_bounds_its_table_size() {
-    if let Ok(Some(capability)) = msix_capability(any_function(), &mut AnyDevice) {
-        assert!(capability.table_entries >= 1 && capability.table_entries <= 2048);
+fn the_message_signaled_interrupt_extended_walk_terminates_and_bounds_its_table_size() {
+    if let Ok(Some(capability)) =
+        message_signaled_interrupt_extended_capability(any_function(), &mut AnyDevice)
+    {
+        assert!(capability.table_entry_count >= 1 && capability.table_entry_count <= 2048);
         assert!(capability.table_offset % 8 == 0);
     }
 }
 
-/// Falsification: replayable `falsifications/verification.a_decoded_msix_capability_names_one_of_the_six_bars.patch`
+/// The proof harness a_decoded_message_signaled_interrupt_extended_capability_names_one_of_the_six_base_address_registers (`a_decoded_message_signaled_interrupt_extended_capability_names_one_of_the_six_base_address_registers`, PCI Local Bus Specification 3.0, section 6.8.2.1).
+///
+/// Falsification: replayable `falsifications/verification.a_decoded_message_signaled_interrupt_extended_capability_names_one_of_the_six_base_address_registers.patch`
 /// **An MSI-X capability the walk returns names two of the six base address registers.** The
 /// BAR index fields are three bits wide, so a function can state 6 or 7; a caller indexes its
 /// six BAR slots with what comes back, and an index past them panics or maps the wrong register.
@@ -341,19 +357,21 @@ fn the_msix_walk_terminates_and_bounds_its_table_size() {
 /// that was out of range.
 #[kani::proof]
 #[kani::unwind(66)]
-fn a_decoded_msix_capability_names_one_of_the_six_bars() {
-    match msix_capability(any_function(), &mut AnyDevice) {
+#[doc(alias = "a_decoded_msix_capability_names_one_of_the_six_bars")]
+fn a_decoded_message_signaled_interrupt_extended_capability_names_one_of_the_six_base_address_registers()
+ {
+    match message_signaled_interrupt_extended_capability(any_function(), &mut AnyDevice) {
         Ok(Some(capability)) => {
-            assert!(capability.table_bar < 6 && capability.pending_bit_array_bar < 6);
+            assert!(capability.table_base_address_register_index < 6 && capability.pending_bit_array_base_address_register_index < 6);
         }
         Ok(None) => {}
-        Err(MsixCapabilityError::TableBarOutOfRange { bar, .. }) => assert!(bar >= 6),
-        Err(MsixCapabilityError::PendingBitArrayBarOutOfRange { bar, .. }) => {
-            assert!(bar >= 6);
+        Err(MessageSignaledInterruptExtendedCapabilityError::TableBaseAddressRegisterOutOfRange { index, .. }) => assert!(index >= 6),
+        Err(MessageSignaledInterruptExtendedCapabilityError::PendingBitArrayBaseAddressRegisterOutOfRange { index, .. }) => {
+            assert!(index >= 6);
         }
         // The harness's address and its access are both segment group 0, so no other refusal
         // reaches here. If one ever does, the proof stops rather than passing on a vacuous arm.
-        Err(MsixCapabilityError::NotServed { .. }) => {
+        Err(MessageSignaledInterruptExtendedCapabilityError::NotServed { .. }) => {
             unreachable!("the harness's address and access are both segment group 0")
         }
     }
@@ -365,11 +383,11 @@ struct CountingDevice {
 }
 
 impl ConfigurationAccess for CountingDevice {
-    fn read32(&mut self, _: BusDeviceFunction, _: Register<u32>) -> u32 {
+    fn read_u32(&mut self, _: BusDeviceFunction, _: Register<u32>) -> u32 {
         self.reads += 1;
         kani::any()
     }
-    fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+    fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 }
 
 /// Falsification: replayable `falsifications/verification.the_message_signaled_interrupt_walk_terminates_on_any_device.patch`
@@ -381,7 +399,7 @@ impl ConfigurationAccess for CountingDevice {
 #[kani::unwind(66)]
 fn the_message_signaled_interrupt_walk_terminates_on_any_device() {
     let mut device = CountingDevice { reads: 0 };
-    let found = msi_capability(any_function(), &mut device).unwrap();
+    let found = message_signaled_interrupt_capability(any_function(), &mut device).unwrap();
     assert!(device.reads <= 66);
     if let Some(capability) = found {
         assert!(capability.capability_offset != 0 && capability.capability_offset % 4 == 0);
@@ -443,20 +461,20 @@ fn a_fresh_bus_queue_holds_the_root_and_nothing_else() {
 
 /// A function whose configuration space is the one dword at `at`. Every access must land on it,
 /// so a derived narrow access that reaches for any other dword fails the proof.
-struct OneDword {
+struct OneDoubleWord {
     at: u32,
     value: u32,
 }
 
-impl ConfigurationAccess for OneDword {
-    fn read32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+impl ConfigurationAccess for OneDoubleWord {
+    fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
         assert!(
             register.offset() == self.at,
             "a narrow access read another dword"
         );
         self.value
     }
-    fn write32(&mut self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
+    fn write_u32(&mut self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
         assert!(
             register.offset() == self.at,
             "a narrow access wrote another dword"
@@ -465,18 +483,18 @@ impl ConfigurationAccess for OneDword {
     }
 }
 
-/// Falsification: replayable `falsifications/verification.a_narrow_read_is_its_bytes_of_the_dword.patch`
+/// Falsification: replayable `falsifications/verification.a_narrow_read_is_its_bytes_of_the_double_word.patch`
 /// **A byte or word read derived from dword access is the register's own bytes of the dword
 /// that holds it**, for every aligned offset in the 4 KiB and every value the dword holds. The
 /// read touches that dword alone, and the bytes come out in the little-endian order the PCI
 /// specifications number them in, so byte 0x3d is bits 15:8 of the dword at 0x3c.
 #[kani::proof]
-fn a_narrow_read_is_its_bytes_of_the_dword() {
+fn a_narrow_read_is_its_bytes_of_the_double_word() {
     let offset: u32 = kani::any();
     kani::assume(offset < 4096);
     let value: u32 = kani::any();
     let shift = (offset % 4) * 8;
-    let mut device = OneDword {
+    let mut device = OneDoubleWord {
         at: offset & !3,
         value,
     };
@@ -505,14 +523,14 @@ fn a_narrow_write_changes_its_own_bytes_alone() {
     let function = any_function();
     let at = offset & !3;
 
-    let mut device = OneDword { at, value: before };
+    let mut device = OneDoubleWord { at, value: before };
     let byte = Register::<u8>::try_new(offset).unwrap();
     write(function, &mut device, byte, value as u8);
     let mask = 0xffu32 << shift;
     assert!(device.value & !mask == before & !mask);
     assert!((device.value >> shift) as u8 == value as u8);
 
-    let mut device = OneDword { at, value: before };
+    let mut device = OneDoubleWord { at, value: before };
     if offset.is_multiple_of(2) {
         let word = Register::<u16>::try_new(offset).unwrap();
         write(function, &mut device, word, value);

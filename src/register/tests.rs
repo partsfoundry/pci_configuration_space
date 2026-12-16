@@ -5,13 +5,13 @@ use crate::*;
 
 /// One function's 4 KiB as dwords, with dword access alone, so every narrow access goes through
 /// the trait's derived methods.
-struct DwordSpace([u32; 1024]);
+struct DoubleWordSpace([u32; 1024]);
 
-impl ConfigurationAccess for DwordSpace {
-    fn read32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+impl ConfigurationAccess for DoubleWordSpace {
+    fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
         self.0[register.offset() as usize / 4]
     }
-    fn write32(&mut self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
+    fn write_u32(&mut self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
         self.0[register.offset() as usize / 4] = value;
     }
 }
@@ -23,29 +23,29 @@ struct NativeSpace {
 }
 
 impl ConfigurationAccess for NativeSpace {
-    fn read32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+    fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
         let at = register.offset() as usize;
         u32::from_le_bytes(self.bytes[at..at + 4].try_into().unwrap())
     }
-    fn write32(&mut self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
+    fn write_u32(&mut self, _: BusDeviceFunction, register: Register<u32>, value: u32) {
         let at = register.offset() as usize;
         self.bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
     }
-    fn read16(&mut self, _: BusDeviceFunction, register: Register<u16>) -> u16 {
+    fn read_u16(&mut self, _: BusDeviceFunction, register: Register<u16>) -> u16 {
         self.narrow_calls += 1;
         let at = register.offset() as usize;
         u16::from_le_bytes([self.bytes[at], self.bytes[at + 1]])
     }
-    fn write16(&mut self, _: BusDeviceFunction, register: Register<u16>, value: u16) {
+    fn write_u16(&mut self, _: BusDeviceFunction, register: Register<u16>, value: u16) {
         self.narrow_calls += 1;
         let at = register.offset() as usize;
         self.bytes[at..at + 2].copy_from_slice(&value.to_le_bytes());
     }
-    fn read8(&mut self, _: BusDeviceFunction, register: Register<u8>) -> u8 {
+    fn read_u8(&mut self, _: BusDeviceFunction, register: Register<u8>) -> u8 {
         self.narrow_calls += 1;
         self.bytes[register.offset() as usize]
     }
-    fn write8(&mut self, _: BusDeviceFunction, register: Register<u8>, value: u8) {
+    fn write_u8(&mut self, _: BusDeviceFunction, register: Register<u8>, value: u8) {
         self.narrow_calls += 1;
         self.bytes[register.offset() as usize] = value;
     }
@@ -110,7 +110,10 @@ fn a_register_and_its_refusals_print_what_they_are() {
         "Register<u8>(0x3d)"
     );
     assert_eq!(format!("{:?}", COMMAND_REGISTER), "Register<u16>(0x04)");
-    assert_eq!(format!("{:?}", BAR0_REGISTER), "Register<u32>(0x10)");
+    assert_eq!(
+        format!("{:?}", BASE_ADDRESS_REGISTER_0),
+        "Register<u32>(0x10)"
+    );
     assert_eq!(
         RegisterError::Misaligned {
             offset: 0x3d,
@@ -126,8 +129,8 @@ fn a_register_and_its_refusals_print_what_they_are() {
 }
 
 #[test]
-fn narrow_reads_take_their_bytes_from_the_dword() {
-    let mut space = DwordSpace([0; 1024]);
+fn narrow_reads_take_their_bytes_from_the_double_word() {
+    let mut space = DoubleWordSpace([0; 1024]);
     space.0[0x3c / 4] = 0x4433_2211;
     let function = BusDeviceFunction::new(0, 1, 0).unwrap();
     for (offset, byte) in [(0x3c, 0x11), (0x3d, 0x22), (0x3e, 0x33), (0x3f, 0x44)] {
@@ -152,7 +155,7 @@ fn narrow_reads_take_their_bytes_from_the_dword() {
 
 #[test]
 fn narrow_writes_change_their_own_bytes_alone() {
-    let mut space = DwordSpace([0x4433_2211; 1024]);
+    let mut space = DoubleWordSpace([0x4433_2211; 1024]);
     let function = BusDeviceFunction::new(0, 1, 0).unwrap();
     write(function, &mut space, Register::<u8>::new(0x3e), 0xaa);
     assert_eq!(space.0[0x3c / 4], 0x44aa_2211);
@@ -201,7 +204,7 @@ fn a_host_with_native_narrow_access_is_called_for_narrow_registers() {
 fn write_command_never_writes_a_one_into_the_status_half() {
     // Status bits 15:11 are write-one-to-clear and read set. The derived word write of the
     // command would write them back as ones; write_command writes zeros there.
-    let mut space = DwordSpace([0; 1024]);
+    let mut space = DoubleWordSpace([0; 1024]);
     space.0[1] = 0xf810_0000;
     let function = BusDeviceFunction::new(0, 1, 0).unwrap();
     write_command(function, &mut space, COMMAND_MEMORY_SPACE_ENABLE);
@@ -224,7 +227,7 @@ fn a_capability_register_is_its_offset_plus_the_relative_one_checked() {
     let entry = CapabilityEntry {
         offset: 0x40,
         id: 0x01,
-        first_dword: 0x0000_0001,
+        header: 0x0000_0001,
     };
     assert_eq!(entry.register::<u16>(2).map(Register::offset), Ok(0x42));
     assert_eq!(entry.register::<u8>(3).map(Register::offset), Ok(0x43));
@@ -248,19 +251,19 @@ fn a_capability_register_is_its_offset_plus_the_relative_one_checked() {
 
 #[test]
 fn the_message_signaled_interrupt_registers_are_typed_by_their_width() {
-    let msi = MsiCapability {
+    let msi = MessageSignaledInterruptCapability {
         capability_offset: 0x50,
         is_64_bit: true,
     };
     assert_eq!(msi.message_control_register(), Register::<u16>::new(0x52));
     assert_eq!(msi.message_address_low(), Register::<u32>::new(0x54));
     assert_eq!(msi.message_data_register(), Register::<u16>::new(0x5c));
-    let msix = MsixCapability {
+    let msix = MessageSignaledInterruptExtendedCapability {
         capability_offset: 0x70,
-        table_entries: 1,
-        table_bar: 0,
+        table_entry_count: 1,
+        table_base_address_register_index: 0,
         table_offset: 0,
-        pending_bit_array_bar: 0,
+        pending_bit_array_base_address_register_index: 0,
         pending_bit_array_offset: 0,
     };
     assert_eq!(msix.message_control_register(), Register::<u16>::new(0x72));

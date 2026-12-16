@@ -20,55 +20,64 @@ const EXTENDED_LIST_START: u32 = 0x100;
 const EXTENDED_CAPABILITY_HOPS: usize = 480;
 
 /// **One entry of a function's extended capability list** (PCI Express Base Specification, section
-/// 7.6): where it sits, which capability it is, its version and its first dword.
+/// 7.6): where it sits, which capability it is, its version and its header.
 /// [`extended_capability_entries`] yields one for every entry, whatever its identifier, so a
 /// caller can find the advanced error reporting and single-root input and output virtualization
 /// capabilities this crate does not decode.
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct ExtendedCapabilityEntry {
     offset: u32,
-    first_dword: u32,
+    header: u32,
 }
 
 impl ExtendedCapabilityEntry {
     /// The entry's byte offset in configuration space: at least `0x100`, a multiple of four.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn offset(self) -> u32 {
         self.offset
     }
 
     /// The extended capability identifier, the low 16 bits of the entry's first dword.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn id(self) -> u16 {
-        self.first_dword as u16
+        self.header as u16
     }
 
     /// The capability's version, bits 16 to 19 of the entry's first dword.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn version(self) -> u8 {
-        ((self.first_dword >> 16) & 0xf) as u8
+        ((self.header >> 16) & 0xf) as u8
     }
 
-    /// The entry's first dword: the identifier, the version and the next pointer. The caller reads
-    /// the rest of the entry through the access.
+    /// The extended capability header (PCI Express Base Specification, section 7.6): the double
+    /// word holding the capability identifier in bits 15:0, the version in 19:16 and the next
+    /// pointer in 31:20. The caller reads the rest of the entry through the access.
+    /// Name: ratified 2026-12-16 (UTC).
+    #[doc(alias = "first dword")]
+    #[doc(alias = "dword")]
     #[must_use]
-    pub const fn first_dword(self) -> u32 {
-        self.first_dword
+    pub const fn header(self) -> u32 {
+        self.header
     }
 
-    /// **The register `relative` bytes into this capability**, of width `T`, to pass to
+    /// **The register `relative_offset` bytes into this capability**, of width `T`, to pass to
     /// [`read`](crate::read) or [`write`](fn@crate::write).
     ///
     /// # Errors
     ///
-    /// [`RegisterError::Misaligned`] when the capability's offset plus `relative` is not a
+    /// [`RegisterError::Misaligned`] when the capability's offset plus `relative_offset` is not a
     /// multiple of the width, and [`RegisterError::OutOfRange`] when it is past 4 KiB.
+    /// Name: ratified 2026-12-16 (UTC).
     pub const fn register<T: RegisterWidth>(
         self,
-        relative: u32,
+        relative_offset: u32,
     ) -> Result<Register<T>, RegisterError> {
-        match self.offset.checked_add(relative) {
+        match self.offset.checked_add(relative_offset) {
             Some(offset) => Register::try_new(offset),
             None => Err(RegisterError::OutOfRange { offset: u32::MAX }),
         }
@@ -82,7 +91,6 @@ impl ExtendedCapabilityEntry {
 /// OpenBSD's `pci_get_ext_capability` requires, so any other function yields nothing. The walk ends
 /// at a first dword of zero or all ones (an empty list), at a next pointer below `0x100` (back into
 /// the conventional space), at a next pointer of zero, and after 480 entries.
-///
 /// # Errors
 ///
 /// [`SegmentGroupError::NotServed`] when the address is in a segment group the access does not
@@ -96,7 +104,7 @@ impl ExtendedCapabilityEntry {
 /// // A PCI Express function: 0x10 in the list at 0x40, and 0x0001 then 0x000b in the extended one.
 /// struct Function;
 /// impl ConfigurationAccess for Function {
-///     fn read32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+///     fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
 ///         match register.offset() {
 ///             0x04 => 1 << (16 + 4), // status: a capability list exists
 ///             0x34 => 0x40,
@@ -106,7 +114,7 @@ impl ExtendedCapabilityEntry {
 ///             _ => 0,
 ///         }
 ///     }
-///     fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+///     fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 /// }
 /// let mut access = Function; let function = BusDeviceFunction::new(0, 2, 0).unwrap();
 /// let ids: Vec<u16> = extended_capability_entries(function, &mut access)
@@ -115,12 +123,13 @@ impl ExtendedCapabilityEntry {
 ///     .collect();
 /// assert_eq!(ids, [0x0001, 0x000b]);
 /// ```
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use = "the iterator reads nothing until it is iterated"]
 pub fn extended_capability_entries<A: ConfigurationAccess + ?Sized>(
     bus_device_function: BusDeviceFunction,
     access: &mut A,
 ) -> Result<ExtendedCapabilityEntries<'_, A>, SegmentGroupError> {
-    crate::ensure_served(bus_device_function.segment(), access)?;
+    crate::ensure_served(bus_device_function.segment_group(), access)?;
     Ok(ExtendedCapabilityEntries {
         access,
         bus_device_function,
@@ -157,6 +166,7 @@ impl<A: ConfigurationAccess + ?Sized> ExtendedCapabilityEntries<'_, A> {
 
 /// **The iterator [`extended_capability_entries`] returns**. It holds the access for as long as it
 /// lives.
+/// Name: ratified 2026-12-16 (UTC).
 pub struct ExtendedCapabilityEntries<'a, A: ConfigurationAccess + ?Sized> {
     access: &'a mut A,
     bus_device_function: BusDeviceFunction,
@@ -193,7 +203,7 @@ impl<A: ConfigurationAccess + ?Sized> Iterator for ExtendedCapabilityEntries<'_,
         self.hops += 1;
         let head = self
             .access
-            .read32(self.bus_device_function, Register::new(at));
+            .read_u32(self.bus_device_function, Register::new(at));
         if head == 0 || head == u32::MAX {
             self.at = Some(0);
             return None;
@@ -202,7 +212,7 @@ impl<A: ConfigurationAccess + ?Sized> Iterator for ExtendedCapabilityEntries<'_,
         self.at = Some(if next < EXTENDED_LIST_START { 0 } else { next });
         Some(ExtendedCapabilityEntry {
             offset: at,
-            first_dword: head,
+            header: head,
         })
     }
 

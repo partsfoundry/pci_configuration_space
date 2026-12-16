@@ -5,7 +5,9 @@ use core::fmt;
 
 // Named by the documentation's links alone.
 #[cfg(doc)]
-use crate::{msi_capability, msix_capability, write};
+use crate::{
+    message_signaled_interrupt_capability, message_signaled_interrupt_extended_capability, write,
+};
 
 use crate::{
     BusDeviceFunction, CAPABILITIES_POINTER_REGISTER, CAPABILITY_HOPS, ConfigurationAccess,
@@ -17,41 +19,47 @@ use crate::{
 /// it sits, which capability it is and its first dword. [`capability_entries`] yields one for every
 /// entry, whatever its identifier, so a caller can find the capabilities this crate does not decode
 /// (PCI Express, power management, another vendor's). The decoded capabilities are
-/// [`msi_capability`] and [`msix_capability`].
+/// [`message_signaled_interrupt_capability`] and [`message_signaled_interrupt_extended_capability`].
+/// Name: ratified 2026-12-16 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct CapabilityEntry {
     pub(crate) offset: u32,
     pub(crate) id: u8,
-    pub(crate) first_dword: u32,
+    pub(crate) header: u32,
 }
 
 impl CapabilityEntry {
     /// The entry's byte offset in configuration space: nonzero and a multiple of four.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn offset(self) -> u32 {
         self.offset
     }
 
     /// The capability identifier, the entry's first byte.
+    /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn id(self) -> u8 {
         self.id
     }
 
-    /// The entry's first dword: the identifier, the next pointer and the two bytes the capability
-    /// defines for itself. The caller reads the rest of the entry through the access.
+    /// The entry's header: the double word holding the capability identifier, the next pointer
+    /// and the two bytes the capability defines for itself. The caller reads the rest of the entry
+    /// through the access.
+    /// Name: ratified 2026-12-16 (UTC).
+    #[doc(alias = "first dword")]
+    #[doc(alias = "dword")]
     #[must_use]
-    pub const fn first_dword(self) -> u32 {
-        self.first_dword
+    pub const fn header(self) -> u32 {
+        self.header
     }
 
-    /// **The register `relative` bytes into this capability**, of width `T`, to pass to [`read`]
+    /// **The register `relative_offset` bytes into this capability**, of width `T`, to pass to [`read`]
     /// or [`write`](fn@write): a capability's own layout gives offsets from its start.
-    ///
     /// # Errors
     ///
-    /// [`RegisterError::Misaligned`] when the capability's offset plus `relative` is not a
+    /// [`RegisterError::Misaligned`] when the capability's offset plus `relative_offset` is not a
     /// multiple of the width, and [`RegisterError::OutOfRange`] when it is past 4 KiB.
     ///
     /// # Examples
@@ -63,7 +71,7 @@ impl CapabilityEntry {
     /// // word at 0x44 reads 0x0003.
     /// struct Function;
     /// impl ConfigurationAccess for Function {
-    ///     fn read32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+    ///     fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
     ///         match register.offset() {
     ///             0x04 => 1 << (16 + 4), // status: a capability list exists
     ///             0x34 => 0x40,
@@ -72,7 +80,7 @@ impl CapabilityEntry {
     ///             _ => 0,
     ///         }
     ///     }
-    ///     fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+    ///     fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
     /// }
     ///
     /// let function = BusDeviceFunction::new(0, 2, 0).unwrap();
@@ -86,11 +94,12 @@ impl CapabilityEntry {
     /// // A word one byte in is not aligned, and is refused.
     /// assert!(power.register::<u16>(1).is_err());
     /// ```
+    /// Name: ratified 2026-12-16 (UTC).
     pub const fn register<T: RegisterWidth>(
         self,
-        relative: u32,
+        relative_offset: u32,
     ) -> Result<Register<T>, RegisterError> {
-        match self.offset.checked_add(relative) {
+        match self.offset.checked_add(relative_offset) {
             Some(offset) => Register::try_new(offset),
             None => Err(RegisterError::OutOfRange { offset: u32::MAX }),
         }
@@ -114,7 +123,7 @@ impl CapabilityEntry {
 /// // A function with two capabilities: identifier 0x01 at 0x40, identifier 0x10 at 0x50.
 /// struct Function;
 /// impl ConfigurationAccess for Function {
-///     fn read32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
+///     fn read_u32(&mut self, _: BusDeviceFunction, register: Register<u32>) -> u32 {
 ///         match register.offset() {
 ///             0x04 => 1 << (16 + 4), // status: a capability list exists
 ///             0x34 => 0x40,
@@ -123,7 +132,7 @@ impl CapabilityEntry {
 ///             _ => 0,
 ///         }
 ///     }
-///     fn write32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
+///     fn write_u32(&mut self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 /// }
 ///
 /// let function = BusDeviceFunction::new(0, 2, 0).unwrap();
@@ -133,12 +142,13 @@ impl CapabilityEntry {
 /// assert_eq!(entries.next().map(|entry| entry.id()), Some(0x10));
 /// assert!(entries.next().is_none());
 /// ```
+/// Name: ratified 2026-12-16 (UTC).
 #[must_use = "the iterator reads nothing until it is iterated"]
 pub fn capability_entries<A: ConfigurationAccess + ?Sized>(
     bus_device_function: BusDeviceFunction,
     access: &mut A,
 ) -> Result<CapabilityEntries<'_, A>, SegmentGroupError> {
-    crate::ensure_served(bus_device_function.segment(), access)?;
+    crate::ensure_served(bus_device_function.segment_group(), access)?;
     Ok(CapabilityEntries {
         access,
         bus_device_function,
@@ -148,6 +158,7 @@ pub fn capability_entries<A: ConfigurationAccess + ?Sized>(
 }
 
 /// **The iterator [`capability_entries`] returns**. It holds the access for as long as it lives.
+/// Name: ratified 2026-12-16 (UTC).
 pub struct CapabilityEntries<'a, A: ConfigurationAccess + ?Sized> {
     access: &'a mut A,
     bus_device_function: BusDeviceFunction,
@@ -184,12 +195,12 @@ impl<A: ConfigurationAccess + ?Sized> Iterator for CapabilityEntries<'_, A> {
         self.hops += 1;
         let head = self
             .access
-            .read32(self.bus_device_function, Register::new(at));
+            .read_u32(self.bus_device_function, Register::new(at));
         self.at = Some((head >> 8) & 0xfc);
         Some(CapabilityEntry {
             offset: at,
             id: head as u8,
-            first_dword: head,
+            header: head,
         })
     }
 

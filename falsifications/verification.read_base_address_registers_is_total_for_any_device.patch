@@ -1,6 +1,6 @@
-Falsifies `pci_configuration_space::verification::read_bars_is_total_for_any_device`.
+Falsifies `pci_configuration_space::verification::read_base_address_registers_is_total_for_any_device`.
 
-The defect: `probe_bar`, under `read_bars`, keeps every BAR it can size and drops the refusal of one whose base plus
+The defect: `probe_bar`, under `read_base_address_registers`, keeps every BAR it can size and drops the refusal of one whose base plus
 size overflows. Every fixture's BAR sits far below the top of the address space, so nothing else
 notices, but the kernel adds the two when it places, adopts and bounds a BAR.
 
@@ -11,15 +11,15 @@ regime this harness quantifies over and nothing a fixture supplies.
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1476,10 +1476,7 @@
-         return (Ok(BarSlot::Unimplemented), is_64_bit);
+@@ -1617,10 +1617,7 @@
+         return (Ok(BaseAddressRegisterSlot::Unimplemented), is_64_bit);
      }
      let sized = match size_from_mask(mask, decode_bits) {
 -        Ok(size) => base
 -            .checked_add(size)
 -            .map(|_| size)
--            .ok_or(BarError::EndOverflows { offset }),
+-            .ok_or(BaseAddressRegisterError::EndOverflows { offset }),
 +        Ok(size) => Ok(size),
-         Err(MaskCause::NoWritableBits) => Err(BarError::NoWritableBits { offset }),
-         Err(MaskCause::NotContiguous) => Err(BarError::MaskNotContiguous { offset }),
-     };
+         Err(MaskCause::NoWritableBits) => Err(BaseAddressRegisterError::NoWritableBits { offset }),
+         Err(MaskCause::NotContiguous) => {
+             Err(BaseAddressRegisterError::MaskNotContiguous { offset })

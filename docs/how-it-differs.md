@@ -116,37 +116,37 @@ impl<A: ConfigurationAccess> acpi::Handler for Handler<'_, A> {
     fn read_pci_u8(&self, address: acpi::PciAddress, offset: u16) -> u8 {
         let Some(function) = self.function(address) else { return u8::MAX };
         let Ok(register) = Register::<u8>::try_new(u32::from(offset)) else { return u8::MAX };
-        self.access.borrow_mut().read8(function, register)
+        self.access.borrow_mut().read_u8(function, register)
     }
 
     fn read_pci_u16(&self, address: acpi::PciAddress, offset: u16) -> u16 {
         let Some(function) = self.function(address) else { return u16::MAX };
         let Ok(register) = Register::<u16>::try_new(u32::from(offset)) else { return u16::MAX };
-        self.access.borrow_mut().read16(function, register)
+        self.access.borrow_mut().read_u16(function, register)
     }
 
     fn read_pci_u32(&self, address: acpi::PciAddress, offset: u16) -> u32 {
         let Some(function) = self.function(address) else { return u32::MAX };
         let Ok(register) = Register::<u32>::try_new(u32::from(offset)) else { return u32::MAX };
-        self.access.borrow_mut().read32(function, register)
+        self.access.borrow_mut().read_u32(function, register)
     }
 
     fn write_pci_u8(&self, address: acpi::PciAddress, offset: u16, value: u8) {
         let Some(function) = self.function(address) else { return };
         let Ok(register) = Register::<u8>::try_new(u32::from(offset)) else { return };
-        self.access.borrow_mut().write8(function, register, value);
+        self.access.borrow_mut().write_u8(function, register, value);
     }
 
     fn write_pci_u16(&self, address: acpi::PciAddress, offset: u16, value: u16) {
         let Some(function) = self.function(address) else { return };
         let Ok(register) = Register::<u16>::try_new(u32::from(offset)) else { return };
-        self.access.borrow_mut().write16(function, register, value);
+        self.access.borrow_mut().write_u16(function, register, value);
     }
 
     fn write_pci_u32(&self, address: acpi::PciAddress, offset: u16, value: u32) {
         let Some(function) = self.function(address) else { return };
         let Ok(register) = Register::<u32>::try_new(u32::from(offset)) else { return };
-        self.access.borrow_mut().write32(function, register, value);
+        self.access.borrow_mut().write_u32(function, register, value);
     }
 }
 #

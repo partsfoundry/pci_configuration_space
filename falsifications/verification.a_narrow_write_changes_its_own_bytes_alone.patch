@@ -11,12 +11,12 @@ at any offset that is not a multiple of four.
 diff --git a/src/register.rs b/src/register.rs
 --- a/src/register.rs
 +++ b/src/register.rs
-@@ -98,7 +98,7 @@
-     /// they were read, with the hazard the trait's documentation names.
-     fn write8(&mut self, function: BusDeviceFunction, register: Register<u8>, value: u8) {
-         let dword = register.dword();
--        let kept = self.read32(function, dword) & !(0xff << register.shift());
-+        let kept = self.read32(function, dword) & !0xff;
-         self.write32(
+@@ -111,7 +111,7 @@
+     #[doc(alias = "write8")]
+     fn write_u8(&mut self, function: BusDeviceFunction, register: Register<u8>, value: u8) {
+         let double_word = register.double_word();
+-        let kept = self.read_u32(function, double_word) & !(0xff << register.shift());
++        let kept = self.read_u32(function, double_word) & !0xff;
+         self.write_u32(
              function,
-             dword,
+             double_word,
