@@ -21,6 +21,16 @@
 //! here is total: a device that answers every read with arbitrary bytes leaves the caller with a
 //! bounded, well-formed answer, `None` or a refusal.
 //!
+
+//! **The crate sizes base address registers and does not program or assign them.** Sizing is the
+//! all-ones probe: write all ones, read back the writable bits, restore the original value. A
+//! caller that relocates a window on a machine whose firmware prepared nothing writes the
+//! assignment itself, owning the placement: a free, properly aligned range inside every bridge
+//! window in front of the function. That assignment belongs to a separate allocator crate, filed
+//! as [partsfoundry/pci_configuration_space#61](https://github.com/partsfoundry/pci_configuration_space/issues/61),
+//! that will own PCI bus resource allocation (windows, bus numbers and the bridge windows they sit
+//! behind); this crate is its register layer.
+//!
 //! **A machine may hold more than one segment group.** Each names its own ECAM window, and each
 //! window numbers its buses from zero, so a function is its segment group together with its bus,
 //! device and function, and [`BusDeviceFunction`] carries all four. One
@@ -1113,6 +1123,9 @@ pub struct BaseAddressRegister {
 
 impl BaseAddressRegister {
     /// The assigned base address (0 if firmware assigned nothing; the caller must then place it).
+    /// The crate sizes the register from this value and restores it after the all-ones probe; it
+    /// does not program or assign a base address, so a caller that relocates the window writes the
+    /// assignment itself.
     /// It is the address a bus master puts on the bus; on a machine with no translation between the
     /// bus and the processor it is also the processor's physical address, which is what the name
     /// says. For an I/O BAR it is the port address.
@@ -1367,12 +1380,12 @@ const fn states_64_bit_memory(register: u32) -> bool {
 /// Prior art: OpenBSD's `pci_mapreg_info` (`sys/dev/pci/pci_map.c`, revision 1.33) sizes one
 /// register; [`read_base_address_registers`] is the loop of `pci_probe_device` (`sys/dev/pci/pci.c`).
 ///
+/// Sizing is all it does; it never programs or assigns a base address, and a caller relocating a window writes the assignment itself.
 /// # Errors
 ///
 /// [`BaseAddressRegisterError::NotServed`] when the address is in a segment group the access does not serve,
 /// before any register is read; [`BaseAddressRegisterError::SlotOutOfRange`] when the header lacks the slot; and
 /// any other [`BaseAddressRegisterError`] when the register cannot be sized.
-///
 /// # Examples
 ///
 /// ```
@@ -1424,6 +1437,7 @@ pub fn read_base_address_register<A: ConfigurationAccess + ?Sized>(
 /// [`Iterator::enumerate`] gives each item its slot. A refused slot is an `Err` in its place, and
 /// the slots after it are still read. It reads the header type on its first step and probes one
 /// slot per step, both registers of a 64-bit BAR, so a caller that stops early probes no further.
+/// Sizing is all it does; the crate never programs or assigns a base address.
 /// # Examples
 ///
 /// ```
@@ -1450,7 +1464,6 @@ pub fn read_base_address_register<A: ConfigurationAccess + ?Sized>(
 /// assert_eq!((base_address_register.base_physical_address(), base_address_register.size_bytes()), (0x4000_0000, 0x1000));
 /// assert!(slots[1..].iter().all(|slot| *slot == Ok(BaseAddressRegisterSlot::Unimplemented)));
 /// ```
-///
 /// # Errors
 ///
 /// [`BaseAddressRegisterError::NotServed`] when the address is in a segment group the access does not serve, and
