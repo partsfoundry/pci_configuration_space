@@ -382,3 +382,9 @@ fn a_space_serving_another_segment_group_names_that_group() {
         other => panic!("a walk of another segment group must be refused, got {other:?}"),
     }
 }
+
+#[test]
+fn a_simulated_configuration_space_shares_between_threads() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<SimulatedConfigurationSpace>();
+}

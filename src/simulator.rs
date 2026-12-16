@@ -1,7 +1,7 @@
 //! A simulated configuration space, for a program that drives this crate to test against.
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::sync::Mutex;
 use std::{vec, vec::Vec};
 
 use crate::{
@@ -88,7 +88,7 @@ impl Page {
 /// Name: ratified 2026-12-16 (UTC).
 #[derive(Default)]
 pub struct SimulatedConfigurationSpace {
-    pages: RefCell<BTreeMap<BusDeviceFunction, Page>>,
+    pages: Mutex<BTreeMap<BusDeviceFunction, Page>>,
     /// The segment group this space is a window into, which the walks compare an address with.
     segment_group: SegmentGroup,
 }
@@ -114,6 +114,7 @@ impl SimulatedConfigurationSpace {
     fn page(&mut self, function: BusDeviceFunction) -> &mut Page {
         self.pages
             .get_mut()
+            .unwrap()
             .entry(function)
             .or_insert_with(Page::new)
     }
@@ -138,7 +139,7 @@ impl SimulatedConfigurationSpace {
             0,
             COMMAND_WRITABLE_MASK,
         );
-        self.pages.get_mut().insert(function, page);
+        self.pages.get_mut().unwrap().insert(function, page);
         self
     }
 
@@ -334,14 +335,15 @@ impl ConfigurationAccess for SimulatedConfigurationSpace {
     }
 
     fn read_u32(&self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
-        match self.pages.borrow().get(&function) {
+        let pages = self.pages.lock().unwrap();
+        match pages.get(&function) {
             Some(page) => page.value[register.offset() as usize / 4],
             None => u32::MAX,
         }
     }
 
     fn write_u32(&self, function: BusDeviceFunction, register: Register<u32>, value: u32) {
-        let mut pages = self.pages.borrow_mut();
+        let mut pages = self.pages.lock().unwrap();
         if let Some(page) = pages.get_mut(&function) {
             let index = register.offset() as usize / 4;
             let mask = page.writable[index];
@@ -352,7 +354,7 @@ impl ConfigurationAccess for SimulatedConfigurationSpace {
 
 impl core::fmt::Debug for SimulatedConfigurationSpace {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let pages = self.pages.borrow();
+        let pages = self.pages.lock().unwrap();
         f.debug_struct("SimulatedConfigurationSpace")
             .field("functions", &pages.keys().collect::<Vec<_>>())
             .finish()
