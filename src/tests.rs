@@ -1401,11 +1401,11 @@ fn a_root_bus_is_queued_once() {
 
 /// One function at 00:05.0 and nothing else, counting reads; past a bound it panics, so a walk
 /// that stopped advancing over empty slots fails at once instead of hanging the suite.
-struct FifthSlotOnly {
+struct OneFunctionAfterEmptySlots {
     reads: Cell<usize>,
 }
 
-impl ConfigurationAccess for FifthSlotOnly {
+impl ConfigurationAccess for OneFunctionAfterEmptySlots {
     fn read_u32(&self, function: BusDeviceFunction, register: Register<u32>) -> u32 {
         let offset = register.offset();
         self.reads.set(self.reads.get() + 1);
@@ -1426,7 +1426,7 @@ impl ConfigurationAccess for FifthSlotOnly {
 /// one present, and the walk finds that one.
 #[test]
 fn the_walk_moves_past_empty_slots() {
-    let access = FifthSlotOnly {
+    let access = OneFunctionAfterEmptySlots {
         reads: Cell::new(0),
     };
     let found: Vec<_> = walk(&access, SegmentGroup::ZERO, 0, 1).unwrap().collect();
@@ -1438,7 +1438,7 @@ fn the_walk_moves_past_empty_slots() {
 /// prints one mid-walk.
 #[test]
 fn the_iterators_describe_themselves() {
-    let access = FifthSlotOnly {
+    let access = OneFunctionAfterEmptySlots {
         reads: Cell::new(0),
     };
     let walking = format!("{:?}", walk(&access, SegmentGroup::ZERO, 0, 1).unwrap());
@@ -1446,7 +1446,7 @@ fn the_iterators_describe_themselves() {
         walking.starts_with("Walk {") && walking.contains("ceiling: 1"),
         "{walking}"
     );
-    let access = FifthSlotOnly {
+    let access = OneFunctionAfterEmptySlots {
         reads: Cell::new(0),
     };
     let base_address_registers = format!(
@@ -1867,7 +1867,7 @@ fn a_port_that_forwards_ari_functions_is_scanned_in_full() {
 /// Two bridges that name one bus are a firmware error; the first one's scan of it stands, so a later
 /// root port cannot hide the devices of a conventional bus.
 #[test]
-fn a_second_bridge_cannot_narrow_a_bus_already_queued() {
+fn a_duplicate_bridge_cannot_narrow_a_bus_already_queued() {
     struct Two;
     impl ConfigurationAccess for Two {
         fn read_u32(&self, function: BusDeviceFunction, register: Register<u32>) -> u32 {

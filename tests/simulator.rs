@@ -77,14 +77,17 @@ fn a_memory_register_sizes_as_added() {
         (first.base_physical_address(), first.size_bytes()),
         (0x4000_0000, 0x1000)
     );
-    let BaseAddressRegisterSlot::Sized(second) = slots[2] else {
+    let BaseAddressRegisterSlot::Sized(base_address_register_64) = slots[2] else {
         panic!("slot 2: {:?}", slots[2])
     };
     assert_eq!(
-        (second.base_physical_address(), second.size_bytes()),
+        (
+            base_address_register_64.base_physical_address(),
+            base_address_register_64.size_bytes()
+        ),
         (0x1_c000_0000, 0x2_0000)
     );
-    assert!(second.is_64_bit());
+    assert!(base_address_register_64.is_64_bit());
 }
 
 #[test]
@@ -203,7 +206,7 @@ fn a_64_bit_register_spans_two_slots() {
 
 #[test]
 #[should_panic(expected = "six base address registers")]
-fn a_slot_past_the_sixth_is_refused() {
+fn a_slot_past_the_last_is_refused() {
     SimulatedConfigurationSpace::new().add_memory_base_address_register_32(at(0, 1, 0), 6, 0, 16);
 }
 
@@ -235,8 +238,8 @@ fn conventional_capabilities_link_with_their_bytes() {
     assert_eq!(double_word(&space, function, 0x04), 0x0010_0000);
     assert_eq!(double_word(&space, function, 0x40), 0xbbaa_0001);
     assert_eq!(double_word(&space, function, 0x44), 0x0000_ddcc);
-    let second = space.add_capability(function, 0x10, &[]);
-    assert_eq!(second, 0x48);
+    let express = space.add_capability(function, 0x10, &[]);
+    assert_eq!(express, 0x48);
     assert_eq!(double_word(&space, function, 0x34), 0x40);
     assert_eq!(double_word(&space, function, 0x40), 0xbbaa_4801);
     assert_eq!(double_word(&space, function, 0x48), 0x10);
@@ -265,8 +268,8 @@ fn extended_capabilities_link_with_their_bytes() {
     assert_eq!(double_word(&space, function, 0x100), 0x0002_0001);
     assert_eq!(double_word(&space, function, 0x104), 0x0403_0201);
     assert_eq!(double_word(&space, function, 0x108), 0x05);
-    let second = space.add_extended_capability(function, 0x000b, 1, &[]);
-    assert_eq!(second, 0x10c);
+    let vendor = space.add_extended_capability(function, 0x000b, 1, &[]);
+    assert_eq!(vendor, 0x10c);
     assert_eq!(double_word(&space, function, 0x100), 0x10c2_0001);
     assert_eq!(double_word(&space, function, 0x10c), 0x0001_000b);
 }
@@ -340,9 +343,9 @@ fn the_two_operations_the_comparison_times_stay_under_their_ceilings() {
     let mut msix = u128::MAX;
     for _ in 0..TIMED_RUNS {
         let start = Instant::now();
-        let third = capability_entries(function, &space).unwrap().nth(2);
+        let msix_entry = capability_entries(function, &space).unwrap().nth(2);
         let elapsed = start.elapsed().as_nanos();
-        black_box(third);
+        black_box(msix_entry);
         msix = msix.min(elapsed);
     }
 
