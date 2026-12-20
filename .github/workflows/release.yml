@@ -21,7 +21,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: partsfoundry/crate-workflows/.github/workflows/release.yml@1b0c66517d7e86f3c3745e2581bb69e0f0cf51a9 # v31
+    uses: partsfoundry/crate-workflows/.github/workflows/release.yml@cc7b36fa1475ada66bbf95bf7e0572dcb845952a # v34
     with:
       version: ${{ inputs.version }}
       dry-run: ${{ inputs.dry-run }}
