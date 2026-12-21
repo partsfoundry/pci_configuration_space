@@ -173,7 +173,8 @@ pub struct BridgeIoWindow {
 }
 
 impl BridgeIoWindow {
-    /// The lowest address the window forwards, from bits 15:12 of the base register.
+    /// The lowest address the window forwards: bits 7:4 of the base register as address bits 15:12,
+    /// and in the 32-bit form the upper 16 bits register as bits 31:16.
     /// Name: provisional, minted 2026-12-21 (UTC) by lane/70-bridge-window-decoders. Follows `BaseAddressRegister::base_physical_address`.
     #[must_use]
     pub const fn base_physical_address(&self) -> u64 {
@@ -231,7 +232,7 @@ impl BridgeIoWindow {
 ///     fn write_u32(&self, _: BusDeviceFunction, _: Register<u32>, _: u32) {}
 /// }
 ///
-/// // Base byte 0x31 and limit byte 0x51 select the 32-bit form; the upper halves are 2 and 3.
+/// // Base byte 0x41 and limit byte 0x51 select the 32-bit form; the upper halves are 1 and 2.
 /// let port = Words(&[(Register::new(0x1c), 0x5141), (Register::new(0x30), 0x0002_0001)]);
 /// let window = bridge_io_window(BusDeviceFunction::new(0, 1, 0).unwrap(), &port);
 /// assert_eq!(window.base_physical_address(), 0x0001_4000);
@@ -369,7 +370,8 @@ pub struct BridgePrefetchableMemoryWindow {
 }
 
 impl BridgePrefetchableMemoryWindow {
-    /// The lowest address the window forwards, from bits 15:4 of the base register.
+    /// The lowest address the window forwards, from bits 15:4 of the base register, and in the 64-bit
+    /// form bits 63:32 from the upper 32 bits register.
     /// Name: provisional, minted 2026-12-21 (UTC) by lane/70-bridge-window-decoders. Follows `BaseAddressRegister::base_physical_address`.
     #[must_use]
     pub const fn base_physical_address(&self) -> u64 {
