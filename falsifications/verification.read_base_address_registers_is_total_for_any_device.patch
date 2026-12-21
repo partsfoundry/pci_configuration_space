@@ -13,7 +13,7 @@ Region: 1 src/lib.rs probe_base_address_register sha256:d31f50e06f47060f85c151ec
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1624,10 +1624,7 @@
+@@ -1654,10 +1654,7 @@
          return (Ok(BaseAddressRegisterSlot::Unimplemented), is_64_bit);
      }
      let sized = match size_from_mask(mask, decode_bits) {

@@ -31,6 +31,15 @@
 //! that will own PCI bus resource allocation (windows, bus numbers and the bridge windows they sit
 //! behind); this crate is its register layer.
 //!
+//! **The crate names the bridge window and expansion ROM layout, and programs neither.** It holds
+//! the type-1 header's I/O, memory and prefetchable memory window registers and the expansion ROM
+//! base address register of each header layout as read-only constants. Programming a bridge window
+//! or an expansion ROM address belongs to the caller, through [`ConfigurationAccess`] and
+//! [`write()`](crate::write), and the crate adds no setter for either, keeping the ruling of
+//! [partsfoundry/pci_configuration_space#47](https://github.com/partsfoundry/pci_configuration_space/issues/47).
+//! The #61 allocator plans an assignment with no register access; whoever applies its plan writes
+//! the registers through [`ConfigurationAccess`] and [`write()`](crate::write).
+//!
 //! **A machine may hold more than one segment group.** Each names its own ECAM window, and each
 //! window numbers its buses from zero, so a function is its segment group together with its bus,
 //! device and function, and [`BusDeviceFunction`] carries all four. One
@@ -63,9 +72,11 @@ struct HowItDiffersDoctests;
 
 use core::fmt;
 
+mod bridge;
 mod capabilities;
 mod capability_entries;
 mod class_code;
+mod expansion_rom;
 mod extended;
 mod msix_table;
 mod register;
@@ -75,6 +86,14 @@ extern crate std;
 #[cfg(feature = "simulator")]
 mod simulator;
 
+pub use bridge::{
+    BRIDGE_IO_BASE_REGISTER, BRIDGE_IO_BASE_UPPER_16_BITS_REGISTER, BRIDGE_IO_LIMIT_REGISTER,
+    BRIDGE_IO_LIMIT_UPPER_16_BITS_REGISTER, BRIDGE_MEMORY_BASE_REGISTER,
+    BRIDGE_MEMORY_LIMIT_REGISTER, BRIDGE_PREFETCHABLE_MEMORY_BASE_REGISTER,
+    BRIDGE_PREFETCHABLE_MEMORY_BASE_UPPER_32_BITS_REGISTER,
+    BRIDGE_PREFETCHABLE_MEMORY_LIMIT_REGISTER,
+    BRIDGE_PREFETCHABLE_MEMORY_LIMIT_UPPER_32_BITS_REGISTER,
+};
 pub(crate) use capabilities::{CAPABILITY_HOPS, leads_to_one_device};
 pub use capabilities::{
     CAPABILITY_ID_MESSAGE_SIGNALED_INTERRUPT, CAPABILITY_ID_MESSAGE_SIGNALED_INTERRUPT_EXTENDED,
@@ -87,6 +106,9 @@ pub use capabilities::{
 };
 pub use capability_entries::{CapabilityEntries, CapabilityEntry, capability_entries};
 pub use class_code::{BaseClass, ClassCode};
+pub use expansion_rom::{
+    BRIDGE_EXPANSION_ROM_BASE_ADDRESS_REGISTER, ENDPOINT_EXPANSION_ROM_BASE_ADDRESS_REGISTER,
+};
 pub use extended::{
     ExtendedCapabilityEntries, ExtendedCapabilityEntry, extended_capability_entries,
 };
