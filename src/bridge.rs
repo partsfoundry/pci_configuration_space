@@ -5,7 +5,8 @@
 //!
 //! The window registers pack the same two fields around the window: the address's upper bits above
 //! the low nibble, and the low nibble itself holding the window's width in a base register and no
-//! meaning in a limit register, whose low bits the hardware ignores. The decoders filed as
+//! meaning in a limit register, whose low bits the hardware ignores and reads back as all ones. The
+//! decoders filed as
 //! [partsfoundry/pci_configuration_space#70](https://github.com/partsfoundry/pci_configuration_space/issues/70)
 //! read a base, a limit and the width nibble out of these constants.
 //!
