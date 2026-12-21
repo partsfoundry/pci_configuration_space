@@ -19,6 +19,11 @@ sentence beside it.
   has one `write` method that writes a 32-bit value at a table offset. The
   trait, its error and variants, `program_entry` and `set_entry_masked` are ratified 2026-12-16
   (UTC) by the names round of #41.
+- The crate names the type-1 bridge header's I/O, memory and prefetchable memory window registers and
+  the expansion ROM base address register of both header layouts as read-only constants. A caller
+  that assigns a window or a ROM address writes the register it reads here. Programming a bridge
+  window or an expansion ROM address belongs to the caller, through `ConfigurationAccess` and
+  `write`, and the crate adds no setter for either, keeping the ruling of #47.
 ### Breaking changes
 
 - `ConfigurationAccess`'s six accessors (`read_u32`, `write_u32`, `read_u16`, `write_u16`,

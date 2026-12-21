@@ -5,7 +5,9 @@ addresses a function in the enhanced configuration access mechanism (ECAM) windo
 machine's buses from a root bus the caller names. It sizes a function's base address registers and
 decodes its capability lists, Message Signaled Interrupts (MSI) and MSI-X among them. It sizes a
 base address register with the all-ones probe and restores the original value; it never programs
-or assigns a base address. A caller that relocates a window on a machine whose firmware prepared
+or assigns a base address. It also names the bridge window and expansion ROM base address register
+constants read-only, and programming a bridge window or an expansion ROM address belongs to the
+caller. A caller that relocates a window on a machine whose firmware prepared
 nothing writes the assignment itself, owning the placement: a free, properly aligned range inside
 every bridge window in front of the function. Assignment belongs to a separate allocator crate,
 filed as

@@ -169,6 +169,18 @@ Twenty-two Kani harnesses cover every input; [`docs/what-is-proven.md`](https://
   answers a sized `BaseAddressRegister`, the upper half of the 64-bit BAR before it, or an unimplemented register.
   A register whose writable bits are not contiguous, whose base plus size overflows, or whose
   64-bit upper half would fall outside the header yields a `BaseAddressRegisterError` rather than a size.
+- The type-1 bridge header's window registers, read-only: `BRIDGE_IO_BASE_REGISTER`,
+  `BRIDGE_IO_LIMIT_REGISTER`, `BRIDGE_MEMORY_BASE_REGISTER`, `BRIDGE_MEMORY_LIMIT_REGISTER`,
+  `BRIDGE_PREFETCHABLE_MEMORY_BASE_REGISTER`, `BRIDGE_PREFETCHABLE_MEMORY_LIMIT_REGISTER`,
+  `BRIDGE_PREFETCHABLE_MEMORY_BASE_UPPER_32_BITS_REGISTER`,
+  `BRIDGE_PREFETCHABLE_MEMORY_LIMIT_UPPER_32_BITS_REGISTER`,
+  `BRIDGE_IO_BASE_UPPER_16_BITS_REGISTER` and `BRIDGE_IO_LIMIT_UPPER_16_BITS_REGISTER`. Each is a
+  `Register<T>` at the offset the PCI-to-PCI Bridge Architecture Specification 1.2, section 3.2,
+  gives it, and a base register states the window's width in its low nibble.
+- The expansion ROM base address register of both header layouts, read-only:
+  `ENDPOINT_EXPANSION_ROM_BASE_ADDRESS_REGISTER` at `0x30` of a type-0 header and
+  `BRIDGE_EXPANSION_ROM_BASE_ADDRESS_REGISTER` at `0x38` of a type-1 header. Bits 31:11 hold the
+  ROM base address, bits 10:1 are reserved, and bit 0 enables decoding.
 - `capability_entries`: every entry of the capability list, whatever its identifier. Each entry's
   `register` turns an offset relative to the capability into a checked `Register`.
 - `extended_capability_entries`: every entry of the extended capability list of a PCI Express function,
@@ -241,9 +253,12 @@ assert!(found.iter().any(|f| f.bus_device_function() == endpoint));
 ```
 
 The crate sizes base address registers with the all-ones probe and restores the original value;
-it never programs or assigns a base address. A caller relocating a window on a machine whose
-firmware prepared nothing writes the assignment itself, owning a free, properly aligned range
-inside every bridge window in front of the function. A separate allocator crate, filed as
+it never programs or assigns a base address. It also names the bridge window and expansion ROM
+base address register constants read-only, and adds no setter for a bridge window or an expansion
+ROM address: programming a window or ROM address belongs to the caller. A caller relocating a
+window on a machine whose firmware prepared nothing writes the assignment itself, owning a free,
+properly aligned range inside every bridge window in front of the function. A separate allocator
+crate, filed as
 [partsfoundry/pci_configuration_space#61](https://github.com/partsfoundry/pci_configuration_space/issues/61),
 will own PCI bus resource allocation (windows, bus numbers and bridge windows); this crate is its
 register layer.
