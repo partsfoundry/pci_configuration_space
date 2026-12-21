@@ -10,7 +10,10 @@ constants read-only, and programming a bridge window or an expansion ROM address
 caller. It decodes a bridge's I/O, memory and prefetchable memory window base and limit registers
 read-only. It sizes and decodes the expansion ROM base address register read-only; the probe
 turns decoding off around the all-ones write and restores the command word, and programming an
-expansion ROM address belongs to the caller. A caller that relocates a window
+expansion ROM address belongs to the caller. A device may share one address decoder between its
+ROM and a base address register, so an all-ones write with decoding on could briefly decode at the
+top of the memory space; this departs from FreeBSD's `pci_read_bar`, which leaves the command
+register alone for the ROM, and follows Linux's `pci_read_bases`. A caller that relocates a window
 on a machine whose firmware prepared nothing writes the assignment itself, owning the placement: a
 free, properly aligned range inside every bridge window in front of the function. Assignment
 belongs to a separate allocator crate,

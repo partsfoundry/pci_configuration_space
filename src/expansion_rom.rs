@@ -19,7 +19,9 @@ use crate::{
     command, ensure_served, header_type, size_from_mask, write_command,
 };
 
-/// Bit 0 of an expansion ROM base address register: the function decodes the ROM.
+/// Bit 0 of an expansion ROM base address register: set means the register enables ROM decoding.
+/// The function answers at the address only while the command register's Memory Space Enable is
+/// also set (PCI Local Bus Specification 3.0, section 6.2.5.2).
 const EXPANSION_ROM_BASE_ADDRESS_ENABLE: u32 = 1;
 /// Bits 31:11 of an expansion ROM base address register: the ROM base address.
 const EXPANSION_ROM_BASE_ADDRESS_DECODE_BITS: u32 = 0xffff_f800;
@@ -82,7 +84,9 @@ impl ExpansionRomBaseAddressRegister {
         self.size_bytes
     }
 
-    /// Whether bit 0 of the register is set, so the function decodes the ROM.
+    /// Whether bit 0 of the register is set, which enables ROM decoding in the register. The
+    /// function answers at the address only while the command register's Memory Space Enable is also
+    /// set (PCI Local Bus Specification 3.0, section 6.2.5.2), so this reports bit 0 alone.
     /// Name: provisional, minted 2026-12-21 (UTC) by lane/71-expansion-rom-reader. A yes-or-no question, following `BaseAddressRegister::is_64_bit` and `BaseAddressRegister::is_prefetchable`.
     #[must_use]
     pub const fn is_enabled(&self) -> bool {
@@ -98,13 +102,13 @@ impl ExpansionRomBaseAddressRegister {
 /// Decoding is off around the write, as for [`read_base_address_register`](crate::read_base_address_register):
 /// a device may share one address decoder between its ROM and a base address register, and Linux's
 /// `pci_read_bases` does the same; FreeBSD's `pci_read_bar` leaves the command register alone.
-/// Answers `Ok(None)` for an unimplemented register, and an error for another segment group
-/// ([`BaseAddressRegisterError::NotServed`]), a header that is neither type 0 nor 1
-/// ([`BaseAddressRegisterError::UnsupportedHeaderType`]) or an unsizable mask.
+/// Answers `Ok(None)` for an unimplemented register.
 ///
 /// # Errors
 ///
-/// [`BaseAddressRegisterError::NoWritableBits`] and [`BaseAddressRegisterError::MaskNotContiguous`]
+/// [`BaseAddressRegisterError::NotServed`] for another segment group,
+/// [`BaseAddressRegisterError::UnsupportedHeaderType`] for a header that is neither type 0 nor 1,
+/// and [`BaseAddressRegisterError::NoWritableBits`] or [`BaseAddressRegisterError::MaskNotContiguous`]
 /// when the probe's mask cannot be sized, after the registers are restored.
 ///
 /// ```

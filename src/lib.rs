@@ -1192,7 +1192,7 @@ impl BaseAddressRegister {
 
 /// **Why [`read_base_address_register`], [`read_base_address_registers`] or
 /// [`read_expansion_rom_base_address_register`] refused a base
-/// address register slot** (`BaseAddressRegisterError`, PCI Local Bus Specification 3.0, section
+/// address register slot or the expansion ROM register** (`BaseAddressRegisterError`, PCI Local Bus Specification 3.0, section
 /// 6.2.5.1): `offset` is the refused register's place in configuration space, and `slot` the slot
 /// a caller asked for that the header does not have.
 /// Name: ratified 2026-12-16 (UTC).
