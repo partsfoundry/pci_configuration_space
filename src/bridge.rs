@@ -3,10 +3,13 @@
 //! a memory window and a prefetchable memory window, each as a base register and a limit register,
 //! and the wide forms carry an upper half.
 //!
-//! The window registers pack the same two fields around the window: the address's upper bits above
-//! the low nibble, and the low nibble itself holding the window's width in a base register and no
-//! meaning in a limit register, whose low bits the hardware ignores and reads back as all ones. The
-//! decoders filed as
+//! The window registers pack the same two fields: the address's upper bits above the low nibble, and
+//! the low nibble itself, which is read-only. In the I/O and prefetchable memory base and limit
+//! registers the nibble states the window's width, and a limit repeats its base's code. In the
+//! memory base and limit registers it reads zero. A limit names the last byte of the window, so the
+//! low address bits it does not hold (11:0 for I/O, 19:0 for memory) are taken as all ones.
+//!
+//! The decoders filed as
 //! [partsfoundry/pci_configuration_space#70](https://github.com/partsfoundry/pci_configuration_space/issues/70)
 //! read a base, a limit and the width nibble out of these constants.
 //!
@@ -32,7 +35,7 @@ pub const BRIDGE_IO_BASE_REGISTER: Register<u8> = Register::new(0x1c);
 
 /// **I/O Limit** (`BRIDGE_IO_LIMIT_REGISTER`, PCI-to-PCI Bridge Architecture Specification 1.2,
 /// section 3.2): the limit of the I/O window the bridge forwards, where bits 7:4 are I/O limit bits
-/// 15:12 and bits 3:0 are ignored.
+/// 15:12 and bits 3:0 are read-only and repeat the base register's width code.
 ///
 /// ```
 /// use pci_configuration_space::{BRIDGE_IO_LIMIT_REGISTER, Register};
@@ -58,7 +61,7 @@ pub const BRIDGE_MEMORY_BASE_REGISTER: Register<u16> = Register::new(0x20);
 
 /// **Memory Limit** (`BRIDGE_MEMORY_LIMIT_REGISTER`, PCI-to-PCI Bridge Architecture Specification
 /// 1.2, section 3.2): the limit of the memory window the bridge forwards, where bits 15:4 are
-/// memory limit bits 31:20 and bits 3:0 are ignored.
+/// memory limit bits 31:20 and bits 3:0 are read-only zero.
 ///
 /// ```
 /// use pci_configuration_space::{BRIDGE_MEMORY_LIMIT_REGISTER, Register};
@@ -86,7 +89,7 @@ pub const BRIDGE_PREFETCHABLE_MEMORY_BASE_REGISTER: Register<u16> = Register::ne
 /// **Prefetchable Memory Limit** (`BRIDGE_PREFETCHABLE_MEMORY_LIMIT_REGISTER`, PCI-to-PCI Bridge
 /// Architecture Specification 1.2, section 3.2): the limit of the prefetchable memory window the
 /// bridge forwards, where bits 15:4 are prefetchable memory limit bits 31:20 and bits 3:0 are
-/// ignored.
+/// read-only and repeat the base register's width code.
 ///
 /// ```
 /// use pci_configuration_space::{BRIDGE_PREFETCHABLE_MEMORY_LIMIT_REGISTER, Register};
