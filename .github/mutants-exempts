@@ -21,3 +21,9 @@ src/simulator.rs: replace | with ^ in <impl ConfigurationAccess for SimulatedCon
 src/extended.rs: replace || with && in <impl Iterator for ExtendedCapabilityEntries<'_, A>>::next # with the walk's end test needing both conditions, a list that ends at a next pointer of zero reads on from offset 0 and the test run never finishes; the gate counts the timeout as a survivor, and Kani proves the end test
 src/extended.rs: replace += with *= in <impl Iterator for ExtendedCapabilityEntries<'_, A>>::next # a hop count stuck at zero never reaches the bound, so the cycle test never finishes; the gate counts the timeout as a survivor, and Kani proves the hop count rises on every step
 src/register.rs: replace ConfigurationAccess::segment_group -> SegmentGroup with Default::default() # the trait's default body returns SegmentGroup::ZERO, which is this type's Default::default(), so no test can tell the two apart
+src/bridge.rs: replace | with ^ in bridge_io_window # the shifted value has zeros in bits 11:0, so | and ^ with 0x0fff give the same limit
+src/bridge.rs: replace | with ^ in bridge_memory_window # the shifted value has zeros in bits 19:0, so | and ^ with 0x000f_ffff give the same limit
+src/bridge.rs: replace | with ^ in bridge_prefetchable_memory_window # the shifted value has zeros in bits 19:0, so | and ^ with 0x000f_ffff give the same limit
+src/bridge.rs: replace > with >= in bridge_io_window # the base's low 12 bits are zero and the limit's low 12 bits are all ones, so base and limit are never equal
+src/bridge.rs: replace > with >= in bridge_memory_window # the base's low 20 bits are zero and the limit's low 20 bits are all ones, so the two are never equal
+src/bridge.rs: replace > with >= in bridge_prefetchable_memory_window # the base's low 20 bits are zero and the limit's low 20 bits are all ones, so the two are never equal

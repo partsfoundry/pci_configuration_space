@@ -8,10 +8,11 @@ use pci_configuration_space::{
     BRIDGE_PREFETCHABLE_MEMORY_BASE_UPPER_32_BITS_REGISTER,
     BRIDGE_PREFETCHABLE_MEMORY_LIMIT_REGISTER,
     BRIDGE_PREFETCHABLE_MEMORY_LIMIT_UPPER_32_BITS_REGISTER, BaseAddressRegisterSlot,
-    BusDeviceFunction, CAPABILITY_ID_MESSAGE_SIGNALED_INTERRUPT,
-    CAPABILITY_ID_MESSAGE_SIGNALED_INTERRUPT_EXTENDED, ConfigurationAccess,
-    ENDPOINT_EXPANSION_ROM_BASE_ADDRESS_REGISTER, Register, SegmentGroup, SegmentGroupError,
-    SimulatedConfigurationSpace, capability_entries, extended_capability_entries, read,
+    BridgeIoWindow, BridgeMemoryWindow, BridgePrefetchableMemoryWindow, BusDeviceFunction,
+    CAPABILITY_ID_MESSAGE_SIGNALED_INTERRUPT, CAPABILITY_ID_MESSAGE_SIGNALED_INTERRUPT_EXTENDED,
+    ConfigurationAccess, ENDPOINT_EXPANSION_ROM_BASE_ADDRESS_REGISTER, Register, SegmentGroup,
+    SegmentGroupError, SimulatedConfigurationSpace, bridge_io_window, bridge_memory_window,
+    bridge_prefetchable_memory_window, capability_entries, extended_capability_entries, read,
     read_base_address_registers, walk,
 };
 use std::hint::black_box;
@@ -514,4 +515,72 @@ fn the_bridge_window_and_expansion_rom_constants_land_at_their_offsets() {
         ),
         0x0000_2000
     );
+}
+
+#[test]
+fn a_simulated_bridge_decodes_both_input_output_window_forms() {
+    let bridge = at(0, 1, 0);
+    let mut space = SimulatedConfigurationSpace::new();
+    space.add_bridge(bridge, 0x1b36, 0x000c, 0, 1, 1);
+
+    // 16-bit: base byte 0x20 and limit byte 0x40, and no upper register.
+    space.set_register(bridge, Register::new(0x1c), 0x4020, 0);
+    let window: BridgeIoWindow = bridge_io_window(bridge, &space);
+    assert_eq!(window.base_physical_address(), 0x2000);
+    assert_eq!(window.limit_physical_address(), 0x4fff);
+    assert!(!window.is_closed());
+    assert!(!window.is_32_bit());
+
+    // 32-bit: base byte 0x31 and limit byte 0x51, with upper halves 2 and 3.
+    space.set_register(bridge, Register::new(0x1c), 0x5131, 0);
+    space.set_register(bridge, Register::new(0x30), 0x0003_0002, 0);
+    let window: BridgeIoWindow = bridge_io_window(bridge, &space);
+    assert_eq!(window.base_physical_address(), 0x0002_3000);
+    assert_eq!(window.limit_physical_address(), 0x0003_5fff);
+    assert!(!window.is_closed());
+    assert!(window.is_32_bit());
+}
+
+#[test]
+fn a_simulated_bridge_decodes_an_open_and_a_closed_memory_window() {
+    let bridge = at(0, 1, 0);
+    let mut space = SimulatedConfigurationSpace::new();
+    space.add_bridge(bridge, 0x1b36, 0x000c, 0, 1, 1);
+
+    space.set_register(bridge, Register::new(0x20), 0x1230_1230, 0);
+    let window: BridgeMemoryWindow = bridge_memory_window(bridge, &space);
+    assert_eq!(window.base_physical_address(), 0x1230_0000);
+    assert_eq!(window.limit_physical_address(), 0x123f_ffff);
+    assert!(!window.is_closed());
+
+    space.set_register(bridge, Register::new(0x20), 0x1230_4560, 0);
+    let window: BridgeMemoryWindow = bridge_memory_window(bridge, &space);
+    assert_eq!(window.base_physical_address(), 0x4560_0000);
+    assert_eq!(window.limit_physical_address(), 0x123f_ffff);
+    assert!(window.is_closed());
+}
+
+#[test]
+fn a_simulated_bridge_decodes_both_prefetchable_memory_window_forms() {
+    let bridge = at(0, 1, 0);
+    let mut space = SimulatedConfigurationSpace::new();
+    space.add_bridge(bridge, 0x1b36, 0x000c, 0, 1, 1);
+
+    // 64-bit: base word 0x2341 and limit word 0x3451, with upper halves 2 and 3.
+    space.set_register(bridge, Register::new(0x24), 0x3451_2341, 0);
+    space.set_register(bridge, Register::new(0x28), 2, 0);
+    space.set_register(bridge, Register::new(0x2c), 3, 0);
+    let window: BridgePrefetchableMemoryWindow = bridge_prefetchable_memory_window(bridge, &space);
+    assert_eq!(window.base_physical_address(), 0x0000_0002_2340_0000);
+    assert_eq!(window.limit_physical_address(), 0x0000_0003_345f_ffff);
+    assert!(!window.is_closed());
+    assert!(window.is_64_bit());
+
+    // 32-bit: base word 0x2340 and limit word 0x3450.
+    space.set_register(bridge, Register::new(0x24), 0x3450_2340, 0);
+    let window: BridgePrefetchableMemoryWindow = bridge_prefetchable_memory_window(bridge, &space);
+    assert_eq!(window.base_physical_address(), 0x2340_0000);
+    assert_eq!(window.limit_physical_address(), 0x345f_ffff);
+    assert!(!window.is_closed());
+    assert!(!window.is_64_bit());
 }

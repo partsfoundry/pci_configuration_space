@@ -2,6 +2,7 @@ use super::*;
 
 use core::cell::Cell;
 
+mod bridge_windows;
 mod capability_entries;
 mod extended;
 mod msix_table;

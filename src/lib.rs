@@ -31,14 +31,16 @@
 //! that will own PCI bus resource allocation (windows, bus numbers and the bridge windows they sit
 //! behind); this crate is its register layer.
 //!
-//! **The crate names the bridge window and expansion ROM layout, and programs neither.** It holds
-//! the type-1 header's I/O, memory and prefetchable memory window registers and the expansion ROM
-//! base address register of each header layout as read-only constants. Programming a bridge window
-//! or an expansion ROM address belongs to the caller, through [`ConfigurationAccess`] and
-//! [`write()`](crate::write), and the crate adds no setter for either, keeping the ruling of
+//! **The crate decodes the bridge windows, names their registers and the expansion ROM registers, and
+//! programs neither.** It decodes a type-1 header's I/O, memory and prefetchable memory window base
+//! and limit registers read-only into [`BridgeIoWindow`], [`BridgeMemoryWindow`] and
+//! [`BridgePrefetchableMemoryWindow`], and holds the ten window registers and the expansion ROM base
+//! address register of each header layout as read-only constants. It adds no setter for a bridge window
+//! or an expansion ROM address, and programming a bridge window or an expansion ROM address belongs to
+//! the caller, through [`ConfigurationAccess`] and the register constants, keeping the ruling of
 //! [partsfoundry/pci_configuration_space#47](https://github.com/partsfoundry/pci_configuration_space/issues/47).
-//! The #61 allocator plans an assignment with no register access; whoever applies its plan writes
-//! the registers through [`ConfigurationAccess`] and [`write()`](crate::write).
+//! The #61 allocator is a pure planner with no register access; whoever applies its plan writes the
+//! registers through [`ConfigurationAccess`] and [`write()`](crate::write).
 //!
 //! **A machine may hold more than one segment group.** Each names its own ECAM window, and each
 //! window numbers its buses from zero, so a function is its segment group together with its bus,
@@ -92,7 +94,9 @@ pub use bridge::{
     BRIDGE_MEMORY_LIMIT_REGISTER, BRIDGE_PREFETCHABLE_MEMORY_BASE_REGISTER,
     BRIDGE_PREFETCHABLE_MEMORY_BASE_UPPER_32_BITS_REGISTER,
     BRIDGE_PREFETCHABLE_MEMORY_LIMIT_REGISTER,
-    BRIDGE_PREFETCHABLE_MEMORY_LIMIT_UPPER_32_BITS_REGISTER,
+    BRIDGE_PREFETCHABLE_MEMORY_LIMIT_UPPER_32_BITS_REGISTER, BridgeIoWindow, BridgeMemoryWindow,
+    BridgePrefetchableMemoryWindow, bridge_io_window, bridge_memory_window,
+    bridge_prefetchable_memory_window,
 };
 pub(crate) use capabilities::{CAPABILITY_HOPS, leads_to_one_device};
 pub use capabilities::{
