@@ -4,6 +4,7 @@ use core::cell::Cell;
 
 mod bridge_windows;
 mod capability_entries;
+mod expansion_rom;
 mod extended;
 mod msix_table;
 mod segment_group;
