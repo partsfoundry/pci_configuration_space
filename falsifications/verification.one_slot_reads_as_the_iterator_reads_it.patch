@@ -14,7 +14,7 @@ Region: 1 src/lib.rs read_base_address_register sha256:7eabd6576559e4ae223cfa5f1
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1405,11 +1405,10 @@
+@@ -1435,11 +1435,10 @@
      // read from slot 0. At most five reads, and no writes.
      let mut upper_half = false;
      for before in 0..slot {

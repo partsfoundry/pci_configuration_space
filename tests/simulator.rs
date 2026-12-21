@@ -1,10 +1,18 @@
 //! The simulated configuration space, used from outside the crate as a caller would.
 
 use pci_configuration_space::{
-    BaseAddressRegisterSlot, BusDeviceFunction, CAPABILITY_ID_MESSAGE_SIGNALED_INTERRUPT,
-    CAPABILITY_ID_MESSAGE_SIGNALED_INTERRUPT_EXTENDED, ConfigurationAccess, Register, SegmentGroup,
-    SegmentGroupError, SimulatedConfigurationSpace, capability_entries,
-    extended_capability_entries, read_base_address_registers, walk,
+    BRIDGE_EXPANSION_ROM_BASE_ADDRESS_REGISTER, BRIDGE_IO_BASE_REGISTER,
+    BRIDGE_IO_BASE_UPPER_16_BITS_REGISTER, BRIDGE_IO_LIMIT_REGISTER,
+    BRIDGE_IO_LIMIT_UPPER_16_BITS_REGISTER, BRIDGE_MEMORY_BASE_REGISTER,
+    BRIDGE_MEMORY_LIMIT_REGISTER, BRIDGE_PREFETCHABLE_MEMORY_BASE_REGISTER,
+    BRIDGE_PREFETCHABLE_MEMORY_BASE_UPPER_32_BITS_REGISTER,
+    BRIDGE_PREFETCHABLE_MEMORY_LIMIT_REGISTER,
+    BRIDGE_PREFETCHABLE_MEMORY_LIMIT_UPPER_32_BITS_REGISTER, BaseAddressRegisterSlot,
+    BusDeviceFunction, CAPABILITY_ID_MESSAGE_SIGNALED_INTERRUPT,
+    CAPABILITY_ID_MESSAGE_SIGNALED_INTERRUPT_EXTENDED, ConfigurationAccess,
+    ENDPOINT_EXPANSION_ROM_BASE_ADDRESS_REGISTER, Register, SegmentGroup, SegmentGroupError,
+    SimulatedConfigurationSpace, capability_entries, extended_capability_entries, read,
+    read_base_address_registers, walk,
 };
 use std::hint::black_box;
 use std::time::Instant;
@@ -390,4 +398,120 @@ fn a_space_serving_another_segment_group_names_that_group() {
 fn a_simulated_configuration_space_shares_between_threads() {
     fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<SimulatedConfigurationSpace>();
+}
+
+#[test]
+fn the_bridge_window_and_expansion_rom_constants_land_at_their_offsets() {
+    // Every constant names its offset and width, which is the whole public layout this part adds.
+    assert_eq!(BRIDGE_IO_BASE_REGISTER, Register::<u8>::new(0x1c));
+    assert_eq!(BRIDGE_IO_LIMIT_REGISTER, Register::<u8>::new(0x1d));
+    assert_eq!(BRIDGE_MEMORY_BASE_REGISTER, Register::<u16>::new(0x20));
+    assert_eq!(BRIDGE_MEMORY_LIMIT_REGISTER, Register::<u16>::new(0x22));
+    assert_eq!(
+        BRIDGE_PREFETCHABLE_MEMORY_BASE_REGISTER,
+        Register::<u16>::new(0x24)
+    );
+    assert_eq!(
+        BRIDGE_PREFETCHABLE_MEMORY_LIMIT_REGISTER,
+        Register::<u16>::new(0x26)
+    );
+    assert_eq!(
+        BRIDGE_PREFETCHABLE_MEMORY_BASE_UPPER_32_BITS_REGISTER,
+        Register::<u32>::new(0x28)
+    );
+    assert_eq!(
+        BRIDGE_PREFETCHABLE_MEMORY_LIMIT_UPPER_32_BITS_REGISTER,
+        Register::<u32>::new(0x2c)
+    );
+    assert_eq!(
+        BRIDGE_IO_BASE_UPPER_16_BITS_REGISTER,
+        Register::<u16>::new(0x30)
+    );
+    assert_eq!(
+        BRIDGE_IO_LIMIT_UPPER_16_BITS_REGISTER,
+        Register::<u16>::new(0x32)
+    );
+    assert_eq!(
+        ENDPOINT_EXPANSION_ROM_BASE_ADDRESS_REGISTER,
+        Register::<u32>::new(0x30)
+    );
+    assert_eq!(
+        BRIDGE_EXPANSION_ROM_BASE_ADDRESS_REGISTER,
+        Register::<u32>::new(0x38)
+    );
+
+    // On a bridge, the input and output window's base and limit are the two bytes of 0x1c.
+    let bridge = at(0, 1, 0);
+    let mut space = SimulatedConfigurationSpace::new();
+    space.add_bridge(bridge, 0x1b36, 0x000c, 0, 1, 1);
+    space.set_register(bridge, Register::new(0x1c), 0xddcc_bbaa, 0);
+    assert_eq!(read(bridge, &space, BRIDGE_IO_BASE_REGISTER), 0xaa);
+    assert_eq!(read(bridge, &space, BRIDGE_IO_LIMIT_REGISTER), 0xbb);
+
+    // The memory window's base and limit are the two words of 0x20.
+    space.set_register(bridge, Register::new(0x20), 0x2222_1111, 0);
+    assert_eq!(read(bridge, &space, BRIDGE_MEMORY_BASE_REGISTER), 0x1111);
+    assert_eq!(read(bridge, &space, BRIDGE_MEMORY_LIMIT_REGISTER), 0x2222);
+
+    // The prefetchable memory window's base and limit are the two words of 0x24, and their upper
+    // halves are the dwords at 0x28 and 0x2c.
+    space.set_register(bridge, Register::new(0x24), 0x4444_3333, 0);
+    space.set_register(bridge, Register::new(0x28), 0x6666_5555, 0);
+    space.set_register(bridge, Register::new(0x2c), 0x8888_7777, 0);
+    assert_eq!(
+        read(bridge, &space, BRIDGE_PREFETCHABLE_MEMORY_BASE_REGISTER),
+        0x3333
+    );
+    assert_eq!(
+        read(bridge, &space, BRIDGE_PREFETCHABLE_MEMORY_LIMIT_REGISTER),
+        0x4444
+    );
+    assert_eq!(
+        read(
+            bridge,
+            &space,
+            BRIDGE_PREFETCHABLE_MEMORY_BASE_UPPER_32_BITS_REGISTER
+        ),
+        0x6666_5555
+    );
+    assert_eq!(
+        read(
+            bridge,
+            &space,
+            BRIDGE_PREFETCHABLE_MEMORY_LIMIT_UPPER_32_BITS_REGISTER
+        ),
+        0x8888_7777
+    );
+
+    // A 32-bit input and output window's upper halves share the dword at 0x30, and a bridge's
+    // expansion ROM register is the dword at 0x38.
+    space.set_register(bridge, Register::new(0x30), 0xaaaa_9999, 0);
+    space.set_register(bridge, Register::new(0x38), 0xffff_f800, 0);
+    assert_eq!(
+        read(bridge, &space, BRIDGE_IO_BASE_UPPER_16_BITS_REGISTER),
+        0x9999
+    );
+    assert_eq!(
+        read(bridge, &space, BRIDGE_IO_LIMIT_UPPER_16_BITS_REGISTER),
+        0xaaaa
+    );
+    assert_eq!(
+        read(bridge, &space, BRIDGE_EXPANSION_ROM_BASE_ADDRESS_REGISTER),
+        0xffff_f800
+    );
+
+    // An endpoint header's expansion ROM register sits at 0x30, the dword a bridge gives to the
+    // input and output upper half.
+    let endpoint = at(0, 2, 0);
+    let mut endpoint_space = SimulatedConfigurationSpace::new();
+    endpoint_space.add_function(endpoint, 0x1af4, 0x1042);
+    endpoint_space.set_register(endpoint, Register::new(0x30), 0x0000_2000, 0);
+    assert_eq!(
+        read(
+            endpoint,
+            &endpoint_space,
+            ENDPOINT_EXPANSION_ROM_BASE_ADDRESS_REGISTER
+        ),
+        0x0000_2000
+    );
 }

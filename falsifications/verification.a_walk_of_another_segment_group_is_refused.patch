@@ -18,7 +18,7 @@ Region: 1 src/lib.rs walk sha256:1943c174628a2dadf060eeadd984d3d8e8f945695c55e5c
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -899,7 +899,6 @@
+@@ -926,7 +926,6 @@
      root_bus: u8,
      ceiling: u16,
  ) -> Result<Walk<'_, A>, SegmentGroupError> {

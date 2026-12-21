@@ -13,7 +13,7 @@ Region: 1 src/lib.rs size_from_mask sha256:7fec22c81598d95a28822e6cf94c0ac7b508a
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -1300,9 +1300,6 @@
+@@ -1330,9 +1330,6 @@
          return Err(MaskCause::NoWritableBits);
      }
      let size = 1 << mask.trailing_zeros();

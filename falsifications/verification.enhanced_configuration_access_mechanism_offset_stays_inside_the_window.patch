@@ -14,7 +14,7 @@ Region: 1 src/lib.rs BusDeviceFunction::enhanced_configuration_access_mechanism_
 diff --git a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -220,7 +220,7 @@
+@@ -253,7 +253,7 @@
      #[doc(alias = "ECAM offset")]
      #[must_use]
      pub const fn enhanced_configuration_access_mechanism_offset(self) -> u32 {
