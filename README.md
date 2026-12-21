@@ -181,6 +181,11 @@ Twenty-two Kani harnesses cover every input; [`docs/what-is-proven.md`](https://
   `ENDPOINT_EXPANSION_ROM_BASE_ADDRESS_REGISTER` at `0x30` of a type-0 header and
   `BRIDGE_EXPANSION_ROM_BASE_ADDRESS_REGISTER` at `0x38` of a type-1 header. Bits 31:11 hold the
   ROM base address, bits 10:1 are reserved, and bit 0 enables decoding.
+- `bridge_io_window`, `bridge_memory_window` and `bridge_prefetchable_memory_window`: the type-1
+  bridge header's I/O, memory and prefetchable memory windows, decoded read-only into
+  `BridgeIoWindow`, `BridgeMemoryWindow` and `BridgePrefetchableMemoryWindow`. Each answers a base
+  and inclusive limit physical address, a closed flag, and the 32-bit I/O or 64-bit prefetchable
+  memory width flag.
 - `capability_entries`: every entry of the capability list, whatever its identifier. Each entry's
   `register` turns an offset relative to the capability into a checked `Register`.
 - `extended_capability_entries`: every entry of the extended capability list of a PCI Express function,
@@ -253,12 +258,12 @@ assert!(found.iter().any(|f| f.bus_device_function() == endpoint));
 ```
 
 The crate sizes base address registers with the all-ones probe and restores the original value;
-it never programs or assigns a base address. It also names the bridge window and expansion ROM
-base address register constants read-only, and adds no setter for a bridge window or an expansion
-ROM address: programming a window or ROM address belongs to the caller. A caller relocating a
-window on a machine whose firmware prepared nothing writes the assignment itself, owning a free,
-properly aligned range inside every bridge window in front of the function. A separate allocator
-crate, filed as
+it never programs or assigns a base address. It decodes a bridge's I/O, memory and prefetchable
+memory windows read-only, and names its expansion ROM base address register constants read-only. It
+adds no setter for a bridge window or an expansion ROM address, and programming either belongs to
+the caller. A caller relocating a window on a machine whose firmware prepared nothing writes the
+assignment itself, owning a free, properly aligned range inside every bridge window in front of the
+function. A separate allocator crate, filed as
 [partsfoundry/pci_configuration_space#61](https://github.com/partsfoundry/pci_configuration_space/issues/61),
 will own PCI bus resource allocation (windows, bus numbers and bridge windows); this crate is its
 register layer.
@@ -371,12 +376,19 @@ cd fuzz && cargo +nightly fuzz run pci_configuration_space_walks -- -max_total_t
 - The rule that `walk` reads device 0 alone behind a PCI Express downstream port has run on no
   hardware. A port with no PCI Express capability, or with the wrong port type in it, gets the full
   scan, so a device that answers to every device number there still appears 32 times.
-- The crate does not size or assign a bridge's own windows.
+- The crate decodes a bridge's window base and limit read-only and does not program or assign a
+  bridge window.
+- A bridge that lacks the optional I/O or prefetchable memory window reads zeros in that window's
+  base and limit registers. `bridge_io_window` answers an open window at 0 with limit `0xfff`, and
+  `bridge_prefetchable_memory_window` one at 0 with limit `0xf_ffff`. Reads cannot tell a missing
+  window from one programmed at 0; FreeBSD's `pcib_probe_windows` and Linux's
+  `pci_read_bridge_windows` use a write probe, which this read-only crate leaves to the caller.
 - The one-register helpers, `header_type`, `is_multifunction`, `command`, `write_command`,
-  `interrupt_pin` and `bridge_buses`, do not compare the segment group of the address they are
-  given with the one the access serves, because they answer a value or their own refusal rather
-  than `SegmentGroupError`. The walks refuse, and a caller that keeps an address beside a window
-  of its own compares `BusDeviceFunction::segment_group` with `ConfigurationAccess::segment_group`.
+  `interrupt_pin`, `bridge_buses`, `bridge_io_window`, `bridge_memory_window` and
+  `bridge_prefetchable_memory_window`, do not compare the segment group of the address they are
+  given with the one the access serves. They answer a value or their own refusal rather than
+  `SegmentGroupError`. The walks refuse, and a caller that keeps an address beside a window of its
+  own compares `BusDeviceFunction::segment_group` with `ConfigurationAccess::segment_group`.
 - `walk` scans the buses behind one root bus through one ECAM window. A machine whose firmware
   describes several host bridges, each with its own root bus or its own window, needs one walk per
   root bus, each through its own window's access and ceiling, and one walk per segment group.

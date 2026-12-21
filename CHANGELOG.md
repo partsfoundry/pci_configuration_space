@@ -24,6 +24,12 @@ sentence beside it.
   that assigns a window or a ROM address writes the register it reads here. Programming a bridge
   window or an expansion ROM address belongs to the caller, through `ConfigurationAccess` and
   `write`, and the crate adds no setter for either, keeping the ruling of #47.
+- The crate decodes the type-1 bridge header's I/O, memory and prefetchable memory windows read-only
+  with `bridge_io_window`, `bridge_memory_window` and `bridge_prefetchable_memory_window`, which
+  answer `BridgeIoWindow`, `BridgeMemoryWindow` and `BridgePrefetchableMemoryWindow`. Each window
+  carries a base and inclusive limit physical address, a closed flag and a width flag for the I/O
+  and prefetchable memory forms. The crate adds no setter for a bridge window, and programming a
+  bridge window belongs to the caller through `ConfigurationAccess` and `write`.
 ### Breaking changes
 
 - `ConfigurationAccess`'s six accessors (`read_u32`, `write_u32`, `read_u16`, `write_u16`,
