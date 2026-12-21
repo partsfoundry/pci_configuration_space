@@ -8,7 +8,9 @@ base address register with the all-ones probe and restores the original value; i
 or assigns a base address. It also names the bridge window and expansion ROM base address register
 constants read-only, and programming a bridge window or an expansion ROM address belongs to the
 caller. It decodes a bridge's I/O, memory and prefetchable memory window base and limit registers
-read-only. A caller that relocates a window
+read-only. It sizes and decodes the expansion ROM base address register read-only; the probe
+turns decoding off around the all-ones write and restores the command word, and programming an
+expansion ROM address belongs to the caller. A caller that relocates a window
 on a machine whose firmware prepared nothing writes the assignment itself, owning the placement: a
 free, properly aligned range inside every bridge window in front of the function. Assignment
 belongs to a separate allocator crate,
