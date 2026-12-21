@@ -14,7 +14,9 @@ use pci_configuration_space::{
     SimulatedConfigurationSpace, capability_entries, extended_capability_entries, read,
     read_base_address_registers, walk,
 };
+use std::collections::BTreeMap;
 use std::hint::black_box;
+use std::sync::Mutex;
 use std::time::Instant;
 
 /// How many times each timed operation runs. The figure printed is the fastest run, because the
@@ -22,8 +24,13 @@ use std::time::Instant;
 /// runs the tests in parallel and a runner is shared. The figure is not a benchmark.
 const TIMED_RUNS: u32 = 500;
 
+// How many lookups one host-reference sample performs. The reference is a small standard-library
+// map behind a mutex, shaped like the simulated space's pages, so a regression in this crate cannot
+// slow it while a loaded host slows the reference and the timed operations together.
+const REFERENCE_LOOKUPS_PER_SAMPLE: u8 = 64;
+
 // The ceilings for the timing check, in nanoseconds, each about three times the slowest figure this
-// harness printed while it was written: 8.4 to 10.4 microseconds for the bus walk and 1.2 to 1.6
+// harness printed on an unloaded host: 8.4 to 10.4 microseconds for the bus walk and 1.2 to 1.6
 // microseconds for the capability lookup, seven runs on 2026-12-15 in the unoptimized profile
 // `cargo test` builds.
 //
@@ -34,14 +41,40 @@ const TIMED_RUNS: u32 = 500;
 // answers every read through a map. What this test is for is a regression in this crate, caught on
 // every pull request, so its ceiling is set from what it measures here.
 //
-// Four times was tried first and is too loose. Each operation timed at ten times its cost, by
-// running it ten times inside the loop, printed 40.1 and 6.0 microseconds, which a ceiling of 40
-// microseconds caught by 64 nanoseconds. Three times keeps the margin over the noise, which moved
-// the figure by under a quarter between runs. The ten times case then broke both ceilings when it
-// was tried: 43.4 microseconds against 30, and 4.2 against 3.6. This is a timing check, not a
-// benchmark.
+// Ten times the cost breaks both ceilings: the same loop run with each operation repeated ten times
+// inside it printed 43.4 microseconds and 4.2 microseconds, against these 30 and 3.6. This is a
+// timing check, not a benchmark.
 const BUS_0_CEILING_NANOSECONDS: u128 = 30_000;
 const MSIX_CEILING_NANOSECONDS: u128 = 3_600;
+
+// The ceilings above hold on an unloaded host. A host running other work, such as a mutation run,
+// slows both the timed operations and the reference workload, so each ceiling is scaled in
+// proportion to the measured host load: the fastest host-reference run over the reference figure
+// below, never below the unloaded ceiling. On 2026-12-21 a mutation run slowed the fastest of 500
+// bus walks to 30,454 ns, over the unloaded 30,000 ns ceiling; the reference raises the ceiling in
+// the same proportion while a regression in this crate leaves the reference unchanged and still
+// breaks the ceiling. The value below is the slowest host-reference figure printed by seven
+// unloaded runs of this test on 2026-12-21, in the unoptimized profile `cargo test` builds.
+const REFERENCE_QUIET_NANOSECONDS: u128 = 18_657;
+
+// One sample of the host-reference workload: `REFERENCE_LOOKUPS_PER_SAMPLE` lookups in a three-entry
+// standard-library map behind a mutex. It never calls this crate, so a regression here cannot move
+// it. The key and the returned total are passed through `black_box` so neither build inlines the
+// lookups away.
+fn host_reference_sample(reference_map: &Mutex<BTreeMap<u8, u32>>) -> u32 {
+    let mut total = 0u32;
+    for lookup in 0..REFERENCE_LOOKUPS_PER_SAMPLE {
+        let key = black_box(lookup % 3);
+        let value = reference_map
+            .lock()
+            .unwrap()
+            .get(&key)
+            .copied()
+            .unwrap_or(0);
+        total = total.wrapping_add(value);
+    }
+    total
+}
 
 fn at(bus: u8, device: u8, function: u8) -> BusDeviceFunction {
     BusDeviceFunction::new(bus, device, function).unwrap()
@@ -339,17 +372,28 @@ fn the_two_operations_the_comparison_times_stay_under_their_ceilings() {
         Some(CAPABILITY_ID_MESSAGE_SIGNALED_INTERRUPT_EXTENDED)
     );
 
+    let mut reference_map: BTreeMap<u8, u32> = BTreeMap::new();
+    reference_map.insert(0, 0);
+    reference_map.insert(1, 1);
+    reference_map.insert(2, 2);
+    let reference_map = Mutex::new(reference_map);
+
+    let mut reference = u128::MAX;
     let mut bus_0 = u128::MAX;
+    let mut msix = u128::MAX;
     for _ in 0..TIMED_RUNS {
+        let start = Instant::now();
+        let sample = host_reference_sample(&reference_map);
+        let elapsed = start.elapsed().as_nanos();
+        black_box(sample);
+        reference = reference.min(elapsed);
+
         let start = Instant::now();
         let functions = walk(&space, SegmentGroup::ZERO, 0, 1).unwrap().count();
         let elapsed = start.elapsed().as_nanos();
         black_box(functions);
         bus_0 = bus_0.min(elapsed);
-    }
 
-    let mut msix = u128::MAX;
-    for _ in 0..TIMED_RUNS {
         let start = Instant::now();
         let msix_entry = capability_entries(function, &space).unwrap().nth(2);
         let elapsed = start.elapsed().as_nanos();
@@ -357,16 +401,21 @@ fn the_two_operations_the_comparison_times_stay_under_their_ceilings() {
         msix = msix.min(elapsed);
     }
 
+    let load = reference.max(REFERENCE_QUIET_NANOSECONDS);
+    let bus_0_ceiling = BUS_0_CEILING_NANOSECONDS * load / REFERENCE_QUIET_NANOSECONDS;
+    let msix_ceiling = MSIX_CEILING_NANOSECONDS * load / REFERENCE_QUIET_NANOSECONDS;
+
+    println!("host reference: {reference} ns");
     println!("bus 0's functions: {bus_0} ns");
     println!("MSI-X as the third capability: {msix} ns");
 
     assert!(
-        bus_0 <= BUS_0_CEILING_NANOSECONDS,
-        "bus 0's functions: {bus_0} ns"
+        bus_0 <= bus_0_ceiling,
+        "bus 0's functions: {bus_0} ns against a ceiling of {bus_0_ceiling} ns"
     );
     assert!(
-        msix <= MSIX_CEILING_NANOSECONDS,
-        "MSI-X capability: {msix} ns"
+        msix <= msix_ceiling,
+        "MSI-X capability: {msix} ns against a ceiling of {msix_ceiling} ns"
     );
 }
 
