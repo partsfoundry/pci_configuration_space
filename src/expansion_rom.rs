@@ -102,6 +102,11 @@ impl ExpansionRomBaseAddressRegister {
 /// ([`BaseAddressRegisterError::NotServed`]), a header that is neither type 0 nor 1
 /// ([`BaseAddressRegisterError::UnsupportedHeaderType`]) or an unsizable mask.
 ///
+/// # Errors
+///
+/// [`BaseAddressRegisterError::NoWritableBits`] and [`BaseAddressRegisterError::MaskNotContiguous`]
+/// when the probe's mask cannot be sized, after the registers are restored.
+///
 /// ```
 /// use core::cell::Cell;
 /// use pci_configuration_space::{BusDeviceFunction, ConfigurationAccess, Register, read_expansion_rom_base_address_register};
@@ -122,11 +127,6 @@ impl ExpansionRomBaseAddressRegister {
 /// assert_eq!(rom.word.get(), 0x4000_0001);
 /// ```
 /// Name: provisional, minted 2026-12-21 (UTC) by lane/71-expansion-rom-reader. Follows `read_base_address_register`.
-///
-/// # Errors
-///
-/// [`BaseAddressRegisterError::NoWritableBits`] and [`BaseAddressRegisterError::MaskNotContiguous`]
-/// when the probe's mask cannot be sized, after the registers are restored.
 pub fn read_expansion_rom_base_address_register<A: ConfigurationAccess + ?Sized>(
     function: BusDeviceFunction,
     access: &A,
