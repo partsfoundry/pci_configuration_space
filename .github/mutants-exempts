@@ -27,3 +27,4 @@ src/bridge.rs: replace | with ^ in bridge_prefetchable_memory_window # the shift
 src/bridge.rs: replace > with >= in bridge_io_window # the base's low 12 bits are zero and the limit's low 12 bits are all ones, so base and limit are never equal
 src/bridge.rs: replace > with >= in bridge_memory_window # the base's low 20 bits are zero and the limit's low 20 bits are all ones, so the two are never equal
 src/bridge.rs: replace > with >= in bridge_prefetchable_memory_window # the base's low 20 bits are zero and the limit's low 20 bits are all ones, so the two are never equal
+src/expansion_rom.rs: replace | with ^ in read_expansion_rom_base_address_register # the two command bits are different bits, so | and ^ give the same mask
