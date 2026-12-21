@@ -13,7 +13,7 @@ use pci_configuration_space::{
     ConfigurationAccess, ENDPOINT_EXPANSION_ROM_BASE_ADDRESS_REGISTER, Register, SegmentGroup,
     SegmentGroupError, SimulatedConfigurationSpace, bridge_io_window, bridge_memory_window,
     bridge_prefetchable_memory_window, capability_entries, extended_capability_entries, read,
-    read_base_address_registers, walk,
+    read_base_address_registers, read_expansion_rom_base_address_register, walk,
 };
 use std::collections::BTreeMap;
 use std::hint::black_box;
@@ -632,4 +632,90 @@ fn a_simulated_bridge_decodes_both_prefetchable_memory_window_forms() {
     assert_eq!(window.limit_physical_address(), 0x345f_ffff);
     assert!(!window.is_closed());
     assert!(!window.is_64_bit());
+}
+
+/// **The reader sizes and restores a simulated endpoint ROM at 0x30.**
+#[test]
+fn the_expansion_rom_reader_sizes_and_restores_an_endpoint_rom() {
+    let function = at(0, 2, 0);
+    let mut space = SimulatedConfigurationSpace::new();
+    space.add_function(function, 0x1af4, 0x1041);
+    space.set_register(
+        function,
+        ENDPOINT_EXPANSION_ROM_BASE_ADDRESS_REGISTER,
+        0x4000_0001,
+        0xffff_f801,
+    );
+    let register = read_expansion_rom_base_address_register(function, &space)
+        .unwrap()
+        .unwrap();
+    assert_eq!(register.base_physical_address(), 0x4000_0000);
+    assert_eq!(register.size_bytes(), 0x800);
+    assert!(register.is_enabled());
+    assert_eq!(
+        read(
+            function,
+            &space,
+            ENDPOINT_EXPANSION_ROM_BASE_ADDRESS_REGISTER
+        ),
+        0x4000_0001
+    );
+}
+
+/// **A simulated bridge selects its ROM at 0x38**, not the dword at 0x30.
+#[test]
+fn the_expansion_rom_reader_selects_a_bridge_rom_at_0x38() {
+    let function = at(0, 1, 0);
+    let mut space = SimulatedConfigurationSpace::new();
+    space.add_bridge(function, 0x1b36, 0x000c, 0, 1, 1);
+    space.set_register(
+        function,
+        ENDPOINT_EXPANSION_ROM_BASE_ADDRESS_REGISTER,
+        0x1000_0001,
+        0xffff_f801,
+    );
+    space.set_register(
+        function,
+        BRIDGE_EXPANSION_ROM_BASE_ADDRESS_REGISTER,
+        0x4000_0001,
+        0xffff_f801,
+    );
+    let register = read_expansion_rom_base_address_register(function, &space)
+        .unwrap()
+        .unwrap();
+    assert_eq!(register.base_physical_address(), 0x4000_0000);
+    assert_eq!(register.size_bytes(), 0x800);
+    assert!(register.is_enabled());
+    assert_eq!(
+        read(function, &space, BRIDGE_EXPANSION_ROM_BASE_ADDRESS_REGISTER),
+        0x4000_0001
+    );
+    assert_eq!(
+        read(
+            function,
+            &space,
+            ENDPOINT_EXPANSION_ROM_BASE_ADDRESS_REGISTER
+        ),
+        0x1000_0001
+    );
+}
+
+/// **An empty ROM register reads `None`** and stays zero.
+#[test]
+fn an_empty_expansion_rom_register_reads_none_and_stays_zero() {
+    let function = at(0, 2, 0);
+    let mut space = SimulatedConfigurationSpace::new();
+    space.add_function(function, 0x1af4, 0x1041);
+    assert_eq!(
+        read_expansion_rom_base_address_register(function, &space),
+        Ok(None)
+    );
+    assert_eq!(
+        read(
+            function,
+            &space,
+            ENDPOINT_EXPANSION_ROM_BASE_ADDRESS_REGISTER
+        ),
+        0
+    );
 }

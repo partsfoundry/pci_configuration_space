@@ -30,6 +30,11 @@ sentence beside it.
   carries a base and inclusive limit physical address, a closed flag and a width flag for the I/O
   and prefetchable memory forms. The crate adds no setter for a bridge window, and programming a
   bridge window belongs to the caller through `ConfigurationAccess` and `write`.
+- The crate sizes and decodes the expansion ROM base address register of a type-0 or type-1 header
+  read-only with `read_expansion_rom_base_address_register`, which answers
+  `ExpansionRomBaseAddressRegister` and refuses any other header layout with the new
+  `UnsupportedHeaderType` variant of `BaseAddressRegisterError`. The probe restores the ROM register
+  and the command word, and the crate adds no setter for an expansion ROM address.
 ### Breaking changes
 
 - `ConfigurationAccess`'s six accessors (`read_u32`, `write_u32`, `read_u16`, `write_u16`,

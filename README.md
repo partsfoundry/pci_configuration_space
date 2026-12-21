@@ -177,10 +177,13 @@ Twenty-two Kani harnesses cover every input; [`docs/what-is-proven.md`](https://
   `BRIDGE_IO_BASE_UPPER_16_BITS_REGISTER` and `BRIDGE_IO_LIMIT_UPPER_16_BITS_REGISTER`. Each is a
   `Register<T>` at the offset the PCI-to-PCI Bridge Architecture Specification 1.2, section 3.2,
   gives it, and a base register states the window's width in its low nibble.
-- The expansion ROM base address register of both header layouts, read-only:
-  `ENDPOINT_EXPANSION_ROM_BASE_ADDRESS_REGISTER` at `0x30` of a type-0 header and
-  `BRIDGE_EXPANSION_ROM_BASE_ADDRESS_REGISTER` at `0x38` of a type-1 header. Bits 31:11 hold the
-  ROM base address, bits 10:1 are reserved, and bit 0 enables decoding.
+- Expansion ROM base address register constants, read-only:
+  `ENDPOINT_EXPANSION_ROM_BASE_ADDRESS_REGISTER` (`0x30`, type 0) and
+  `BRIDGE_EXPANSION_ROM_BASE_ADDRESS_REGISTER` (`0x38`, type 1). Bits 31:11 hold the ROM base
+  address, bits 10:1 are reserved, and bit 0 enables decoding.
+- `read_expansion_rom_base_address_register`: typed `ExpansionRomBaseAddressRegister` for type-0
+  and type-1 headers with base address, size and enable bit, sized by the all-ones probe with
+  decoding off and restored afterwards.
 - `bridge_io_window`, `bridge_memory_window` and `bridge_prefetchable_memory_window`: the type-1
   bridge header's I/O, memory and prefetchable memory windows, decoded read-only into
   `BridgeIoWindow`, `BridgeMemoryWindow` and `BridgePrefetchableMemoryWindow`. Each answers a base
@@ -257,15 +260,14 @@ assert!(found.iter().any(|f| f.bus_device_function() == endpoint));
 # }
 ```
 
-The crate sizes base address registers with the all-ones probe and restores the original value;
-it never programs or assigns a base address. It decodes a bridge's I/O, memory and prefetchable
-memory windows read-only, and names its expansion ROM base address register constants read-only. It
-adds no setter for a bridge window or an expansion ROM address, and programming either belongs to
-the caller. A caller relocating a window on a machine whose firmware prepared nothing writes the
-assignment itself, owning a free, properly aligned range inside every bridge window in front of the
-function. A separate allocator crate, filed as
+The crate sizes base address registers by the all-ones probe, restores the original, and never
+programs or assigns a base address. It decodes a bridge's I/O, memory and prefetchable memory
+windows, and sizes and decodes the expansion ROM base address register, read-only. No setter exists
+for a bridge window or expansion ROM address; the caller programs either. A caller relocating a
+window on a machine whose firmware prepared nothing writes the assignment: a free, properly aligned
+range in every bridge window in front of the function. The planned allocator crate,
 [partsfoundry/pci_configuration_space#61](https://github.com/partsfoundry/pci_configuration_space/issues/61),
-will own PCI bus resource allocation (windows, bus numbers and bridge windows); this crate is its
+will own PCI bus resource allocation (windows, bus numbers, bridge windows); this crate is its
 register layer.
 
 ## Building, testing and proving
@@ -376,8 +378,8 @@ cd fuzz && cargo +nightly fuzz run pci_configuration_space_walks -- -max_total_t
 - The rule that `walk` reads device 0 alone behind a PCI Express downstream port has run on no
   hardware. A port with no PCI Express capability, or with the wrong port type in it, gets the full
   scan, so a device that answers to every device number there still appears 32 times.
-- The crate decodes a bridge's window base and limit read-only and does not program or assign a
-  bridge window.
+- The crate decodes bridge windows and sizes the expansion ROM base address register read-only;
+  it programs or assigns neither a bridge window nor an expansion ROM address.
 - A bridge that lacks the optional I/O or prefetchable memory window reads zeros in that window's
   base and limit registers. `bridge_io_window` answers an open window at 0 with limit `0xfff`, and
   `bridge_prefetchable_memory_window` one at 0 with limit `0xf_ffff`. Reads cannot tell a missing

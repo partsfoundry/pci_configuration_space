@@ -31,11 +31,12 @@
 //! that will own PCI bus resource allocation (windows, bus numbers and the bridge windows they sit
 //! behind); this crate is its register layer.
 //!
-//! **The crate decodes the bridge windows, names their registers and the expansion ROM registers, and
-//! programs neither.** It decodes a type-1 header's I/O, memory and prefetchable memory window base
-//! and limit registers read-only into [`BridgeIoWindow`], [`BridgeMemoryWindow`] and
-//! [`BridgePrefetchableMemoryWindow`], and holds the ten window registers and the expansion ROM base
-//! address register of each header layout as read-only constants. It adds no setter for a bridge window
+//! **The crate decodes the bridge windows, names their registers, and sizes and decodes the
+//! expansion ROM base address register read-only with a probe that restores the ROM register and the
+//! command word; it programs neither.** It decodes a type-1 header's I/O, memory and prefetchable
+//! memory window base and limit registers read-only into [`BridgeIoWindow`], [`BridgeMemoryWindow`]
+//! and [`BridgePrefetchableMemoryWindow`], and holds the ten window registers and the expansion ROM
+//! base address register of each header layout as read-only constants. It adds no setter for a bridge window
 //! or an expansion ROM address, and programming a bridge window or an expansion ROM address belongs to
 //! the caller, through [`ConfigurationAccess`] and the register constants, keeping the ruling of
 //! [partsfoundry/pci_configuration_space#47](https://github.com/partsfoundry/pci_configuration_space/issues/47).
@@ -112,6 +113,7 @@ pub use capability_entries::{CapabilityEntries, CapabilityEntry, capability_entr
 pub use class_code::{BaseClass, ClassCode};
 pub use expansion_rom::{
     BRIDGE_EXPANSION_ROM_BASE_ADDRESS_REGISTER, ENDPOINT_EXPANSION_ROM_BASE_ADDRESS_REGISTER,
+    ExpansionRomBaseAddressRegister, read_expansion_rom_base_address_register,
 };
 pub use extended::{
     ExtendedCapabilityEntries, ExtendedCapabilityEntry, extended_capability_entries,
@@ -1188,8 +1190,9 @@ impl BaseAddressRegister {
     }
 }
 
-/// **Why [`read_base_address_register`] or [`read_base_address_registers`] refused a base
-/// address register slot** (`BaseAddressRegisterError`, PCI Local Bus Specification 3.0, section
+/// **Why [`read_base_address_register`], [`read_base_address_registers`] or
+/// [`read_expansion_rom_base_address_register`] refused a base
+/// address register slot or the expansion ROM register** (`BaseAddressRegisterError`, PCI Local Bus Specification 3.0, section
 /// 6.2.5.1): `offset` is the refused register's place in configuration space, and `slot` the slot
 /// a caller asked for that the header does not have.
 /// Name: ratified 2026-12-16 (UTC).
@@ -1243,6 +1246,15 @@ pub enum BaseAddressRegisterError {
         /// Name: ratified 2026-12-16 (UTC).
         slot: usize,
     },
+    /// The header layout is neither an endpoint (type 0) nor a bridge (type 1), the two layouts
+    /// whose expansion ROM base address register this crate decodes.
+    /// Name: provisional, minted 2026-12-21 (UTC) by lane/71-expansion-rom-reader. Names the refused header layout, following `header_type`.
+    #[non_exhaustive]
+    UnsupportedHeaderType {
+        /// The header layout code read, with the multifunction bit masked off.
+        /// Name: provisional, minted 2026-12-21 (UTC) by lane/71-expansion-rom-reader. Follows the `header_type` function in the crate root.
+        header_type: u8,
+    },
     /// The address names one segment group and the access is a window into another, so no slot
     /// was read: [`SegmentGroupError::NotServed`] in these functions' vocabulary. A caller sees it
     /// when it built the address for one ECAM window and passed the access for another.
@@ -1288,6 +1300,10 @@ impl fmt::Display for BaseAddressRegisterError {
             BaseAddressRegisterError::SlotOutOfRange { slot } => {
                 write!(f, "the header has no base address register slot {slot}")
             }
+            BaseAddressRegisterError::UnsupportedHeaderType { header_type } => write!(
+                f,
+                "header type {header_type:#04x} has no expansion ROM base address register this crate decodes"
+            ),
             BaseAddressRegisterError::NotServed { named, served } => write!(
                 f,
                 "segment group {} is not the one this access serves, segment group {}",
