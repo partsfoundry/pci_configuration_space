@@ -17,18 +17,21 @@ fn at_segment(segment_group: u16, bus: u8, device: u8, function: u8) -> BusDevic
 #[test]
 fn a_segment_group_tells_two_alike_functions_apart() {
     let first = at(0, 1, 0);
-    let second = at_segment(1, 0, 1, 0);
+    let other_segment_group = at_segment(1, 0, 1, 0);
     assert_eq!(first.segment_group(), SegmentGroup::ZERO);
-    assert_eq!(second.segment_group(), SegmentGroup::new(1));
-    assert_ne!(first, second, "a segment group is part of the address");
+    assert_eq!(other_segment_group.segment_group(), SegmentGroup::new(1));
+    assert_ne!(
+        first, other_segment_group,
+        "a segment group is part of the address"
+    );
     assert_eq!(
         first.enhanced_configuration_access_mechanism_offset(),
-        second.enhanced_configuration_access_mechanism_offset(),
+        other_segment_group.enhanced_configuration_access_mechanism_offset(),
         "each offset is inside its own window"
     );
     assert_eq!(first.to_string(), "00:01.0");
-    assert_eq!(second.to_string(), "0001:00:01.0");
-    assert!(first < second, "segment group 0 orders first");
+    assert_eq!(other_segment_group.to_string(), "0001:00:01.0");
+    assert!(first < other_segment_group, "segment group 0 orders first");
     assert_eq!(
         BusDeviceFunction::with_segment_group(SegmentGroup::new(1), 3, 32, 2),
         Err(BusDeviceFunctionError::DeviceOutOfRange { device: 32 }),
@@ -127,11 +130,11 @@ fn a_capability_walk_of_another_segment_group_is_refused() {
 
 /// A machine with two ECAM windows, seen through the access for the second: the fixture's own
 /// functions, with every address the walk builds in segment group 1.
-struct SecondWindow {
+struct OtherSegmentGroupWindow {
     inner: FakeCfg,
 }
 
-impl ConfigurationAccess for SecondWindow {
+impl ConfigurationAccess for OtherSegmentGroupWindow {
     fn segment_group(&self) -> SegmentGroup {
         SegmentGroup::new(1)
     }
@@ -150,7 +153,7 @@ impl ConfigurationAccess for SecondWindow {
 /// segment group 0 through the same window is the refusal.
 #[test]
 fn a_walk_of_the_segment_group_its_access_serves_reads_it() {
-    let window = SecondWindow {
+    let window = OtherSegmentGroupWindow {
         inner: FakeCfg::new(),
     };
     let found: Vec<_> = walk(&window, SegmentGroup::new(1), 0, 256)
