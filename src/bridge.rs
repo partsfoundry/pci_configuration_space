@@ -370,8 +370,8 @@ pub struct BridgePrefetchableMemoryWindow {
 }
 
 impl BridgePrefetchableMemoryWindow {
-    /// The lowest address the window forwards, from bits 15:4 of the base register, and in the 64-bit
-    /// form bits 63:32 from the upper 32 bits register.
+    /// The lowest address the window forwards, from bits 15:4 of the base register, and in the
+    /// 64-bit form bits 63:32 from the upper 32 bits register.
     /// Name: provisional, minted 2026-12-21 (UTC) by lane/70-bridge-window-decoders. Follows `BaseAddressRegister::base_physical_address`.
     #[must_use]
     pub const fn base_physical_address(&self) -> u64 {
