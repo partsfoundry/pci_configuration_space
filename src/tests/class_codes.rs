@@ -87,6 +87,13 @@ fn the_class_table_is_the_vendored_list() {
     }
     for class in 0..=0xffu16 {
         for subclass in 0..=0xffu16 {
+            // Under Miri each `ClassCode::from_code` walks the whole NAMES table, so the full
+            // 65,536-pair sweep exceeds the weekly job's 60-minute budget. `cargo test` runs it in
+            // full on every pull request; Miri checks both ends of every class byte's subclass
+            // field.
+            if cfg!(miri) && subclass != 0x00 && subclass != 0xff {
+                continue;
+            }
             let pair = (class << 8) | subclass;
             assert_eq!(
                 ClassCode::from_code(u32::from(pair) << 8).is_some(),

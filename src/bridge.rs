@@ -233,7 +233,8 @@ impl BridgeIoWindow {
 /// }
 ///
 /// // Base byte 0x41 and limit byte 0x51 select the 32-bit form; the upper halves are 1 and 2.
-/// let port = Words(&[(Register::new(0x1c), 0x5141), (Register::new(0x30), 0x0002_0001)]);
+/// let words = [(Register::new(0x1c), 0x5141), (Register::new(0x30), 0x0002_0001)];
+/// let port = Words(&words);
 /// let window = bridge_io_window(BusDeviceFunction::new(0, 1, 0).unwrap(), &port);
 /// assert_eq!(window.base_physical_address(), 0x0001_4000);
 /// assert_eq!(window.limit_physical_address(), 0x0002_5fff);
@@ -328,7 +329,8 @@ impl BridgeMemoryWindow {
 /// }
 ///
 /// // Base word 0x0020 and limit word 0x0030 cover 0x0020_0000 ..= 0x003f_ffff.
-/// let port = Words(&[(Register::new(0x20), 0x0030_0020)]);
+/// let words = [(Register::new(0x20), 0x0030_0020)];
+/// let port = Words(&words);
 /// let window = bridge_memory_window(BusDeviceFunction::new(0, 1, 0).unwrap(), &port);
 /// assert_eq!(window.base_physical_address(), 0x0020_0000);
 /// assert_eq!(window.limit_physical_address(), 0x003f_ffff);
@@ -432,8 +434,9 @@ impl BridgePrefetchableMemoryWindow {
 /// }
 ///
 /// // Base word 0x0031 selects the 64-bit form; the upper halves are both 1.
-/// let port =
-///     Words(&[(Register::new(0x24), 0x0041_0031), (Register::new(0x28), 1), (Register::new(0x2c), 1)]);
+/// let words =
+///     [(Register::new(0x24), 0x0041_0031), (Register::new(0x28), 1), (Register::new(0x2c), 1)];
+/// let port = Words(&words);
 /// let window = bridge_prefetchable_memory_window(BusDeviceFunction::new(0, 1, 0).unwrap(), &port);
 /// assert_eq!(window.base_physical_address(), 0x0000_0001_0030_0000);
 /// assert_eq!(window.limit_physical_address(), 0x0000_0001_004f_ffff);
