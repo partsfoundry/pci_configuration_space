@@ -407,9 +407,10 @@ cd fuzz && cargo +nightly fuzz run pci_configuration_space_walks -- -max_total_t
 
 ## How it differs from other crates
 
-`pci_types` 0.10.1, `virtio-drivers` 0.13.0, `pcie` 0.7.1, `pci-info` 0.5.2, `pcics` 0.3.2,
+`pci_types` 0.10.1, `virtio-drivers` 0.14.0, `pcie` 0.7.1, `pci-info` 0.5.3, `pcics` 0.3.2,
 `pci-driver` 0.1.4, `axdriver_pci` 0.2.0, `ez_pci` 1.2.0, `polished_pci` 0.2.2, `tinypci` 0.1.0,
-`pci` 0.0.1 and `acpi` 6.1.1 are the crates this one differs from, each read at the version named.
+`pci` 0.0.1 and `acpi` 7.0.0-pre2 are the crates this one differs from, each read at the version
+named.
 [`docs/how-it-differs.md`](https://github.com/partsfoundry/pci_configuration_space/blob/main/docs/how-it-differs.md)
 says where each one stops.
 
