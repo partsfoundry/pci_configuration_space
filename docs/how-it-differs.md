@@ -74,7 +74,8 @@ bus 0 took 244 to 340 nanoseconds, against 321 to 383 nanoseconds for `pci_types
 written by the caller and 749 to 807 nanoseconds for `virtio-drivers` 0.13.0. Against the same fake
 bus of four functions, finding MSI-X as the third of three capabilities took 33 to 43 nanoseconds,
 against 54 to 55 nanoseconds for `pci_types` and 15 to 23 nanoseconds for `virtio-drivers` 0.13.0,
-which returns the identifier alone. The fake bus's figures answer how fast the walk is.
+which locates the capability and decodes none of its MSI-X fields. The fake bus's figures answer how
+fast the walk is.
 
 Against `SimulatedConfigurationSpace`, the harness this crate ships, in release mode, listing bus 0
 took 1209 nanoseconds and finding MSI-X as the third of three capabilities took 231 nanoseconds,
