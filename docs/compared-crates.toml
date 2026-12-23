@@ -10,8 +10,8 @@ other-names = []
 
 [[crate]]
 name = "acpi"
-version = "6.1.1"
-read = 2026-12-15
+version = "7.0.0-pre2"
+read = 2026-12-23
 
 [[crate]]
 name = "pci_types"
@@ -20,8 +20,8 @@ read = 2026-12-13
 
 [[crate]]
 name = "virtio-drivers"
-version = "0.13.0"
-read = 2026-12-13
+version = "0.14.0"
+read = 2026-12-23
 
 [[crate]]
 name = "pcie"
@@ -30,8 +30,8 @@ read = 2026-12-13
 
 [[crate]]
 name = "pci-info"
-version = "0.5.2"
-read = 2026-12-13
+version = "0.5.3"
+read = 2026-12-23
 
 [[crate]]
 name = "pcics"

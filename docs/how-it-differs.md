@@ -24,8 +24,9 @@ behind); this crate is its register layer. The crates
 below cover part of that ground, and a caller choosing between them needs to know where each one
 stops.
 
-Each claim below rests on that crate's source on crates.io, read at the version named on
-2026-12-13 (UTC). Download counts here are all-time, then the last 90 days, on that date, and
+Each claim below rests on that crate's source on crates.io, read at the version named, on the date
+[`docs/compared-crates.toml`](https://github.com/partsfoundry/pci_configuration_space/blob/main/docs/compared-crates.toml)
+records for it. Download counts here are all-time, then the last 90 days, on 2026-12-13 (UTC), and
 they will drift. The timings against a fake bus come from a review on 2026-12-01 (UTC), three runs
 each, and no run since. The timings against `SimulatedConfigurationSpace`, the harness this crate
 ships, are measured from this repository by the command below its figure.
@@ -37,7 +38,7 @@ ships, are measured from this repository by the command below its figure.
   in a loop with no bound, so a list that points at itself never ends. It walks no bus and no
   extended capability list, its access methods are `unsafe fn`, it depends on `bit_field` and
   `bitflags`, and its package carries no tests.
-- [`virtio-drivers`](https://crates.io/crates/virtio-drivers) 0.13.0 gives one bus's functions,
+- [`virtio-drivers`](https://crates.io/crates/virtio-drivers) 0.14.0 gives one bus's functions,
   base address registers and capabilities inside a driver crate for virtual input and output
   devices. Its `enumerate_bus` scans one bus and follows no bridge, and it has no extended
   capability list. Its download count describes the whole driver crate, not this module.
@@ -45,7 +46,7 @@ ships, are measured from this repository by the command below its figure.
   allocates base address registers and sets up MSI-X over ECAM. It builds on `pci_types`, so it
   inherits the unbounded capability walk. It reaches memory through `mmio-api`, with `rdif-msi`,
   `rdif-pcie` and `thiserror` beneath it.
-- [`pci-info`](https://crates.io/crates/pci-info) 0.5.2 lists devices through a host operating
+- [`pci-info`](https://crates.io/crates/pci-info) 0.5.3 lists devices through a host operating
   system and parses headers captured beforehand. It reads no live configuration space of its own
   and sizes no base address register, so a kernel cannot use it.
 - [`pcics`](https://crates.io/crates/pcics) 0.3.2 decodes a configuration space that a program
@@ -70,10 +71,10 @@ list, MSI and MSI-X with the high half of the Message Address register.
 
 Against a fake bus of four functions that answers from an array, read on 2026-12-01 (UTC), listing
 bus 0 took 244 to 340 nanoseconds, against 321 to 383 nanoseconds for `pci_types` with the loop
-written by the caller and 749 to 807 nanoseconds for `virtio-drivers`. Against the same fake bus of
-four functions, finding MSI-X as the third of three capabilities took 33 to 43 nanoseconds, against
-54 to 55 nanoseconds for `pci_types` and 15 to 23 nanoseconds for `virtio-drivers`, which returns
-the identifier alone. The fake bus's figures answer how fast the walk is.
+written by the caller and 749 to 807 nanoseconds for `virtio-drivers` 0.13.0. Against the same fake
+bus of four functions, finding MSI-X as the third of three capabilities took 33 to 43 nanoseconds,
+against 54 to 55 nanoseconds for `pci_types` and 15 to 23 nanoseconds for `virtio-drivers` 0.13.0,
+which returns the identifier alone. The fake bus's figures answer how fast the walk is.
 
 Against `SimulatedConfigurationSpace`, the harness this crate ships, in release mode, listing bus 0
 took 1209 nanoseconds and finding MSI-X as the third of three capabilities took 231 nanoseconds,
@@ -91,7 +92,7 @@ bounds them with ceilings.
 
 ## No adapter for `pci_types` or `acpi`
 
-This crate ships no adapter for `pci_types` 0.10.1 or `acpi` 6.1.1. That is a choice, not an
+This crate ships no adapter for `pci_types` 0.10.1 or `acpi` 7.0.0-pre2. That is a choice, not an
 omission. The crate holds no dependency, so a bridge to another crate's trait belongs to the caller
 that owns both sides.
 
@@ -171,7 +172,7 @@ impl<A: ConfigurationAccess> acpi::Handler for Handler<'_, A> {
     }
 }
 #
-# /// The two items of `acpi` 6.1.1 this example names, so it compiles without that dependency.
+# /// The two items of `acpi` 7.0.0-pre2 this example names, so it compiles without that dependency.
 # mod acpi {
 #     #[derive(Clone, Copy)]
 #     pub struct PciAddress {
@@ -207,7 +208,7 @@ We did not ship the adapter because it sits on the far side of a migration. A ke
 implements `Handler` reads configuration space today, so a second trait in front of that access
 buys it nothing. The gain falls to a kernel that has adopted this crate for its walks and its
 checks, and there is none. Nor is `rust-osdev/acpi` a road: its maintainer owns `pci_types`, and
-`acpi` 6.1.1 requires it unconditionally after 6.0.1 dropped the optional marker. A consuming
+`acpi` 7.0.0-pre2 requires it unconditionally after 6.0.1 dropped the optional marker. A consuming
 change would put a second PCI crate in a tree that has one.
 
 A caller that writes the glue against `pci_types` directly gets none of these checks. A caller
