@@ -27,9 +27,8 @@ sentence beside it.
 - The crate decodes the type-1 bridge header's I/O, memory and prefetchable memory windows read-only
   with `bridge_io_window`, `bridge_memory_window` and `bridge_prefetchable_memory_window`, which
   answer `BridgeIoWindow`, `BridgeMemoryWindow` and `BridgePrefetchableMemoryWindow`. Each window
-  carries a base and inclusive limit physical address, a closed flag and a width flag for the I/O
-  and prefetchable memory forms. The crate adds no setter for a bridge window, and programming a
-  bridge window belongs to the caller through `ConfigurationAccess` and `write`.
+  carries a base and inclusive limit bus address, a closed flag and a width flag for the I/O
+  and prefetchable memory forms.
 - The crate sizes and decodes the expansion ROM base address register of a type-0 or type-1 header
   read-only with `read_expansion_rom_base_address_register`, which answers
   `ExpansionRomBaseAddressRegister` and refuses any other header layout with the new
@@ -37,6 +36,11 @@ sentence beside it.
   and the command word, and the crate adds no setter for an expansion ROM address.
 ### Breaking changes
 
+- `base_physical_address` becomes `base_bus_address` on `BaseAddressRegister` (`Bar` in 0.1.0),
+  `ExpansionRomBaseAddressRegister` and the three bridge windows, and `limit_physical_address`
+  becomes `limit_bus_address` on the windows. The value is an address on the bus, which a host
+  bridge may translate to a different processor physical address. The names round of #80 ratified the
+  eight names on 2026-12-24 (UTC), with the other 31 from the bridge window and expansion ROM work.
 - `ConfigurationAccess`'s six accessors (`read_u32`, `write_u32`, `read_u16`, `write_u16`,
   `read_u8` and `write_u8`) take `&self`, and every function, iterator and method generic over
   `A: ConfigurationAccess` takes `&A`. `segment_group(&self)` is unchanged. One shared window can

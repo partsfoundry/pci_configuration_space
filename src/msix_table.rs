@@ -7,7 +7,8 @@
 //! [`MessageSignaledInterruptExtendedCapability::set_entry_masked`] define the writes.
 //!
 //! Offsets the trait passes are bytes from the first byte of the table, not from the base address
-//! register: the caller maps the table at `base_address_register.base_physical_address() + capability.table_offset()`.
+//! register: the table starts at bus address `base_address_register.base_bus_address() + capability.table_offset()`,
+//! and the caller maps the processor's physical address for it.
 //! Error fields name the capability's configuration-space offset and the entry's end within the
 //! base address register, so no coordinate system shares a name with another.
 //!
@@ -35,8 +36,9 @@ use core::fmt;
 /// How the crate reaches an MSI-X vector table: the memory a function's table occupies, as a
 /// window the caller maps.
 ///
-/// The offsets are bytes from the first byte of the table, not from the base address register: a
-/// caller maps the table at `base_address_register.base_physical_address() + capability.table_offset()`. An
+/// The offsets are bytes from the first byte of the table, not from the base address register: the
+/// table starts at bus address `base_address_register.base_bus_address() + capability.table_offset()`, and the
+/// caller maps the processor's physical address for it. An
 /// implementation must reach the memory with volatile access, because the function reads the entry
 /// when it delivers an interrupt, and it takes `&mut self` so two writers stay distinguishable
 /// without interior mutability.

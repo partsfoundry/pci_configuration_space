@@ -96,8 +96,8 @@ in six steps:
 1. Call `message_signaled_interrupt_extended_capability` for the function's `MessageSignaledInterruptExtendedCapability`.
 2. Read the `BaseAddressRegister` that `table_base_address_register_index()` names with `read_base_address_register`, indexing the caller's own six slots.
 3. Call `message_control`, then `write_message_control` with `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_FUNCTION_MASK` set.
-4. Call `program_entry` for each entry the driver uses, through a caller implementation of
-   `MessageSignaledInterruptExtendedTableAccess` that maps the table at `base_address_register.base_physical_address() + table_offset()` and
+4. Call `program_entry` for each entry the driver uses, through the caller's
+   `MessageSignaledInterruptExtendedTableAccess`, which reaches the table at bus address `base_address_register.base_bus_address() + table_offset()` and
    writes with volatile access.
 5. Call `write_message_control` with `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENABLE` set and `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_FUNCTION_MASK` clear.
 6. Call `set_entry_masked(false)` for each entry, last.
@@ -187,7 +187,7 @@ Twenty-two Kani harnesses cover every input; [`docs/what-is-proven.md`](https://
 - `bridge_io_window`, `bridge_memory_window` and `bridge_prefetchable_memory_window`: the type-1
   bridge header's I/O, memory and prefetchable memory windows, decoded read-only into
   `BridgeIoWindow`, `BridgeMemoryWindow` and `BridgePrefetchableMemoryWindow`. Each answers a base
-  and inclusive limit physical address, a closed flag, and the 32-bit I/O or 64-bit prefetchable
+  and inclusive limit bus address, a closed flag, and the 32-bit I/O or 64-bit prefetchable
   memory width flag.
 - `capability_entries`: every entry of the capability list, whatever its identifier. Each entry's
   `register` turns an offset relative to the capability into a checked `Register`.

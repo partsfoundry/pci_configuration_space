@@ -64,17 +64,17 @@ pub const BRIDGE_EXPANSION_ROM_BASE_ADDRESS_REGISTER: Register<u32> = Register::
 /// Name: provisional, minted 2026-12-21 (UTC) by lane/71-expansion-rom-reader. Follows `BaseAddressRegister` and the crate's Expansion ROM Base Address Register term.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExpansionRomBaseAddressRegister {
-    base_physical_address: u64,
+    base_bus_address: u64,
     size_bytes: u64,
     is_enabled: bool,
 }
 
 impl ExpansionRomBaseAddressRegister {
     /// The assigned ROM base address, bits 31:11 of the register (0 if firmware assigned nothing).
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/71-expansion-rom-reader. Follows `BaseAddressRegister::base_physical_address`.
+    /// Name: provisional, minted 2026-12-21 (UTC) by lane/71-expansion-rom-reader. Follows `BaseAddressRegister::base_bus_address`.
     #[must_use]
-    pub const fn base_physical_address(&self) -> u64 {
-        self.base_physical_address
+    pub const fn base_bus_address(&self) -> u64 {
+        self.base_bus_address
     }
 
     /// The ROM size in bytes, from the all-ones probe: a power of two of at least 2048.
@@ -127,7 +127,7 @@ impl ExpansionRomBaseAddressRegister {
 /// let rom = Rom { word: Cell::new(0x4000_0001), probing: Cell::new(false) };
 /// let function = BusDeviceFunction::new(0, 1, 0).unwrap();
 /// let register = read_expansion_rom_base_address_register(function, &rom).unwrap().unwrap();
-/// assert_eq!((register.base_physical_address(), register.size_bytes(), register.is_enabled()), (0x4000_0000, 0x800, true));
+/// assert_eq!((register.base_bus_address(), register.size_bytes(), register.is_enabled()), (0x4000_0000, 0x800, true));
 /// assert_eq!(rom.word.get(), 0x4000_0001);
 /// ```
 /// Name: provisional, minted 2026-12-21 (UTC) by lane/71-expansion-rom-reader. Follows `read_base_address_register`.
@@ -176,7 +176,7 @@ pub fn read_expansion_rom_base_address_register<A: ConfigurationAccess + ?Sized>
         MaskCause::NotContiguous => BaseAddressRegisterError::MaskNotContiguous { offset },
     })?;
     Ok(Some(ExpansionRomBaseAddressRegister {
-        base_physical_address: u64::from(base),
+        base_bus_address: u64::from(base),
         size_bytes: size,
         is_enabled,
     }))
