@@ -58,6 +58,7 @@ impl ExtendedCapabilityEntry {
     /// word holding the capability identifier in bits 15:0, the version in 19:16 and the next
     /// pointer in 31:20. The caller reads the rest of the entry through the access.
     /// Name: ratified 2026-12-16 (UTC).
+    #[doc(alias = "first_dword")]
     #[doc(alias = "first dword")]
     #[doc(alias = "dword")]
     #[must_use]

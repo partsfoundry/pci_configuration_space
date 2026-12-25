@@ -48,6 +48,7 @@ impl CapabilityEntry {
     /// and the two bytes the capability defines for itself. The caller reads the rest of the entry
     /// through the access.
     /// Name: ratified 2026-12-16 (UTC).
+    #[doc(alias = "first_dword")]
     #[doc(alias = "first dword")]
     #[doc(alias = "dword")]
     #[must_use]
