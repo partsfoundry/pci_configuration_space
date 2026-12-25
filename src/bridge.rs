@@ -18,7 +18,7 @@
 //! Programming a window belongs to the caller, through [`ConfigurationAccess`](crate::ConfigurationAccess)
 //! and [`write()`](crate::write); the crate adds no setter for one, keeping the read-only ruling of
 //! [partsfoundry/pci_configuration_space#47](https://github.com/partsfoundry/pci_configuration_space/issues/47).
-//! Name: provisional, minted 2026-12-21 (UTC) by lane/68-bridge-window-registers. Follows the crate's private module layout (one module per header feature) and the FreeBSD pcireg.h spellings in the aliases.
+//! Name: ratified 2026-12-24 (UTC).
 
 use crate::{BusDeviceFunction, ConfigurationAccess, Register, read};
 
@@ -31,7 +31,7 @@ use crate::{BusDeviceFunction, ConfigurationAccess, Register, read};
 ///
 /// assert_eq!(BRIDGE_IO_BASE_REGISTER, Register::<u8>::new(0x1c));
 /// ```
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/68-bridge-window-registers. Follows the FreeBSD pcireg.h spelling in the alias and the crate's `*_REGISTER` constants.
+/// Name: ratified 2026-12-24 (UTC).
 #[doc(alias = "PCIR_IOBASEL_1")]
 pub const BRIDGE_IO_BASE_REGISTER: Register<u8> = Register::new(0x1c);
 
@@ -44,7 +44,7 @@ pub const BRIDGE_IO_BASE_REGISTER: Register<u8> = Register::new(0x1c);
 ///
 /// assert_eq!(BRIDGE_IO_LIMIT_REGISTER, Register::<u8>::new(0x1d));
 /// ```
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/68-bridge-window-registers. Follows the FreeBSD pcireg.h spelling in the alias and the crate's `*_REGISTER` constants.
+/// Name: ratified 2026-12-24 (UTC).
 #[doc(alias = "PCIR_IOLIMITL_1")]
 pub const BRIDGE_IO_LIMIT_REGISTER: Register<u8> = Register::new(0x1d);
 
@@ -57,7 +57,7 @@ pub const BRIDGE_IO_LIMIT_REGISTER: Register<u8> = Register::new(0x1d);
 ///
 /// assert_eq!(BRIDGE_MEMORY_BASE_REGISTER, Register::<u16>::new(0x20));
 /// ```
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/68-bridge-window-registers. Follows the FreeBSD pcireg.h spelling in the alias and the crate's `*_REGISTER` constants.
+/// Name: ratified 2026-12-24 (UTC).
 #[doc(alias = "PCIR_MEMBASE_1")]
 pub const BRIDGE_MEMORY_BASE_REGISTER: Register<u16> = Register::new(0x20);
 
@@ -70,7 +70,7 @@ pub const BRIDGE_MEMORY_BASE_REGISTER: Register<u16> = Register::new(0x20);
 ///
 /// assert_eq!(BRIDGE_MEMORY_LIMIT_REGISTER, Register::<u16>::new(0x22));
 /// ```
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/68-bridge-window-registers. Follows the FreeBSD pcireg.h spelling in the alias and the crate's `*_REGISTER` constants.
+/// Name: ratified 2026-12-24 (UTC).
 #[doc(alias = "PCIR_MEMLIMIT_1")]
 pub const BRIDGE_MEMORY_LIMIT_REGISTER: Register<u16> = Register::new(0x22);
 
@@ -84,7 +84,7 @@ pub const BRIDGE_MEMORY_LIMIT_REGISTER: Register<u16> = Register::new(0x22);
 ///
 /// assert_eq!(BRIDGE_PREFETCHABLE_MEMORY_BASE_REGISTER, Register::<u16>::new(0x24));
 /// ```
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/68-bridge-window-registers. Follows the FreeBSD pcireg.h spelling in the alias and the crate's `*_REGISTER` constants.
+/// Name: ratified 2026-12-24 (UTC).
 #[doc(alias = "PCIR_PMBASEL_1")]
 pub const BRIDGE_PREFETCHABLE_MEMORY_BASE_REGISTER: Register<u16> = Register::new(0x24);
 
@@ -98,7 +98,7 @@ pub const BRIDGE_PREFETCHABLE_MEMORY_BASE_REGISTER: Register<u16> = Register::ne
 ///
 /// assert_eq!(BRIDGE_PREFETCHABLE_MEMORY_LIMIT_REGISTER, Register::<u16>::new(0x26));
 /// ```
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/68-bridge-window-registers. Follows the FreeBSD pcireg.h spelling in the alias and the crate's `*_REGISTER` constants.
+/// Name: ratified 2026-12-24 (UTC).
 #[doc(alias = "PCIR_PMLIMITL_1")]
 pub const BRIDGE_PREFETCHABLE_MEMORY_LIMIT_REGISTER: Register<u16> = Register::new(0x26);
 
@@ -111,7 +111,7 @@ pub const BRIDGE_PREFETCHABLE_MEMORY_LIMIT_REGISTER: Register<u16> = Register::n
 ///
 /// assert_eq!(BRIDGE_PREFETCHABLE_MEMORY_BASE_UPPER_32_BITS_REGISTER, Register::<u32>::new(0x28));
 /// ```
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/68-bridge-window-registers. Follows the FreeBSD pcireg.h spelling in the alias and the crate's `*_REGISTER` constants.
+/// Name: ratified 2026-12-24 (UTC).
 #[doc(alias = "PCIR_PMBASEH_1")]
 pub const BRIDGE_PREFETCHABLE_MEMORY_BASE_UPPER_32_BITS_REGISTER: Register<u32> =
     Register::new(0x28);
@@ -125,7 +125,7 @@ pub const BRIDGE_PREFETCHABLE_MEMORY_BASE_UPPER_32_BITS_REGISTER: Register<u32> 
 ///
 /// assert_eq!(BRIDGE_PREFETCHABLE_MEMORY_LIMIT_UPPER_32_BITS_REGISTER, Register::<u32>::new(0x2c));
 /// ```
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/68-bridge-window-registers. Follows the FreeBSD pcireg.h spelling in the alias and the crate's `*_REGISTER` constants.
+/// Name: ratified 2026-12-24 (UTC).
 #[doc(alias = "PCIR_PMLIMITH_1")]
 pub const BRIDGE_PREFETCHABLE_MEMORY_LIMIT_UPPER_32_BITS_REGISTER: Register<u32> =
     Register::new(0x2c);
@@ -138,7 +138,7 @@ pub const BRIDGE_PREFETCHABLE_MEMORY_LIMIT_UPPER_32_BITS_REGISTER: Register<u32>
 ///
 /// assert_eq!(BRIDGE_IO_BASE_UPPER_16_BITS_REGISTER, Register::<u16>::new(0x30));
 /// ```
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/68-bridge-window-registers. Follows the FreeBSD pcireg.h spelling in the alias and the crate's `*_REGISTER` constants.
+/// Name: ratified 2026-12-24 (UTC).
 #[doc(alias = "PCIR_IOBASEH_1")]
 pub const BRIDGE_IO_BASE_UPPER_16_BITS_REGISTER: Register<u16> = Register::new(0x30);
 
@@ -150,7 +150,7 @@ pub const BRIDGE_IO_BASE_UPPER_16_BITS_REGISTER: Register<u16> = Register::new(0
 ///
 /// assert_eq!(BRIDGE_IO_LIMIT_UPPER_16_BITS_REGISTER, Register::<u16>::new(0x32));
 /// ```
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/68-bridge-window-registers. Follows the FreeBSD pcireg.h spelling in the alias and the crate's `*_REGISTER` constants.
+/// Name: ratified 2026-12-24 (UTC).
 #[doc(alias = "PCIR_IOLIMITH_1")]
 pub const BRIDGE_IO_LIMIT_UPPER_16_BITS_REGISTER: Register<u16> = Register::new(0x32);
 
@@ -163,7 +163,7 @@ pub const BRIDGE_IO_LIMIT_UPPER_16_BITS_REGISTER: Register<u16> = Register::new(
 /// the only closed-window marker. `is_32_bit()` says whether the base register stated the 32-bit
 /// form, whose upper 16 bits sit in [`BRIDGE_IO_BASE_UPPER_16_BITS_REGISTER`] and
 /// [`BRIDGE_IO_LIMIT_UPPER_16_BITS_REGISTER`], or the 16-bit form.
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/70-bridge-window-decoders. Follows the crate's decoded-struct pattern and the `BaseAddressRegister::base_bus_address` vocabulary; window is the PCI-to-PCI Bridge Architecture Specification's word for the range a bridge forwards.
+/// Name: ratified 2026-12-24 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BridgeIoWindow {
     base_bus_address: u64,
@@ -175,7 +175,7 @@ pub struct BridgeIoWindow {
 impl BridgeIoWindow {
     /// The lowest address the window forwards: bits 7:4 of the base register as address bits 15:12,
     /// and in the 32-bit form the upper 16 bits register as bits 31:16.
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/70-bridge-window-decoders. Follows `BaseAddressRegister::base_bus_address`.
+    /// Name: ratified 2026-12-24 (UTC).
     #[must_use]
     pub const fn base_bus_address(&self) -> u64 {
         self.base_bus_address
@@ -183,21 +183,21 @@ impl BridgeIoWindow {
 
     /// The inclusive last address the window forwards, with the bits its limit register leaves out
     /// taken as all ones.
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/70-bridge-window-decoders. Follows `BaseAddressRegister::base_bus_address` and names the inclusive last address of the window.
+    /// Name: ratified 2026-12-24 (UTC).
     #[must_use]
     pub const fn limit_bus_address(&self) -> u64 {
         self.limit_bus_address
     }
 
     /// Whether the window is closed, that is, whether its base lies above its limit.
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/70-bridge-window-decoders. A yes-or-no question; the window is closed when its base lies above its limit.
+    /// Name: ratified 2026-12-24 (UTC).
     #[must_use]
     pub const fn is_closed(&self) -> bool {
         self.is_closed
     }
 
     /// Whether the header stated the 32-bit form of the I/O base register rather than the 16-bit.
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/70-bridge-window-decoders. A yes-or-no question naming the 32-bit form the I/O base register's low nibble selects.
+    /// Name: ratified 2026-12-24 (UTC).
     #[must_use]
     pub const fn is_32_bit(&self) -> bool {
         self.is_32_bit
@@ -241,7 +241,7 @@ impl BridgeIoWindow {
 /// assert!(!window.is_closed());
 /// assert!(window.is_32_bit());
 /// ```
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/70-bridge-window-decoders. Follows `bridge_buses`, which decodes a bridge's bus numbers; bridge names the type-1 header and `io_window` the I/O window it forwards.
+/// Name: ratified 2026-12-24 (UTC).
 #[must_use]
 pub fn bridge_io_window<A: ConfigurationAccess + ?Sized>(
     function: BusDeviceFunction,
@@ -274,7 +274,7 @@ pub fn bridge_io_window<A: ConfigurationAccess + ?Sized>(
 ///
 /// The base and limit are decoded as they read even when the window is closed, and `is_closed()` is
 /// the only closed-window marker.
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/70-bridge-window-decoders. Follows the crate's decoded-struct pattern and the `BaseAddressRegister::base_bus_address` vocabulary; window is the PCI-to-PCI Bridge Architecture Specification's word for the range a bridge forwards.
+/// Name: ratified 2026-12-24 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BridgeMemoryWindow {
     base_bus_address: u64,
@@ -284,7 +284,7 @@ pub struct BridgeMemoryWindow {
 
 impl BridgeMemoryWindow {
     /// The lowest address the window forwards, from bits 15:4 of the base register.
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/70-bridge-window-decoders. Follows `BaseAddressRegister::base_bus_address`.
+    /// Name: ratified 2026-12-24 (UTC).
     #[must_use]
     pub const fn base_bus_address(&self) -> u64 {
         self.base_bus_address
@@ -292,14 +292,14 @@ impl BridgeMemoryWindow {
 
     /// The inclusive last address the window forwards, with the bits its limit register leaves out
     /// taken as all ones.
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/70-bridge-window-decoders. Follows `BaseAddressRegister::base_bus_address` and names the inclusive last address of the window.
+    /// Name: ratified 2026-12-24 (UTC).
     #[must_use]
     pub const fn limit_bus_address(&self) -> u64 {
         self.limit_bus_address
     }
 
     /// Whether the window is closed, that is, whether its base lies above its limit.
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/70-bridge-window-decoders. A yes-or-no question; the window is closed when its base lies above its limit.
+    /// Name: ratified 2026-12-24 (UTC).
     #[must_use]
     pub const fn is_closed(&self) -> bool {
         self.is_closed
@@ -336,7 +336,7 @@ impl BridgeMemoryWindow {
 /// assert_eq!(window.limit_bus_address(), 0x003f_ffff);
 /// assert!(!window.is_closed());
 /// ```
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/70-bridge-window-decoders. Follows `bridge_buses`; bridge names the type-1 header and `memory_window` the memory window it forwards.
+/// Name: ratified 2026-12-24 (UTC).
 #[must_use]
 pub fn bridge_memory_window<A: ConfigurationAccess + ?Sized>(
     function: BusDeviceFunction,
@@ -362,7 +362,7 @@ pub fn bridge_memory_window<A: ConfigurationAccess + ?Sized>(
 /// the only closed-window marker. `is_64_bit()` says whether the base register stated the 64-bit
 /// form, whose upper 32 bits sit in [`BRIDGE_PREFETCHABLE_MEMORY_BASE_UPPER_32_BITS_REGISTER`] and
 /// [`BRIDGE_PREFETCHABLE_MEMORY_LIMIT_UPPER_32_BITS_REGISTER`], or the 32-bit form.
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/70-bridge-window-decoders. Follows the crate's decoded-struct pattern and the `BaseAddressRegister::base_bus_address` vocabulary; window is the PCI-to-PCI Bridge Architecture Specification's word for the range a bridge forwards.
+/// Name: ratified 2026-12-24 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BridgePrefetchableMemoryWindow {
     base_bus_address: u64,
@@ -374,7 +374,7 @@ pub struct BridgePrefetchableMemoryWindow {
 impl BridgePrefetchableMemoryWindow {
     /// The lowest address the window forwards, from bits 15:4 of the base register, and in the
     /// 64-bit form bits 63:32 from the upper 32 bits register.
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/70-bridge-window-decoders. Follows `BaseAddressRegister::base_bus_address`.
+    /// Name: ratified 2026-12-24 (UTC).
     #[must_use]
     pub const fn base_bus_address(&self) -> u64 {
         self.base_bus_address
@@ -382,14 +382,14 @@ impl BridgePrefetchableMemoryWindow {
 
     /// The inclusive last address the window forwards, with the bits its limit register leaves out
     /// taken as all ones.
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/70-bridge-window-decoders. Follows `BaseAddressRegister::base_bus_address` and names the inclusive last address of the window.
+    /// Name: ratified 2026-12-24 (UTC).
     #[must_use]
     pub const fn limit_bus_address(&self) -> u64 {
         self.limit_bus_address
     }
 
     /// Whether the window is closed, that is, whether its base lies above its limit.
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/70-bridge-window-decoders. A yes-or-no question; the window is closed when its base lies above its limit.
+    /// Name: ratified 2026-12-24 (UTC).
     #[must_use]
     pub const fn is_closed(&self) -> bool {
         self.is_closed
@@ -397,7 +397,7 @@ impl BridgePrefetchableMemoryWindow {
 
     /// Whether the header stated the 64-bit form of the prefetchable memory base register rather
     /// than the 32-bit form.
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/70-bridge-window-decoders. A yes-or-no question naming the 64-bit form the prefetchable memory base register's low nibble selects.
+    /// Name: ratified 2026-12-24 (UTC).
     #[must_use]
     pub const fn is_64_bit(&self) -> bool {
         self.is_64_bit
@@ -443,7 +443,7 @@ impl BridgePrefetchableMemoryWindow {
 /// assert!(!window.is_closed());
 /// assert!(window.is_64_bit());
 /// ```
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/70-bridge-window-decoders. Follows `bridge_buses`; bridge names the type-1 header and `prefetchable_memory_window` the prefetchable memory window it forwards.
+/// Name: ratified 2026-12-24 (UTC).
 #[must_use]
 pub fn bridge_prefetchable_memory_window<A: ConfigurationAccess + ?Sized>(
     function: BusDeviceFunction,

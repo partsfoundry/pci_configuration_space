@@ -1152,7 +1152,7 @@ impl BaseAddressRegister {
     /// It is the address a bus master puts on the bus. A host bridge may translate between the bus
     /// and the processor, so a caller finds the processor's physical address for it before mapping
     /// the region. For an I/O BAR it is the port address.
-    /// Name: ratified 2026-12-16 (UTC).
+    /// Name: ratified 2026-12-24 (UTC).
     #[doc(alias = "base_physical_address")]
     #[must_use]
     pub const fn base_bus_address(&self) -> u64 {
@@ -1249,11 +1249,11 @@ pub enum BaseAddressRegisterError {
     },
     /// The header layout is neither an endpoint (type 0) nor a bridge (type 1), the two layouts
     /// whose expansion ROM base address register this crate decodes.
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/71-expansion-rom-reader. Names the refused header layout, following `header_type`.
+    /// Name: ratified 2026-12-24 (UTC).
     #[non_exhaustive]
     UnsupportedHeaderType {
         /// The header layout code read, with the multifunction bit masked off.
-        /// Name: provisional, minted 2026-12-21 (UTC) by lane/71-expansion-rom-reader. Follows the `header_type` function in the crate root.
+        /// Name: ratified 2026-12-24 (UTC).
         header_type: u8,
     },
     /// The address names one segment group and the access is a window into another, so no slot

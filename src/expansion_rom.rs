@@ -11,7 +11,7 @@
 //! [`ConfigurationAccess`](crate::ConfigurationAccess) and [`write()`](crate::write); the crate adds
 //! no setter for one, keeping the read-only ruling of
 //! [partsfoundry/pci_configuration_space#47](https://github.com/partsfoundry/pci_configuration_space/issues/47).
-//! Name: provisional, minted 2026-12-21 (UTC) by lane/68-bridge-window-registers. Follows the crate's private module layout (one module per header feature) and the FreeBSD pcireg.h spellings in the aliases.
+//! Name: ratified 2026-12-24 (UTC).
 
 use crate::{
     BaseAddressRegisterError, BusDeviceFunction, COMMAND_IO_SPACE_ENABLE,
@@ -36,7 +36,7 @@ const EXPANSION_ROM_BASE_ADDRESS_DECODE_BITS: u32 = 0xffff_f800;
 ///
 /// assert_eq!(ENDPOINT_EXPANSION_ROM_BASE_ADDRESS_REGISTER, Register::<u32>::new(0x30));
 /// ```
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/68-bridge-window-registers. Follows the FreeBSD pcireg.h spelling in the alias and the crate's `*_REGISTER` constants.
+/// Name: ratified 2026-12-24 (UTC).
 #[doc(alias = "PCIR_BIOS")]
 #[doc(alias = "PCI_EXROMADDR_0")]
 #[doc(alias = "PCI_ROM_ADDRESS")]
@@ -52,7 +52,7 @@ pub const ENDPOINT_EXPANSION_ROM_BASE_ADDRESS_REGISTER: Register<u32> = Register
 ///
 /// assert_eq!(BRIDGE_EXPANSION_ROM_BASE_ADDRESS_REGISTER, Register::<u32>::new(0x38));
 /// ```
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/68-bridge-window-registers. Follows the FreeBSD pcireg.h spelling in the alias and the crate's `*_REGISTER` constants.
+/// Name: ratified 2026-12-24 (UTC).
 #[doc(alias = "PCIR_BIOS_1")]
 #[doc(alias = "PCI_EXROMADDR_1")]
 #[doc(alias = "PCI_ROM_ADDRESS1")]
@@ -61,7 +61,7 @@ pub const BRIDGE_EXPANSION_ROM_BASE_ADDRESS_REGISTER: Register<u32> = Register::
 /// **One decoded expansion ROM base address register** (`ExpansionRomBaseAddressRegister`, PCI
 /// Local Bus Specification 3.0, section 6.2.5.2): where the option ROM is assigned, how big it is,
 /// and whether the function decodes it.
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/71-expansion-rom-reader. Follows `BaseAddressRegister` and the crate's Expansion ROM Base Address Register term.
+/// Name: ratified 2026-12-24 (UTC).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExpansionRomBaseAddressRegister {
     base_bus_address: u64,
@@ -71,14 +71,14 @@ pub struct ExpansionRomBaseAddressRegister {
 
 impl ExpansionRomBaseAddressRegister {
     /// The assigned ROM base address, bits 31:11 of the register (0 if firmware assigned nothing).
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/71-expansion-rom-reader. Follows `BaseAddressRegister::base_bus_address`.
+    /// Name: ratified 2026-12-24 (UTC).
     #[must_use]
     pub const fn base_bus_address(&self) -> u64 {
         self.base_bus_address
     }
 
     /// The ROM size in bytes, from the all-ones probe: a power of two of at least 2048.
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/71-expansion-rom-reader. Follows `BaseAddressRegister::size_bytes`.
+    /// Name: ratified 2026-12-24 (UTC).
     #[must_use]
     pub const fn size_bytes(&self) -> u64 {
         self.size_bytes
@@ -87,7 +87,7 @@ impl ExpansionRomBaseAddressRegister {
     /// Whether bit 0 of the register is set, which enables ROM decoding in the register. The
     /// function answers at the address only while the command register's Memory Space Enable is also
     /// set (PCI Local Bus Specification 3.0, section 6.2.5.2), so this reports bit 0 alone.
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/71-expansion-rom-reader. A yes-or-no question, following `BaseAddressRegister::is_64_bit` and `BaseAddressRegister::is_prefetchable`.
+    /// Name: ratified 2026-12-24 (UTC).
     #[must_use]
     pub const fn is_enabled(&self) -> bool {
         self.is_enabled
@@ -130,7 +130,7 @@ impl ExpansionRomBaseAddressRegister {
 /// assert_eq!((register.base_bus_address(), register.size_bytes(), register.is_enabled()), (0x4000_0000, 0x800, true));
 /// assert_eq!(rom.word.get(), 0x4000_0001);
 /// ```
-/// Name: provisional, minted 2026-12-21 (UTC) by lane/71-expansion-rom-reader. Follows `read_base_address_register`.
+/// Name: ratified 2026-12-24 (UTC).
 pub fn read_expansion_rom_base_address_register<A: ConfigurationAccess + ?Sized>(
     function: BusDeviceFunction,
     access: &A,
