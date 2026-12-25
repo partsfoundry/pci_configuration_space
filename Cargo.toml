@@ -1,6 +1,6 @@
 [package]
 name = "pci_configuration_space"
-version = "0.2.0"
+version = "0.2.0-pre.1"
 edition = "2024"
 rust-version = "1.88"
 description = "PCI configuration-space decoding and the MSI-X table-entry trait over caller-supplied access: ECAM addressing, bus walks, BAR sizing, capability lists, and the interrupt capabilities"
