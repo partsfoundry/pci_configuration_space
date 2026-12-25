@@ -156,7 +156,7 @@ Twenty-two Kani harnesses cover every input; [`docs/what-is-proven.md`](https://
   `BaseClass` enum and `ClassCode::base_class` answer the base class in one comparison, so a
   driver writes `class.base_class() == BaseClass::MassStorageController` instead of shifting the
   code. `Function::class_and_subclass()` reads a function's code as a `ClassCode`, and
-  `Function::class_code()` still answers the raw double word. The table comes from `pci.ids` in
+  `Function::class_code()` still answers the raw 24-bit value. The table comes from `pci.ids` in
   `class_codes.tsv`, with its version and the date it was read, and a test compares the two in
   both directions.
 - `InterruptPin::swizzle`: the rotation each bridge applies to a pin, so a caller maps a function's
