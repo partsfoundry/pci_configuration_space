@@ -783,8 +783,8 @@ impl Function {
     /// class code is `0x01_08_02` or `0x01_08_03`, and `None` for a class and subclass the table
     /// does not name.
     ///
-    /// [`class_code`](Function::class_code) keeps the raw double word, so a caller that wants the
-    /// interface byte or the revision id still has it.
+    /// [`class_code`](Function::class_code) keeps the raw 24 bits, so a caller that wants the
+    /// interface byte still has it.
     /// Name: ratified 2026-12-16 (UTC).
     #[doc(alias = "class_code")]
     #[must_use]
