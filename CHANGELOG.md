@@ -3,180 +3,109 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
-## Unreleased
+## 0.2.0-pre.1
 
-- `MessageSignaledInterruptExtendedCapability::program_entry` and
-  `MessageSignaledInterruptExtendedCapability::set_entry_masked` let a caller write and mask an
-  extended Message Signaled Interrupt (MSI) vector table entry without writing the four dwords by
-  hand. `program_entry` writes the entry control dword with
-  `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED` at offset 12 first, then the message address
-  low and high dwords and the message data; `set_entry_masked` writes the control dword alone. Both
-  take a `BaseAddressRegister` and a caller-implemented
-  `MessageSignaledInterruptExtendedTableAccess` window, refuse an I/O-space register, an index past
-  the table count or an entry past the register's size with
-  `MessageSignaledInterruptExtendedProgrammingError`, and run all three checks before any write.
-  `MessageSignaledInterruptExtendedTableAccess` takes `&mut self` for a write-only table window and
-  has one `write` method that writes a 32-bit value at a table offset. The
-  trait, its error and variants, `program_entry` and `set_entry_masked` are ratified 2026-12-16
-  (UTC) by the names round of #41.
-- The crate names the type-1 bridge header's I/O, memory and prefetchable memory window registers and
-  the expansion ROM base address register of both header layouts as read-only constants. A caller
-  that assigns a window or a ROM address writes the register it reads here. Programming a bridge
-  window or an expansion ROM address belongs to the caller, through `ConfigurationAccess` and
-  `write`, and the crate adds no setter for either, keeping the ruling of #47.
-- The crate decodes the type-1 bridge header's I/O, memory and prefetchable memory windows read-only
-  with `bridge_io_window`, `bridge_memory_window` and `bridge_prefetchable_memory_window`, which
-  answer `BridgeIoWindow`, `BridgeMemoryWindow` and `BridgePrefetchableMemoryWindow`. Each window
-  carries a base and inclusive limit bus address, a closed flag and a width flag for the I/O
-  and prefetchable memory forms.
-- The crate sizes and decodes the expansion ROM base address register of a type-0 or type-1 header
-  read-only with `read_expansion_rom_base_address_register`, which answers
-  `ExpansionRomBaseAddressRegister` and refuses any other header layout with the new
-  `UnsupportedHeaderType` variant of `BaseAddressRegisterError`. The probe restores the ROM register
-  and the command word, and the crate adds no setter for an expansion ROM address.
+This section is the whole change from 0.1.0 to 0.2.0. The release is breaking: it renames much of
+the public interface, takes `&self` in the access trait and gives an address its segment group. No
+renamed item leaves a deprecated alias behind. Each renamed type, function, method, variant and
+constant carries its 0.1.0 name as a `#[doc(alias)]`, so a documentation search for the old name
+finds the new one.
+
 ### Breaking changes
 
-- `base_physical_address` becomes `base_bus_address` on `BaseAddressRegister` (`Bar` in 0.1.0),
-  `ExpansionRomBaseAddressRegister` and the three bridge windows, and `limit_physical_address`
-  becomes `limit_bus_address` on the windows. The value is an address on the bus, which a host
-  bridge may translate to a different processor physical address. The names round of #80 ratified the
-  eight names on 2026-12-24 (UTC), with the other 31 from the bridge window and expansion ROM work.
-- `ConfigurationAccess`'s six accessors (`read_u32`, `write_u32`, `read_u16`, `write_u16`,
-  `read_u8` and `write_u8`) take `&self`, and every function, iterator and method generic over
-  `A: ConfigurationAccess` takes `&A`. `segment_group(&self)` is unchanged. One shared window can
-  serve several readers, and each `ConfigurationAccess` implementation carries the interior
-  mutability its writes need. The crate can no longer prove that two reads never overlap: a caller
-  may hold one window from two contexts, and the ordering between them is the caller's to keep. A
-  call site still needs no `unsafe`; the crate gives up its exclusivity guarantee.
-- To migrate, every `ConfigurationAccess` implementation changes its six methods to `&self` and
-  carries whatever interior mutability its writes need. The crate's own
-  `SimulatedConfigurationSpace` holds its pages in a `Mutex` and stays `Send + Sync`, and its
-  tests, proofs and fuzz targets hold their state in `Cell` and `RefCell`. Every call site changes
-  `&mut access` to `&access`.
-- `MessageSignaledInterruptExtendedTableAccess::write32` becomes `write`, because a trait that
-  serves one width names the width in its doc, and
-  `MessageSignaledInterruptExtendedProgrammingError::EntryOutOfRange::entries` becomes
-  `table_entry_count`, the same name the capability's count method uses. Both are in the
-  unreleased MSI-X table addition.
-- The remaining base address register identifiers spell the acronym out, as the acronym rule
-  requires: `BAR_DECODE_BITS_32`, `BAR_DECODE_BITS_64`, `BAR_DECODE_BITS_INPUT_OUTPUT`,
-  `BAR_DECODE_BITS_INPUT_OUTPUT_16` and `BAR_SLOTS` become
-  `BASE_ADDRESS_REGISTER_DECODE_BITS_32`, `BASE_ADDRESS_REGISTER_DECODE_BITS_64`,
-  `BASE_ADDRESS_REGISTER_DECODE_BITS_INPUT_OUTPUT`,
-  `BASE_ADDRESS_REGISTER_DECODE_BITS_INPUT_OUTPUT_16` and `BASE_ADDRESS_REGISTER_SLOTS`.
-  `MessageSignaledInterruptExtendedProgrammingError::TableBarIsNotMemory` becomes
-  `TableBaseAddressRegisterIsNotMemory`; its `bar` field and the `bar` field of
-  `EntryDoesNotFitBaseAddressRegister` become `base_address_register_index`;
-  `bar_offset_bytes` becomes `base_address_register_offset_bytes`; and the `bar` parameters of
-  `program_entry`, `set_entry_masked` and the private `entry_base_offset` become
-  `base_address_register`. Private helpers `bar_slots`, `bar_register`, `probe_bar`,
-  `memory_bar`, `bar_offset`, the test constant `BAR0_DOUBLE_WORD` and the test locals and names
-  follow the same rule, as does the doctest local `bar1`. The #57 ruling ratified the changed
-  public names on 2026-12-16 UTC.
-- The base address register family spells `bar` out. `bar` is met only by a driver author, and a
-  stranger should read the crate without asking. `Bar` becomes `BaseAddressRegister`, `Bars`
-  becomes `BaseAddressRegisters`, and `BarSlot` becomes `BaseAddressRegisterSlot` with `Sized`
-  for its `Bar` case. `BarError` becomes `BaseAddressRegisterError`, and `BarSpace` becomes
-  `BaseAddressRegisterSpace` with `Io` for its `InputOutput` case. `read_bar` and `read_bars`
-  become `read_base_address_register` and `read_base_address_registers`. `BAR0_REGISTER` becomes
-  `BASE_ADDRESS_REGISTER_0`.
-- `COMMAND_INPUT_OUTPUT_SPACE_ENABLE` becomes `COMMAND_IO_SPACE_ENABLE`, because nobody says
-  input output aloud.
-- The Message Signaled Interrupt (MSI) and extended Message Signaled Interrupt (MSI-X)
-  capabilities spell their names out on the same accessibility ground. `msi_capability`, `MsiCapability`, `CAPABILITY_ID_MSI`, `MSI_ENABLE` and `MSI_64_BIT`
-  take `MessageSignaledInterrupt`. `msix_capability`, `MsixCapability`, `MsixCapabilityError`
-  and the four MSI-X constants take `MessageSignaledInterruptExtended`.
-- Thirty-four `ClassCode` acronym cases expand, because an acronym expands while a standards
-  body's own name stays. `CoProcessor` stays because renaming it would duplicate the existing
-  `Coprocessor` variant for class 40h.
-- `first_dword` becomes `header` on `CapabilityEntry` and `ExtendedCapabilityEntry`, because the
-  naming rules refuse an ordinal in an identifier. `dword` becomes `double_word` in every name
-  this crate authors, because it is a contraction of double word.
-- `BusDeviceFunction::segment` becomes `segment_group`, and `in_segment` becomes
-  `with_segment_group`, because Peripheral Component Interconnect (PCI) defines only a segment
-  group. `ecam_offset` becomes `enhanced_configuration_access_mechanism_offset`, because the
-  enhanced configuration access mechanism (ECAM) is a technical phrase that expands. Both
-  `register` methods take `relative_offset` in place of the bare `relative`.
-- `Function::class` becomes `class_code`, and `class_code` becomes `class_and_subclass`, so each
-  getter names the field or table columns it reads.
-- `ConfigurationAccess`'s six accessors name their width as the type they move. `read32`,
-  `write32`, `read16`, `write16`, `read8` and `write8` become `read_u32`, `write_u32`,
-  `read_u16`, `write_u16`, `read_u8` and `write_u8`.
-- `table_entries`, `table_bar` and `pending_bit_array_bar` become `table_entry_count`,
-  `table_base_address_register_index` and `pending_bit_array_base_address_register_index`.
-  The first counts entries, and the others name a base address register index. The two
-  out-of-range error fields become `index`.
-- `SimulatedConfigurationSpace::add_memory_bar_32` and `_64` become
-  `add_memory_base_address_register_32` and `_64` on the same `bar` ground. `set_segment_group`
-  takes `segment_group`.
+- `ConfigurationAccess`'s six accessors take `&self`, and every function, iterator and method
+  generic over `A: ConfigurationAccess` takes `&A`. One shared window can serve several readers, and
+  each implementation carries the interior mutability its writes need. The crate gives up the proof
+  that two reads never overlap: a caller may hold one window from two contexts, and keeps the
+  ordering between them. A call site still needs no `unsafe`.
+- `BusDeviceFunction` carries a segment group, so an address names the enhanced configuration access
+  mechanism (ECAM) window it belongs to. `BusDeviceFunction::new` keeps its three arguments and
+  answers segment group 0. A function in another group prints its four-digit domain first,
+  `0001:00:01.0`, as `lspci -D` does.
+- `ConfigurationAccess::segment_group` says which window an access is, and its default is segment
+  group 0. Every walk refuses an address in a group its access does not serve, before it reads.
+  `walk` takes the segment group as its second argument. `walk`, `read_base_address_registers`,
+  `capability_entries`, `extended_capability_entries` and `message_signaled_interrupt_capability`
+  answer a `Result` where 0.1.0 answered the value itself. `BaseAddressRegisterError` and
+  `MessageSignaledInterruptExtendedCapabilityError` gain a `NotServed` variant.
+- The one-register helpers, such as `header_type`, `command` and `interrupt_pin`, do not compare the
+  segment group. The README's BUGS section lists them.
+- The base address register (BAR) accessor for the assigned address says bus address. A host bridge
+  may translate that address to a different processor physical address.
+- The names below change. An acronym that only a driver author meets is spelled out, and an accessor
+  names its width as the Rust type it moves.
 
-- `ClassCode` is the specification's class code table: a variant for each class and subclass that
-  the Peripheral Component Interconnect (PCI) Code and ID Assignment Specification publishes, 121
-  in all, named in its own words. Each variant carries the specification's words in its
-  documentation and `#[doc(alias)]`. The `BaseClass` enum and `ClassCode::base_class` answer the
-  base class in one comparison, so a driver asks
-  `class.base_class() == BaseClass::MassStorageController` for storage.
-- The table comes from `pci.ids` (version 2026.12.14, read 2026-12-16 UTC) in `class_codes.tsv`,
-  and `cargo test` compares the two in both directions and names the entry that differs.
-  `Function::class_and_subclass` reads a function's class as a `ClassCode`, and `Function::class_code`
-  keeps its raw double word. The names and the 121 variants are ratified by the names round of
-  2026-12-16.
+| 0.1.0 | 0.2.0 |
+|---|---|
+| `ConfigurationAccess::read32`, `read16`, `read8` | `read_u32`, `read_u16`, `read_u8` |
+| `ConfigurationAccess::write32`, `write16`, `write8` | `write_u32`, `write_u16`, `write_u8` |
+| `BusDeviceFunction::ecam_offset` | `enhanced_configuration_access_mechanism_offset` |
+| `Function::class` | `class_code` |
+| `CapabilityEntry::first_dword`, `ExtendedCapabilityEntry::first_dword` | `header` |
+| `BAR0_REGISTER` | `BASE_ADDRESS_REGISTER_0` |
+| `COMMAND_INPUT_OUTPUT_SPACE_ENABLE` | `COMMAND_IO_SPACE_ENABLE` |
+| `read_bar`, `read_bars` | `read_base_address_register`, `read_base_address_registers` |
+| `Bar`, `Bars` | `BaseAddressRegister`, `BaseAddressRegisters` |
+| `Bar::base_physical_address` | `BaseAddressRegister::base_bus_address` |
+| `BarSlot`, `BarSlot::Bar` | `BaseAddressRegisterSlot`, `BaseAddressRegisterSlot::Sized` |
+| `BarSpace`, `BarSpace::InputOutput` | `BaseAddressRegisterSpace`, `BaseAddressRegisterSpace::Io` |
+| `BarError` | `BaseAddressRegisterError` |
+| `msi_capability`, `MsiCapability` | `message_signaled_interrupt_capability`, `MessageSignaledInterruptCapability` |
+| `CAPABILITY_ID_MSI` | `CAPABILITY_ID_MESSAGE_SIGNALED_INTERRUPT` |
+| `MSI_ENABLE`, `MSI_64_BIT` | `MESSAGE_SIGNALED_INTERRUPT_ENABLE`, `MESSAGE_SIGNALED_INTERRUPT_64_BIT` |
+| `msix_capability`, `MsixCapability` | `message_signaled_interrupt_extended_capability`, `MessageSignaledInterruptExtendedCapability` |
+| `CAPABILITY_ID_MSIX` | `CAPABILITY_ID_MESSAGE_SIGNALED_INTERRUPT_EXTENDED` |
+| `MSIX_ENABLE` | `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENABLE` |
+| `MSIX_FUNCTION_MASK` | `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_FUNCTION_MASK` |
+| `MSIX_ENTRY_BYTES` | `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES` |
+| `MSIX_ENTRY_MASKED` | `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED` |
+| `MsixCapability::table_entries` | `table_entry_count` |
+| `MsixCapability::table_bar` | `table_base_address_register_index` |
+| `MsixCapability::pending_bit_array_bar` | `pending_bit_array_base_address_register_index` |
+| `MsixCapabilityError` | `MessageSignaledInterruptExtendedCapabilityError` |
+| `MsixCapabilityError::TableBarOutOfRange { bar }` | `TableBaseAddressRegisterOutOfRange { index }` |
+| `MsixCapabilityError::PendingBitArrayBarOutOfRange { bar }` | `PendingBitArrayBaseAddressRegisterOutOfRange { index }` |
+| `SimulatedConfigurationSpace::add_memory_bar_32`, `_64` | `add_memory_base_address_register_32`, `_64` |
 
-## 0.2.0 - 2026-12-15
+### Added
 
-- **Breaking:** `BusDeviceFunction` carries a segment group, so an address names the enhanced
-  configuration access mechanism (ECAM) window it belongs to. A machine with more than one window numbers each window's buses from zero. Two
-  functions that agree on the other three fields then share an ECAM offset and a requester
-  identifier, so the segment group is the only thing that tells them apart. `BusDeviceFunction::new`
-  keeps its three arguments and answers segment group 0, the single-window machine's constructor;
-  `BusDeviceFunction::with_segment_group` names another segment group and `BusDeviceFunction::segment_group`
-  answers it. A function in segment group 0 prints as before, `00:01.0`, and one in another leads
-  with the four-digit domain, `0001:00:01.0`, as `lspci -D` prints it.
-- **Breaking:** the crate refuses a read of an address in a segment group its access does not
-  serve, rather than forwarding it, and the refusal names both segment groups.
-  `ConfigurationAccess` says which
-  window it is through `segment_group`, defaulted to segment group 0, so an implementation for a
-  single-window machine compiles and behaves as it did. Every walk refuses before it reads: `walk`,
-  `read_base_address_registers`, `read_base_address_register`, `capability_entries`, `extended_capability_entries` and `message_signaled_interrupt_capability`
-  answer a `Result` for it, and `BaseAddressRegisterError` and `MessageSignaledInterruptExtendedCapabilityError` gain a `NotServed` variant.
-  `read_base_address_registers`, `capability_entries`, `extended_capability_entries` and `message_signaled_interrupt_capability` now answer
-  the refusal instead of an iterator or an `Option`, so a single-window caller adds one `unwrap`.
-- The one-register helpers, `header_type`, `is_multifunction`, `command`, `write_command`,
-  `interrupt_pin` and `bridge_buses`, still answer a value and do not compare the segment group,
-  because they have no error to answer with. The refusal sits at the walks, and a caller that needs
-  it on one register compares `BusDeviceFunction::segment_group` with
-  `ConfigurationAccess::segment_group`. The README's BUGS section says so.
-- A Kani harness proves the refusal, its own falsification patch removes the comparison to show the
-  harness fails, and the tests gain a multi-segment case for each of the three walks.
-- Names new in this release, provisional until this crate's names round rules on them:
-  `SegmentGroup` with `ZERO`, `new` and `get`, `BusDeviceFunction::with_segment_group`,
-  `BusDeviceFunction::segment_group`, `ConfigurationAccess::segment_group`, `SegmentGroupError` with its
-  `NotServed` variant, `BaseAddressRegisterError::NotServed`, `MessageSignaledInterruptExtendedCapabilityError::NotServed`, and
-  `SimulatedConfigurationSpace::set_segment_group`.
+- `ClassCode` is the class code table that the Peripheral Component Interconnect (PCI) Code and ID
+  Assignment Specification publishes: a variant for each class and subclass, 121 in all, named in
+  the specification's words. `Function::class_and_subclass` answers it, `BaseClass` and
+  `ClassCode::base_class` answer the base class in one comparison, and `Function::class_code` keeps
+  the raw 24-bit value. The table comes from `pci.ids` version 2026.12.14, in `class_codes.tsv`, and
+  `cargo test` compares the two in both directions.
+- `MessageSignaledInterruptExtendedCapability::program_entry` and `set_entry_masked` write and mask
+  an entry of the vector table of extended Message Signaled Interrupt (MSI) support, MSI-X, through
+  a table window the caller implements as `MessageSignaledInterruptExtendedTableAccess`. `program_entry` masks the
+  entry before it writes the address and data, and leaves it masked. Both check the register's space, the entry index and
+  the register's size before any write, and refuse with
+  `MessageSignaledInterruptExtendedProgrammingError`.
+- `bridge_io_window`, `bridge_memory_window` and `bridge_prefetchable_memory_window` decode a type-1
+  bridge header's windows. Each answer carries a base and an inclusive limit bus address and says
+  whether the window is closed. Constants name the registers behind them.
+- `read_expansion_rom_base_address_register` sizes and decodes the expansion ROM base address
+  register of a type-0 or type-1 header, and refuses any other layout with
+  `BaseAddressRegisterError::UnsupportedHeaderType`. The probe restores the register and the command
+  word.
+- The crate assigns no bridge window and no expansion ROM address, and adds no setter for either. A
+  caller that does writes the named registers through `write`.
+- `SegmentGroup`, `SegmentGroupError`, `BusDeviceFunction::with_segment_group` and
+  `SimulatedConfigurationSpace::set_segment_group` serve a machine with more than one window. A Kani
+  harness proves the refusal, and its falsification patch shows that the harness can fail.
 
 ### To migrate from 0.1
 
-Nothing here renames or removes an item. Every item keeps its name, and these keep their shape:
-
-- `BusDeviceFunction::new(bus, device, function)` compiles unchanged and means segment group 0.
-  Its answer is still a `Result`, and `Display` still prints `00:01.0` for segment group 0.
-- `ConfigurationAccess` implementations compile unchanged. An implementation whose window is a
-  segment group other than 0 overrides `segment_group`; one that serves several windows gives each
-  window an access of its own.
-- `read_base_address_register`, `message_signaled_interrupt_extended_capability` and `interrupt_pin` keep their signatures, and `BaseAddressRegisterError` and
-  `MessageSignaledInterruptExtendedCapabilityError` gain a variant, which their `#[non_exhaustive]` already allowed.
-
-These calls grow one argument or one `?`, and the compiler names each site:
-
-- `walk(&mut access, root_bus, ceiling)` becomes
-  `walk(&mut access, segment, root_bus, ceiling)?`. The single-window caller passes
-  `SegmentGroup::ZERO`, and `.unwrap()` stands where the call is not already fallible.
-- `read_base_address_registers(function, &mut access)` becomes `read_base_address_registers(function, &mut access)?`.
-- `capability_entries(function, &mut access)` and `extended_capability_entries(function, &mut
-  access)` become the same call with `?`.
-- `message_signaled_interrupt_capability(function, &mut access)` answers `Result<Option<MessageSignaledInterruptCapability>, SegmentGroupError>`
-  where it answered `Option<MessageSignaledInterruptCapability>`, so `.unwrap()` gives back the old answer on a
-  single-window machine and `.unwrap().unwrap()` gives the capability.
+1. Rename by the table above. The compiler names each site.
+2. Change each `ConfigurationAccess` implementation's six methods to `&self`, and hold its state in a
+   `Cell`, a `RefCell` or a lock where a write needs one. An implementation whose window is not
+   segment group 0 overrides `segment_group`.
+3. Change `&mut access` to `&access` at each call.
+4. Change `walk(&mut access, root_bus, ceiling)` to
+   `walk(&access, SegmentGroup::ZERO, root_bus, ceiling)?` on a machine with one window.
+5. Add a `?` or a `match` to `read_base_address_registers`, `capability_entries`,
+   `extended_capability_entries` and `message_signaled_interrupt_capability`. The refusal arises only
+   when the address and the access name different segment groups.
 
 ## 0.1.0
 
