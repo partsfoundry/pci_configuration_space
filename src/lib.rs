@@ -1137,7 +1137,7 @@ pub enum BaseAddressRegisterSpace {
 #[doc(alias = "BAR")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BaseAddressRegister {
-    base_physical_address: u64,
+    base_bus_address: u64,
     size_bytes: u64,
     space: BaseAddressRegisterSpace,
     is_64_bit: bool,
@@ -1149,17 +1149,18 @@ impl BaseAddressRegister {
     /// The crate sizes the register from this value and restores it after the all-ones probe; it
     /// does not program or assign a base address, so a caller that relocates the window writes the
     /// assignment itself.
-    /// It is the address a bus master puts on the bus; on a machine with no translation between the
-    /// bus and the processor it is also the processor's physical address, which is what the name
-    /// says. For an I/O BAR it is the port address.
-    /// Name: ratified 2026-12-16 (UTC).
+    /// It is the address a bus master puts on the bus. A host bridge may translate between the bus
+    /// and the processor, so a caller finds the processor's physical address for it before mapping
+    /// the region. For an I/O BAR it is the port address.
+    /// Name: ratified 2026-12-24 (UTC).
+    #[doc(alias = "base_physical_address")]
     #[must_use]
-    pub const fn base_physical_address(&self) -> u64 {
-        self.base_physical_address
+    pub const fn base_bus_address(&self) -> u64 {
+        self.base_bus_address
     }
 
     /// The region size in bytes, from the write-ones probe: a power of two of at least 16 for
-    /// memory and at least 4 for I/O, and `base_physical_address + size_bytes` does not overflow.
+    /// memory and at least 4 for I/O, and `base_bus_address + size_bytes` does not overflow.
     /// Name: ratified 2026-12-16 (UTC).
     #[must_use]
     pub const fn size_bytes(&self) -> u64 {
@@ -1248,11 +1249,11 @@ pub enum BaseAddressRegisterError {
     },
     /// The header layout is neither an endpoint (type 0) nor a bridge (type 1), the two layouts
     /// whose expansion ROM base address register this crate decodes.
-    /// Name: provisional, minted 2026-12-21 (UTC) by lane/71-expansion-rom-reader. Names the refused header layout, following `header_type`.
+    /// Name: ratified 2026-12-24 (UTC).
     #[non_exhaustive]
     UnsupportedHeaderType {
         /// The header layout code read, with the multifunction bit masked off.
-        /// Name: provisional, minted 2026-12-21 (UTC) by lane/71-expansion-rom-reader. Follows the `header_type` function in the crate root.
+        /// Name: ratified 2026-12-24 (UTC).
         header_type: u8,
     },
     /// The address names one segment group and the access is a window into another, so no slot
@@ -1498,7 +1499,7 @@ pub fn read_base_address_register<A: ConfigurationAccess + ?Sized>(
 /// let function = BusDeviceFunction::new(0, 1, 0).unwrap();
 /// let slots: Vec<_> = read_base_address_registers(function, &OneRegion { probing: core::cell::Cell::new(false) }).unwrap().collect();
 /// let Ok(BaseAddressRegisterSlot::Sized(base_address_register)) = slots[0] else { panic!("BAR 0 was not sized") };
-/// assert_eq!((base_address_register.base_physical_address(), base_address_register.size_bytes()), (0x4000_0000, 0x1000));
+/// assert_eq!((base_address_register.base_bus_address(), base_address_register.size_bytes()), (0x4000_0000, 0x1000));
 /// assert!(slots[1..].iter().all(|slot| *slot == Ok(BaseAddressRegisterSlot::Unimplemented)));
 /// ```
 /// # Errors
@@ -1685,7 +1686,7 @@ fn probe_base_address_register<A: ConfigurationAccess + ?Sized>(
     };
     let answer = sized.map(|size_bytes| {
         BaseAddressRegisterSlot::Sized(BaseAddressRegister {
-            base_physical_address: base,
+            base_bus_address: base,
             size_bytes,
             space,
             is_64_bit,

@@ -4,7 +4,7 @@ The defect: `probe_base_address_register`, under `read_base_address_registers`, 
 size overflows. Every fixture's BAR sits far below the top of the address space, so nothing else
 notices, but the kernel adds the two when it places, adopts and bounds a BAR.
 
-Expected to fail: the harness's `assert!(base_address_register.base_physical_address.checked_add(base_address_register.size_bytes).is_some())`, on a 64-bit
+Expected to fail: the harness's `assert!(base_address_register.base_bus_address.checked_add(base_address_register.size_bytes).is_some())`, on a 64-bit
 BAR whose assigned base is within its size of `u64::MAX`, which is exactly the arbitrary-response
 regime this harness quantifies over and nothing a fixture supplies.
 

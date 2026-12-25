@@ -186,7 +186,7 @@ fuzz_target!(|data: &[u8]| {
             );
             assert!(
                 base_address_register
-                    .base_physical_address()
+                    .base_bus_address()
                     .checked_add(base_address_register.size_bytes())
                     .is_some()
             );

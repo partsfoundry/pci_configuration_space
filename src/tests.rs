@@ -38,12 +38,12 @@ fn at(bus: u8, device: u8, function: u8) -> BusDeviceFunction {
 
 /// A memory BAR that is not prefetchable.
 fn memory_base_address_register(
-    base_physical_address: u64,
+    base_bus_address: u64,
     size_bytes: u64,
     is_64_bit: bool,
 ) -> BaseAddressRegister {
     BaseAddressRegister {
-        base_physical_address,
+        base_bus_address,
         size_bytes,
         space: BaseAddressRegisterSpace::Memory,
         is_64_bit,
@@ -593,7 +593,7 @@ fn base_address_registers_are_sized_and_restored() {
     let base_address_register = base_address_registers[0].unwrap();
     assert_eq!(
         (
-            base_address_register.base_physical_address(),
+            base_address_register.base_bus_address(),
             base_address_register.size_bytes(),
             base_address_register.space(),
             base_address_register.is_64_bit(),
@@ -899,7 +899,7 @@ fn an_input_output_base_address_register_is_decoded_and_sized() {
     slots[3] = (0x0000_0001, 0x0001_fff1); // a hole between bit 16 and the top
     let (base_address_registers, refusals) = ProbeTable::new(slots).read_all();
     let input_output = |base, size| BaseAddressRegister {
-        base_physical_address: base,
+        base_bus_address: base,
         size_bytes: size,
         space: BaseAddressRegisterSpace::Io,
         is_64_bit: false,

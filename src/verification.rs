@@ -195,7 +195,7 @@ fn read_base_address_registers_is_total_for_any_device() {
         );
         assert!(
             base_address_register
-                .base_physical_address
+                .base_bus_address
                 .checked_add(base_address_register.size_bytes)
                 .is_some()
         );
@@ -728,7 +728,7 @@ fn any_capability(
 /// A `BaseAddressRegister` with any space, size and flags.
 fn any_base_address_register(space: BaseAddressRegisterSpace) -> BaseAddressRegister {
     BaseAddressRegister {
-        base_physical_address: kani::any(),
+        base_bus_address: kani::any(),
         size_bytes: kani::any(),
         space,
         is_64_bit: kani::any(),
@@ -758,7 +758,7 @@ fn programming_one_table_entry_writes_four_dwords_and_leaves_it_masked() {
         + u64::from(index) * MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES
         + MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_BYTES;
     let base_address_register = BaseAddressRegister {
-        base_physical_address: kani::any(),
+        base_bus_address: kani::any(),
         size_bytes,
         space: BaseAddressRegisterSpace::Memory,
         is_64_bit: kani::any(),

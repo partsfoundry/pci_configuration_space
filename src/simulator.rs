@@ -194,7 +194,7 @@ impl SimulatedConfigurationSpace {
 
     /// **Add a 32-bit memory base address register** (`add_memory_base_address_register_32`, PCI
     /// Local Bus Specification 3.0, section 6.2.5.1) in slot `slot` (0 to 5), assigned at
-    /// `base_physical_address`, decoding `size_bytes`. The bits below the size are read-only, so a
+    /// `base_bus_address`, decoding `size_bytes`. The bits below the size are read-only, so a
     /// write of all ones reads back as the size mask.
     ///
     /// # Panics
@@ -207,7 +207,7 @@ impl SimulatedConfigurationSpace {
         &mut self,
         function: BusDeviceFunction,
         slot: u8,
-        base_physical_address: u32,
+        base_bus_address: u32,
         size_bytes: u32,
     ) -> &mut Self {
         assert!(slot < 6, "a function has six base address registers");
@@ -218,7 +218,7 @@ impl SimulatedConfigurationSpace {
         let register = Register::new(BASE_ADDRESS_REGISTER_0.offset() + 4 * u32::from(slot));
         let mask = !(size_bytes - 1);
         self.page(function)
-            .set(register, base_physical_address & mask, mask);
+            .set(register, base_bus_address & mask, mask);
         self
     }
 
@@ -234,7 +234,7 @@ impl SimulatedConfigurationSpace {
         &mut self,
         function: BusDeviceFunction,
         slot: u8,
-        base_physical_address: u64,
+        base_bus_address: u64,
         size_bytes: u64,
     ) -> &mut Self {
         assert!(slot < 5, "a 64-bit register takes two of the six slots");
@@ -245,7 +245,7 @@ impl SimulatedConfigurationSpace {
         let low = Register::new(BASE_ADDRESS_REGISTER_0.offset() + 4 * u32::from(slot));
         let high = Register::new(low.offset() + 4);
         let mask = !(size_bytes - 1);
-        let base = base_physical_address & mask;
+        let base = base_bus_address & mask;
         let page = self.page(function);
         page.set(low, (base as u32) | 0b100, mask as u32 & !0xf);
         page.set(high, (base >> 32) as u32, (mask >> 32) as u32);

@@ -15,7 +15,7 @@ impl MessageSignaledInterruptExtendedTableAccess for RecordingTable {
 /// A `BaseAddressRegister` in the space and at the size a test needs.
 fn base_address_register(space: BaseAddressRegisterSpace, size_bytes: u64) -> BaseAddressRegister {
     BaseAddressRegister {
-        base_physical_address: 0,
+        base_bus_address: 0,
         size_bytes,
         space,
         is_64_bit: false,

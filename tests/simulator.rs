@@ -116,7 +116,7 @@ fn a_memory_register_sizes_as_added() {
         panic!("slot 0: {:?}", slots[0])
     };
     assert_eq!(
-        (first.base_physical_address(), first.size_bytes()),
+        (first.base_bus_address(), first.size_bytes()),
         (0x4000_0000, 0x1000)
     );
     let BaseAddressRegisterSlot::Sized(base_address_register_64) = slots[2] else {
@@ -124,7 +124,7 @@ fn a_memory_register_sizes_as_added() {
     };
     assert_eq!(
         (
-            base_address_register_64.base_physical_address(),
+            base_address_register_64.base_bus_address(),
             base_address_register_64.size_bytes()
         ),
         (0x1_c000_0000, 0x2_0000)
@@ -575,8 +575,8 @@ fn a_simulated_bridge_decodes_both_input_output_window_forms() {
     // 16-bit: base byte 0x20 and limit byte 0x40, and no upper register.
     space.set_register(bridge, Register::new(0x1c), 0x4020, 0);
     let window: BridgeIoWindow = bridge_io_window(bridge, &space);
-    assert_eq!(window.base_physical_address(), 0x2000);
-    assert_eq!(window.limit_physical_address(), 0x4fff);
+    assert_eq!(window.base_bus_address(), 0x2000);
+    assert_eq!(window.limit_bus_address(), 0x4fff);
     assert!(!window.is_closed());
     assert!(!window.is_32_bit());
 
@@ -584,8 +584,8 @@ fn a_simulated_bridge_decodes_both_input_output_window_forms() {
     space.set_register(bridge, Register::new(0x1c), 0x5131, 0);
     space.set_register(bridge, Register::new(0x30), 0x0003_0002, 0);
     let window: BridgeIoWindow = bridge_io_window(bridge, &space);
-    assert_eq!(window.base_physical_address(), 0x0002_3000);
-    assert_eq!(window.limit_physical_address(), 0x0003_5fff);
+    assert_eq!(window.base_bus_address(), 0x0002_3000);
+    assert_eq!(window.limit_bus_address(), 0x0003_5fff);
     assert!(!window.is_closed());
     assert!(window.is_32_bit());
 }
@@ -598,14 +598,14 @@ fn a_simulated_bridge_decodes_an_open_and_a_closed_memory_window() {
 
     space.set_register(bridge, Register::new(0x20), 0x1230_1230, 0);
     let window: BridgeMemoryWindow = bridge_memory_window(bridge, &space);
-    assert_eq!(window.base_physical_address(), 0x1230_0000);
-    assert_eq!(window.limit_physical_address(), 0x123f_ffff);
+    assert_eq!(window.base_bus_address(), 0x1230_0000);
+    assert_eq!(window.limit_bus_address(), 0x123f_ffff);
     assert!(!window.is_closed());
 
     space.set_register(bridge, Register::new(0x20), 0x1230_4560, 0);
     let window: BridgeMemoryWindow = bridge_memory_window(bridge, &space);
-    assert_eq!(window.base_physical_address(), 0x4560_0000);
-    assert_eq!(window.limit_physical_address(), 0x123f_ffff);
+    assert_eq!(window.base_bus_address(), 0x4560_0000);
+    assert_eq!(window.limit_bus_address(), 0x123f_ffff);
     assert!(window.is_closed());
 }
 
@@ -620,16 +620,16 @@ fn a_simulated_bridge_decodes_both_prefetchable_memory_window_forms() {
     space.set_register(bridge, Register::new(0x28), 2, 0);
     space.set_register(bridge, Register::new(0x2c), 3, 0);
     let window: BridgePrefetchableMemoryWindow = bridge_prefetchable_memory_window(bridge, &space);
-    assert_eq!(window.base_physical_address(), 0x0000_0002_2340_0000);
-    assert_eq!(window.limit_physical_address(), 0x0000_0003_345f_ffff);
+    assert_eq!(window.base_bus_address(), 0x0000_0002_2340_0000);
+    assert_eq!(window.limit_bus_address(), 0x0000_0003_345f_ffff);
     assert!(!window.is_closed());
     assert!(window.is_64_bit());
 
     // 32-bit: base word 0x2340 and limit word 0x3450.
     space.set_register(bridge, Register::new(0x24), 0x3450_2340, 0);
     let window: BridgePrefetchableMemoryWindow = bridge_prefetchable_memory_window(bridge, &space);
-    assert_eq!(window.base_physical_address(), 0x2340_0000);
-    assert_eq!(window.limit_physical_address(), 0x345f_ffff);
+    assert_eq!(window.base_bus_address(), 0x2340_0000);
+    assert_eq!(window.limit_bus_address(), 0x345f_ffff);
     assert!(!window.is_closed());
     assert!(!window.is_64_bit());
 }
@@ -649,7 +649,7 @@ fn the_expansion_rom_reader_sizes_and_restores_an_endpoint_rom() {
     let register = read_expansion_rom_base_address_register(function, &space)
         .unwrap()
         .unwrap();
-    assert_eq!(register.base_physical_address(), 0x4000_0000);
+    assert_eq!(register.base_bus_address(), 0x4000_0000);
     assert_eq!(register.size_bytes(), 0x800);
     assert!(register.is_enabled());
     assert_eq!(
@@ -683,7 +683,7 @@ fn the_expansion_rom_reader_selects_a_bridge_rom_at_0x38() {
     let register = read_expansion_rom_base_address_register(function, &space)
         .unwrap()
         .unwrap();
-    assert_eq!(register.base_physical_address(), 0x4000_0000);
+    assert_eq!(register.base_bus_address(), 0x4000_0000);
     assert_eq!(register.size_bytes(), 0x800);
     assert!(register.is_enabled());
     assert_eq!(

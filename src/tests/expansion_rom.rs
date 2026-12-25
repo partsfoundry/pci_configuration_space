@@ -96,7 +96,7 @@ fn a_rom_register_is_selected_by_header_type_and_excludes_reserved_bits() {
         for (original, enabled) in [(0x4000_07ff, true), (0x4000_07fe, false)] {
             let (rom, answer) = read_rom(header_type_byte, original, 0xffff_e7fe, 0);
             let register = answer.unwrap().unwrap();
-            assert_eq!(register.base_physical_address(), 0x4000_0000);
+            assert_eq!(register.base_bus_address(), 0x4000_0000);
             assert_eq!(register.size_bytes(), 0x2000);
             assert_eq!(register.is_enabled(), enabled);
             assert_eq!(*rom.reads.borrow(), [0x0c, offset, 0x04, offset]);
@@ -155,7 +155,7 @@ fn an_unimplemented_rom_reads_none_and_an_unassigned_one_reads_some() {
     assert_eq!(answer, Ok(None), "reserved bits alone are no address bit");
     let (rom, answer) = read_rom(0, 0, 0xffff_f800, 0b111);
     let register = answer.unwrap().unwrap();
-    assert_eq!(register.base_physical_address(), 0);
+    assert_eq!(register.base_bus_address(), 0);
     assert_eq!(register.size_bytes(), 0x800);
     assert!(!register.is_enabled());
     assert_eq!((rom.rom.get(), rom.command.get()), (0, 0b111));
@@ -222,6 +222,6 @@ fn an_unknown_header_layout_is_refused_before_any_rom_or_command_access() {
 fn a_rom_at_the_top_of_the_32_bit_address_space_sizes_without_error() {
     let (_, answer) = read_rom(0, 0xffff_f800, 0xffff_f800, 0);
     let register = answer.unwrap().unwrap();
-    assert_eq!(register.base_physical_address(), 0xffff_f800);
+    assert_eq!(register.base_bus_address(), 0xffff_f800);
     assert_eq!(register.size_bytes(), 0x800);
 }
