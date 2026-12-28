@@ -21,8 +21,9 @@ always sits aligned inside the function's 4 KiB. `no_std`, no dependencies, no a
 Treat a device as untrusted input. Every function is total: a device that answers every read with
 arbitrary bytes leaves the caller with a bounded, well-formed answer, `None` or an error that names
 the cause. A capability list
-is a linked list the device supplies, so each walk stops after 64 entries; the bus walk visits
-each bus at most once, so a bridge that names its own bus or a loop terminates.
+is a linked list the device supplies, so a walk of one stops after 64 entries and an
+extended-capability walk after 480. The bus walk visits each bus at most once, so a bridge that names its own
+bus or a loop terminates.
 
 ## EXAMPLES
 
@@ -90,28 +91,12 @@ assert_eq!((function.bus(), function.device(), function.function()), (2, 3, 4));
 
 ### Programming an MSI-X table entry
 
-A driver reaches a function's vector table through the decoded `MessageSignaledInterruptExtendedCapability`, then programs it
-in six steps:
-
-1. Call `message_signaled_interrupt_extended_capability` for the function's `MessageSignaledInterruptExtendedCapability`.
-2. Read the `BaseAddressRegister` that `table_base_address_register_index()` names with `read_base_address_register`, indexing the caller's own six slots.
-3. Call `message_control`, then `write_message_control` with `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_FUNCTION_MASK` set.
-4. Call `program_entry` for each entry the driver uses, through the caller's
-   `MessageSignaledInterruptExtendedTableAccess`, which translates bus address `base_address_register.base_bus_address() + table_offset()`, maps it and
-   writes with volatile access.
-5. Call `write_message_control` with `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENABLE` set and `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_FUNCTION_MASK` clear.
-6. Call `set_entry_masked(false)` for each entry, last.
-
-`program_entry` writes the control dword with `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENTRY_MASKED` at offset 12 first, then message
-address low, address high and data, so the entry stays masked from the first write onward. An
-entry armed before the call can deliver on its old contents until that write, so step 3's function
-mask stays the caller's guard. Both methods run all three refusals before their first write: an I/O
-bar, an index past the table count and an entry past the bar's size each answer a
-`MessageSignaledInterruptExtendedProgrammingError` and write nothing.
+[`docs/msix-table.md`](https://github.com/partsfoundry/pci_configuration_space/blob/main/docs/msix-table.md)
+gives the steps, signatures and a rustdoc example.
 
 ## What is proven
 
-Twenty-two Kani harnesses cover every input; [`docs/what-is-proven.md`](https://github.com/partsfoundry/pci_configuration_space/blob/main/docs/what-is-proven.md) says what they prove.
+Twenty-two Kani harnesses prove the properties in [`docs/what-is-proven.md`](https://github.com/partsfoundry/pci_configuration_space/blob/main/docs/what-is-proven.md); they do not cover the scan loops of `walk`, which that file names, or overlapping reads (see `BUGS`).
 
 ## What it decodes
 
@@ -265,21 +250,36 @@ programs or assigns a base address. It decodes a bridge's I/O, memory and prefet
 windows, and sizes and decodes the expansion ROM base address register, read-only. No setter exists
 for a bridge window or expansion ROM address; the caller programs either. A caller relocating a
 window on a machine whose firmware prepared nothing writes the assignment: a free, properly aligned
-range in every bridge window in front of the function. The planned allocator crate,
-[partsfoundry/pci_configuration_space#61](https://github.com/partsfoundry/pci_configuration_space/issues/61),
-will own PCI bus resource allocation (windows, bus numbers, bridge windows); this crate is its
-register layer.
+range in every bridge window in front of the function. The allocator crate,
+[partsfoundry/pci_bus_resource_allocator](https://github.com/partsfoundry/pci_bus_resource_allocator),
+owns PCI bus resource allocation and is not yet on crates.io.
 
 ## Building, testing and proving
 
-From the crate's directory, with a Rust toolchain from `rustup`:
+This README describes version 0.2.0; 0.1.0 on crates.io has a different interface. Use the tag
+before 0.2.0 publishes, or crates.io after:
+
+```toml
+# the tag matching this README, until 0.2.0 publishes
+pci_configuration_space = { git = "https://github.com/partsfoundry/pci_configuration_space", tag = "v0.2.0-pre.1" }
+```
+
+```toml
+# the crates.io release, once 0.2.0 publishes
+pci_configuration_space = "0.2.0"
+```
+
+Install Rust with `rustup` and a C linker; a minimal Linux host lacks `cc`, which `cargo test` needs,
+and on Ubuntu or Debian, `apt-get install build-essential`. From the crate's directory:
 
 ```sh
 cargo build
-cargo test
+cargo test --features simulator
 ```
 
-`cargo test` runs the unit tests and the documentation tests, this README's example among them.
+`cargo test --features simulator` runs the unit tests, `tests/simulator.rs` and the documentation
+tests, this README's examples among them. Without the feature, `cargo test` skips
+`tests/simulator.rs` and the body of the guarded README example, and still reports success.
 
 The crate builds for bare-metal targets, which `rustup` installs once:
 
@@ -290,17 +290,20 @@ cargo build --lib --target aarch64-unknown-none-softfloat
 cargo build --lib --target riscv64imac-unknown-none-elf
 ```
 
-The proofs need Kani, which `rustup` does not install. CI uses version 0.68.0, and another version
-may verify differently. The setup step downloads a model checker, so it needs network access.
+The proofs need Kani, which `rustup` does not install. CI uses version 0.69.0, and another version
+may verify differently. The setup step downloads a model checker and installs a pinned Rust `beta`
+toolchain (`beta-2026-12-22` for Kani 0.69.0), so it needs network access.
 
 ```sh
-cargo install --locked kani-verifier --version 0.68.0
+cargo install --locked kani-verifier --version 0.69.0
 cargo kani setup
 cargo kani
 ```
 
-`cargo kani` runs the twenty-two harnesses one after another in about two minutes; the slowest takes about
-one of them. The harnesses are all in the `verification` module, and `cargo kani list` shows them:
+`cargo kani` runs the twenty-two harnesses in about eight minutes: 475 s on
+2026-12-28 on an 80-processor x86-64 Ubuntu 24.04 host, or 186 s with
+`cargo kani -j 3 --output-format=terse`, both with Kani 0.68.0. The slowest harness takes 131 s.
+The harnesses live in the `verification` module, and `cargo kani list` shows them:
 
 - `enhanced_configuration_access_mechanism_offset_stays_inside_the_window`
 - `the_constructor_admits_exactly_the_numbers_that_fit`
@@ -332,9 +335,9 @@ Name one as `verification::<name>` with `--harness`. To run harnesses in paralle
 Complete - 22 successfully verified harnesses, 0 failures, 22 total.
 ```
 
-Above that line it also prints two warnings, `use of an unstable feature` and `Found the following unsupported
-constructs`, and a few checks counted as unreachable. None of those is a failure; each harness's
-own verdict is its `VERIFICATION:- SUCCESSFUL` line.
+Above that line it prints `use of an unstable feature` and `Found the following unsupported
+constructs`, and counts some checks unreachable. None of those is a failure; each harness's own
+verdict is its `VERIFICATION:- SUCCESSFUL` line.
 
 To watch a proof fail, apply its falsification patch, run that harness alone, then undo the patch:
 
@@ -348,17 +351,21 @@ The middle command ends with `0 successfully verified harnesses, 1 failures, 1 t
 lines above it name the assertion that failed. Each patch's file name is its harness's name. CI
 replays every patch this way on each pull request.
 
-The minimum Rust version is held by the weekly `msrv` job, which builds and tests at it; locally,
-`rustup toolchain install 1.88` and then `cargo +1.88 test` do the same.
+The minimum Rust version is held by the weekly `msrv` job, which builds and runs `cargo test` at it
+without the `simulator` feature. Locally, `rustup toolchain install 1.88` and then
+`cargo +1.88 test --features simulator` test that version with the simulator tests too.
 
-One fuzz target lives in `fuzz/`, a workspace of its own run with `cargo-fuzz` on the `nightly`
+Two fuzz targets live in `fuzz/`, a workspace of its own run with `cargo-fuzz` on the `nightly`
 toolchain. The crate pins no date: CI installs the latest `nightly` with
 `rustup toolchain install nightly --profile minimal`, and so should you. `pci_configuration_space_walks` drives the walks and the BAR probe with arbitrary
-device answers.
+device answers, and `pci_configuration_space_extended_capabilities` drives the extended capability
+walk over an arbitrary 4 KiB configuration space.
 
 ```sh
 cargo install cargo-fuzz
-cd fuzz && cargo +nightly fuzz run pci_configuration_space_walks -- -max_total_time=60
+cd fuzz
+cargo +nightly fuzz run pci_configuration_space_walks -- -max_total_time=60
+cargo +nightly fuzz run pci_configuration_space_extended_capabilities -- -max_total_time=60
 ```
 
 ## BUGS

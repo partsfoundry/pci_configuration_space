@@ -18,14 +18,18 @@ What a run is:
    not against the stranger.
 4. Record the date on the line below.
 
-Last run: 2026-12-01
+Last run: 2026-12-28
 
-Result of that run, the first, on version 0.1.0 at `2eb2a64` before any tag: the stranger reached a
-passing build, 41 unit tests and 2 documentation tests, the three bare-metal builds, all 10 Kani
-proofs in about a minute at `-j 3`, one falsification patch failing its harness as it should, the
-minimum Rust version, and a program of its own against the crate, without opening a source file.
-It found no false claim in the README. It found six gaps there (no Kani install, no proof time, no
-falsification or single-harness command, no `rustup target add`, no word on `fuzz/`, and
-`bridge_buses` missing from what the crate decodes) and eight in the rustdoc, which the same pull
-request fills. Four questions about the interface stay open. The test passes. The full record is in
-[the run appendix](stranger-test-run-2026-12-01.md).
+Result of that run: the stranger reached a passing build, the tests with the `simulator` feature,
+the three bare-metal builds, all 22 Kani proofs, one falsification patch, the minimum Rust version
+and both fuzz targets on `main` at `1f0a6ad`. The proofs took 475 seconds sequentially and 186
+seconds at `-j 3`. The run found 18 statements and gaps in the README and the documents: 17 are on
+the cleanup issue [#95](https://github.com/partsfoundry/pci_configuration_space/issues/95), and this
+file corrects the stale sentence about open questions from the earlier result below. The full record
+is [the run report](stranger-test-runs/2026-12-28.md).
+
+An earlier run, on version 0.1.0 at `2eb2a64` before any tag, reached a passing build, 41 unit tests
+and 2 documentation tests, the three bare-metal builds, all 10 Kani proofs in about a minute at
+`-j 3`, one falsification patch, the minimum Rust version and a program of its own. It found no
+false claim in the README. It found six gaps there and eight in the rustdoc, which the same pull
+request filled. The full record is in [the earlier appendix](stranger-test-run-2026-12-01.md).

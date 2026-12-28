@@ -1,6 +1,6 @@
 # What is proven
 
-Twenty-two Kani harnesses (`cargo kani`) cover every input.
+Twenty-two Kani harnesses (`cargo kani`) prove the properties in this list, not every input.
 
 - The enhanced configuration access mechanism (ECAM) offset stays inside the 256-bus window, and
   `BusDeviceFunction::new` admits exactly the device and function numbers that fit their fields.
@@ -20,6 +20,11 @@ Twenty-two Kani harnesses (`cargo kani`) cover every input.
   cycle included. A Message Signaled Interrupt (MSI) capability's extended (MSI-X) table size is in `1..=2048`, and
   a decoded MSI-X capability names one of the six base address register slots for its table and
   its pending bit array.
+- Programming one accepted MSI-X table entry writes four dwords in order, the control dword with
+  the entry mask first and then the message address low, address high and data, and leaves the
+  entry masked. Masking one entry writes only its control dword. Either entry point refuses an I/O
+  space base address register, an index past the table count and an entry past the register's
+  size, in that order, and a refused call writes nothing.
 - The bus queue never runs past its array on any sequence of bridges.
 - A byte or word read derived from dword access is the register's own bytes of the dword, and a
   derived write changes those bytes alone. `Register::try_new` admits exactly the offsets aligned

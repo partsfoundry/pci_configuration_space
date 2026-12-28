@@ -17,10 +17,9 @@ register alone for the ROM, and follows Linux's `pci_read_bases`. A caller that 
 on a machine whose firmware prepared nothing writes the assignment itself, owning the placement: a
 free, properly aligned range inside every bridge window in front of the function. Assignment
 belongs to a separate allocator crate,
-filed as
-[partsfoundry/pci_configuration_space#61](https://github.com/partsfoundry/pci_configuration_space/issues/61),
-that will own PCI bus resource allocation (windows, bus numbers and the bridge windows they sit
-behind); this crate is its register layer. The crates
+[partsfoundry/pci_bus_resource_allocator](https://github.com/partsfoundry/pci_bus_resource_allocator),
+which owns PCI bus resource allocation (windows, bus numbers and the bridge windows they sit
+behind) and is not yet on crates.io; this crate is its register layer. The crates
 below cover part of that ground, and a caller choosing between them needs to know where each one
 stops.
 
@@ -62,8 +61,9 @@ ships, are measured from this repository by the command below its figure.
   Public License, version 3.0, alone, and `pci` holds the short name and last released in 2015.
 
 This crate walks a bus from a root bus the caller names and follows its bridges. Every walk stops:
-the bus walk, the capability list and the extended capability list each have a ceiling, and the
-crate refuses a list that points at itself rather than following it. It carries no unsafe code, no
+the bus walk, the capability list and the extended capability list each have a ceiling, and a list
+that points at itself follows its own pointers until the ceiling stops it; the capability list
+stops after 64 entries and the extended capability list after 480. It carries no unsafe code, no
 allocation and no dependency, and its access is one safe trait, which a test implements on an
 array; `SimulatedConfigurationSpace` provides one for that. It refuses a base address register
 whose writable bits have a hole or whose end overflows, and it decodes the extended capability
@@ -78,9 +78,11 @@ which locates the capability and decodes none of its MSI-X fields. The fake bus'
 fast the walk is.
 
 Against `SimulatedConfigurationSpace`, the harness this crate ships, in release mode, listing bus 0
-took 1209 nanoseconds and finding MSI-X as the third of three capabilities took 231 nanoseconds,
-measured on 2026-12-16 (UTC) with the command below, which prints the fastest of 500 runs.
-`SimulatedConfigurationSpace`'s figures answer how fast the shipped harness is.
+took 2770 nanoseconds and finding MSI-X as the third of three capabilities took 452 nanoseconds.
+Those figures come from the command below, which prints the fastest of 500 runs, on an x86-64
+Ubuntu 24.04 host with 80 processors and 125 GiB of memory, on 2026-12-28 (UTC). An earlier run on
+2026-12-16 printed 1209 and 231 nanoseconds on another host, so the figures depend on the
+processor. `SimulatedConfigurationSpace`'s figures answer how fast the shipped harness is.
 
 ```sh
 cargo test --release --features simulator --test simulator \
