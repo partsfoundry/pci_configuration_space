@@ -20,7 +20,7 @@ through the decoded `MessageSignaledInterruptExtendedCapability`, then programs 
 6. Enable bus mastering: call `write_command` with
    `command(function, access) | COMMAND_BUS_MASTER_ENABLE`, which keeps the register's other bits.
    The function sends interrupt messages only while bus mastering is on; a caller that polices
-   where DMA goes sets this bit after its own checks are in place.
+   where direct memory access (DMA) goes sets this bit after its own checks are in place.
 7. Call `write_message_control` with `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENABLE` set and
    `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_FUNCTION_MASK` clear.
 8. Call `set_entry_masked(false)` for each entry, last.
