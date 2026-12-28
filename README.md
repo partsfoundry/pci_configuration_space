@@ -96,7 +96,7 @@ gives the steps, signatures and a rustdoc example.
 
 ## What is proven
 
-Twenty-two Kani harnesses prove the properties in [`docs/what-is-proven.md`](https://github.com/partsfoundry/pci_configuration_space/blob/main/docs/what-is-proven.md); they do not cover the scan loops of `walk` or overlapping reads (see `BUGS`).
+Twenty-two Kani harnesses prove the properties in [`docs/what-is-proven.md`](https://github.com/partsfoundry/pci_configuration_space/blob/main/docs/what-is-proven.md); they do not cover the scan loops of `walk`, which that file names, or overlapping reads (see `BUGS`).
 
 ## What it decodes
 
@@ -290,20 +290,20 @@ cargo build --lib --target aarch64-unknown-none-softfloat
 cargo build --lib --target riscv64imac-unknown-none-elf
 ```
 
-The proofs need Kani, which `rustup` does not install. CI uses version 0.68.0, and another version
-may verify differently. The setup step downloads a model checker and installs a pinned Rust `nightly` toolchain
-(`nightly-2026-08-21` for Kani 0.68.0), so it needs network access.
+The proofs need Kani, which `rustup` does not install. CI uses version 0.69.0, and another version
+may verify differently. The setup step downloads a model checker and installs a pinned Rust `beta`
+toolchain (`beta-2026-12-22` for Kani 0.69.0), so it needs network access.
 
 ```sh
-cargo install --locked kani-verifier --version 0.68.0
+cargo install --locked kani-verifier --version 0.69.0
 cargo kani setup
 cargo kani
 ```
 
 `cargo kani` runs the twenty-two harnesses in about eight minutes: 475 s on
 2026-12-28 on an 80-processor x86-64 Ubuntu 24.04 host, or 186 s with
-`cargo kani -j 3 --output-format=terse`. The slowest harness takes 131 s. The harnesses live in the `verification` module, and
-`cargo kani list` shows them:
+`cargo kani -j 3 --output-format=terse`, both with Kani 0.68.0. The slowest harness takes 131 s.
+The harnesses live in the `verification` module, and `cargo kani list` shows them:
 
 - `enhanced_configuration_access_mechanism_offset_stays_inside_the_window`
 - `the_constructor_admits_exactly_the_numbers_that_fit`
@@ -335,11 +335,9 @@ Name one as `verification::<name>` with `--harness`. To run harnesses in paralle
 Complete - 22 successfully verified harnesses, 0 failures, 22 total.
 ```
 
-Above that line it prints `use of an unstable feature`, `Found the following unsupported
-constructs`, and nine `trailing semicolon in macro used in expression position` warnings that each
-say they will become a hard error. It also prints a `will be rejected by a future version of Rust`
-warning naming this package, and counts some checks unreachable. None of those is a failure;
-each harness's own verdict is its `VERIFICATION:- SUCCESSFUL` line.
+Above that line it prints `use of an unstable feature` and `Found the following unsupported
+constructs`, and counts some checks unreachable. None of those is a failure; each harness's own
+verdict is its `VERIFICATION:- SUCCESSFUL` line.
 
 To watch a proof fail, apply its falsification patch, run that harness alone, then undo the patch:
 
@@ -353,8 +351,9 @@ The middle command ends with `0 successfully verified harnesses, 1 failures, 1 t
 lines above it name the assertion that failed. Each patch's file name is its harness's name. CI
 replays every patch this way on each pull request.
 
-The minimum Rust version is held by the weekly `msrv` job, which builds and tests at it; locally,
-`rustup toolchain install 1.88` and then `cargo +1.88 test --features simulator` do the same.
+The minimum Rust version is held by the weekly `msrv` job, which builds and runs `cargo test` at it
+without the `simulator` feature; locally, `rustup toolchain install 1.88` and then
+`cargo +1.88 test --features simulator` test that version with the simulator tests too.
 
 Two fuzz targets live in `fuzz/`, a workspace of its own run with `cargo-fuzz` on the `nightly`
 toolchain. The crate pins no date: CI installs the latest `nightly` with

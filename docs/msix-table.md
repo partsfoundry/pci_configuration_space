@@ -1,12 +1,12 @@
 # Programming an MSI-X table entry
 
 A driver reaches a function's Message Signaled Interrupts (MSI) extended (MSI-X) vector table
-through the decoded `MessageSignaledInterruptExtendedCapability`, then programs it in seven steps:
+through the decoded `MessageSignaledInterruptExtendedCapability`, then programs it in eight steps:
 
-1. Enable memory space and bus mastering: call `write_command` with
-   `COMMAND_MEMORY_SPACE_ENABLE | COMMAND_BUS_MASTER_ENABLE`. The function decodes its table through
-   a base address register only while memory space decoding is on, and it sends interrupt messages
-   only while bus mastering is on.
+1. Enable memory space decoding: call `write_command` with
+   `command(function, access) | COMMAND_MEMORY_SPACE_ENABLE`, which keeps the register's other
+   bits. The function decodes its table through a base address register only while memory space
+   decoding is on.
 2. Call `message_signaled_interrupt_extended_capability` for the function's
    `MessageSignaledInterruptExtendedCapability`.
 3. Read the `BaseAddressRegister` that `table_base_address_register_index()` names with
@@ -17,9 +17,13 @@ through the decoded `MessageSignaledInterruptExtendedCapability`, then programs 
    `MessageSignaledInterruptExtendedTableAccess`, which translates bus address
    `base_address_register.base_bus_address() + table_offset()`, maps it and writes with volatile
    access.
-6. Call `write_message_control` with `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENABLE` set and
+6. Enable bus mastering: call `write_command` with
+   `command(function, access) | COMMAND_BUS_MASTER_ENABLE`, which keeps the register's other bits.
+   The function sends interrupt messages only while bus mastering is on; a caller that polices
+   where DMA goes sets this bit after its own checks are in place.
+7. Call `write_message_control` with `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_ENABLE` set and
    `MESSAGE_SIGNALED_INTERRUPT_EXTENDED_FUNCTION_MASK` clear.
-7. Call `set_entry_masked(false)` for each entry, last.
+8. Call `set_entry_masked(false)` for each entry, last.
 
 The signatures are:
 
@@ -34,6 +38,8 @@ pub fn read_base_address_register<A: ConfigurationAccess + ?Sized>(
     access: &A,
     slot: usize,
 ) -> Result<BaseAddressRegisterSlot, BaseAddressRegisterError>;
+
+pub fn command<A: ConfigurationAccess + ?Sized>(function: BusDeviceFunction, access: &A) -> u16;
 
 pub fn write_command<A: ConfigurationAccess + ?Sized>(
     function: BusDeviceFunction,

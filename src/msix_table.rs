@@ -20,7 +20,7 @@
 //! can deliver on its old contents until that first write, so the caller still sets the
 //! capability's function mask ([`MESSAGE_SIGNALED_INTERRUPT_EXTENDED_FUNCTION_MASK`](crate::MESSAGE_SIGNALED_INTERRUPT_EXTENDED_FUNCTION_MASK)) before
 //! programming the table, as the driver
-//! sequence in the README shows; the method does not replace that guard. `program_entry` leaves
+//! sequence in `docs/msix-table.md` shows; the method does not replace that guard. `program_entry` leaves
 //! the entry masked, and `set_entry_masked` sets the mask bit to what the caller asks.
 //!
 //! **What the `&mut self` receiver gives up.** A caller that shares a table between contexts orders
