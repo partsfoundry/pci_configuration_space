@@ -352,7 +352,7 @@ lines above it name the assertion that failed. Each patch's file name is its har
 replays every patch this way on each pull request.
 
 The minimum Rust version is held by the weekly `msrv` job, which builds and runs `cargo test` at it
-without the `simulator` feature; locally, `rustup toolchain install 1.88` and then
+without the `simulator` feature. Locally, `rustup toolchain install 1.88` and then
 `cargo +1.88 test --features simulator` test that version with the simulator tests too.
 
 Two fuzz targets live in `fuzz/`, a workspace of its own run with `cargo-fuzz` on the `nightly`
