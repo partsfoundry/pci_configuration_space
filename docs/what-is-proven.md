@@ -1,6 +1,6 @@
 # What is proven
 
-Twenty-two Kani harnesses (`cargo kani`) cover every input.
+Twenty-two Kani harnesses (`cargo kani`) prove the properties in this list, not every input.
 
 - The enhanced configuration access mechanism (ECAM) offset stays inside the 256-bus window, and
   `BusDeviceFunction::new` admits exactly the device and function numbers that fit their fields.

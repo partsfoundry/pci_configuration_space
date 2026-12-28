@@ -7,9 +7,10 @@ person reading the report, not a triage queue.
 
 Two facts about how this code is written are worth knowing before you read it. Most of it was
 written by AI agents working in parallel, with one human reviewing the design and the
-outcomes. And every property the crate claims is a Kani harness in the tree, with a falsification
-patch that shows what turns it red; a report that contradicts a harness is also a bug in the
-harness, and both halves are interesting.
+outcomes. And the properties the crate claims to prove are Kani harnesses in the tree, each with a
+falsification patch that shows what turns it red. The README `BUGS` section and
+`docs/what-is-proven.md` say what the harnesses do not cover; a report that contradicts a harness
+is also a bug in the harness, and both halves are interesting.
 
 ## Supported versions
 
