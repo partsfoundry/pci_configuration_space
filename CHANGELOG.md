@@ -3,7 +3,7 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
-## 0.2.0-pre.1
+## 0.2.0
 
 This section is the whole change from 0.1.0 to 0.2.0. The release is breaking: it renames much of
 the public interface, takes `&self` in the access trait and gives an address its segment group. No
